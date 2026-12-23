@@ -47,10 +47,14 @@ export class Grounds {
     ground.receiveShadow = true;
     showIn(ground, 'view');
     // For bounced light the lawn is calmer in color: eyes balance out the green it would throw on the ceiling.
-    const bounce = new Mesh(ground.geometry, new MeshStandardNodeMaterial({ roughness: 1, color: new Color(0.112, 0.118, 0.092) }));
+    // Many small squares, not one sheet: triangles this large are clipped badly in the capture views and shine through walls.
+    const bounce = new Mesh(new PlaneGeometry(90, 90, 36, 36).rotateX(-Math.PI / 2), new MeshStandardNodeMaterial({ roughness: 1, color: new Color(0.165, 0.17, 0.14) }));
     bounce.receiveShadow = true;
     showIn(bounce, 'bake');
-    engine.scene.add(ground, bounce);
+    // Trees and houses around the lot hide the brightest band of sky; without them rooms get a hard line of light.
+    const horizon = new Mesh(new CylinderGeometry(42, 42, 9, 24, 1, true).translate(0, 4.5, 0), new MeshStandardNodeMaterial({ roughness: 1, side: DoubleSide, color: new Color(0.1, 0.115, 0.075) }));
+    showIn(horizon, 'bake');
+    engine.scene.add(ground, bounce, horizon);
 
     const q = engine.quality.name;
     this.lawn = new Lawn(tex.noise, site.bare, { x: lot.size[0] / 2 + 14, z0: -lot.size[1] / 2 - 8, z1: lot.size[1] / 2 + 6 },

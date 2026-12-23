@@ -1,5 +1,5 @@
 import {
-  AgXToneMapping, GPUTimer, HalfFloatType, NearestFilter, PCFShadowMap, PerspectiveCamera, QuadMesh, NodeMaterial, RGFormat, RenderPipeline,
+  AgXToneMapping, DirectionalLight, GPUTimer, HalfFloatType, NearestFilter, PCFShadowMap, PerspectiveCamera, QuadMesh, NodeMaterial, RGFormat, RenderPipeline,
   RenderTarget, Scene, UnsignedByteType, Vector3, WebGPURenderer, type Object3D,
 } from 'three/webgpu';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
@@ -40,6 +40,11 @@ export class Engine {
   readonly renderer: WebGPURenderer;
   readonly materials = new Materials();
   readonly sun = new SunLight(0xffffff, 1);
+  /**
+   * The same sun, for light captures only. The player's shadows are fitted to one
+   * view; hundreds of capture points need one map that is right from everywhere.
+   */
+  readonly bakeSun = new DirectionalLight(0xffffff, 1);
   sky!: Sky;
   ambient!: AmbientField;
   quality: Quality;
@@ -83,7 +88,15 @@ export class Engine {
     this.scene.backgroundNode = this.sky.backgroundNode;
     this.scene.add(this.ambient, this.sun);
     showIn(this.ambient, 'both');
-    showIn(this.sun, 'both');
+    showIn(this.sun, 'view');
+    this.scene.add(this.bakeSun, this.bakeSun.target);
+    showIn(this.bakeSun, 'bake');
+    const b = this.bakeSun.shadow;
+    this.bakeSun.castShadow = true;
+    Object.assign(b.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 120 });
+    b.mapSize.setScalar(2048);
+    b.bias = -0.0004;
+    b.normalBias = 0.02;
     this.camera.layers.set(VIEW_LAYER);
     const s = this.sun.shadow as N;
     this.sun.castShadow = true;
@@ -201,6 +214,9 @@ export class Engine {
       this.sun.color.setRGB(soft(sun[0]), soft(sun[1]), soft(sun[2]));
       this.sun.intensity = peak;
     }
+    this.bakeSun.position.copy(d).multiplyScalar(60);
+    this.bakeSun.color.copy(this.sun.color);
+    this.bakeSun.intensity = this.sun.intensity;
     return true;
   }
 

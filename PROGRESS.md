@@ -34,12 +34,13 @@ What this means for the editor:
 - Nothing is live: the Pages step of the deployment fails until Pages is switched on.
 - Frame rate has never been measured on a real graphics card. The build machine draws in software.
 - WebGPU was checked at low quality only. High was looked at on WebGL 2 only. Medium and ultra are unchecked.
-- A bright band runs across the lower half of the walls by day, on low and high quality. It comes from how bounced light is blended between sample points. Fix this first.
 - Trees and shrubs have no lighter versions for distance beyond the far oak model.
 - Unused textures (soil) are still shipped.
 
 ## Decisions
 - three.js 0.188.0, pinned.
 - Exposure multiplies color only, never alpha: otherwise the output step undoes it before tone mapping.
+- Anything seen by the light captures is built from small triangles. One giant ground sheet shone through walls and lit the lower half of every room.
+- Light captures have their own sun with one fixed shadow map; the player's sun shadows follow the camera.
 - Furniture is replaced by rough stand-ins when bounced light is baked, to keep re-lighting cheap.
 - Lawn bounce light is less green than the lawn, so rooms stay neutral.
