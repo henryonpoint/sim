@@ -37,7 +37,7 @@ export async function loadPeople(): Promise<void> {
 
 const PARENT: Record<string, string> = {
   torso: 'hips', chest: 'torso', neck: 'chest', head: 'neck', arm0: 'chest', fore0: 'arm0', hand0: 'fore0', arm1: 'chest', fore1: 'arm1', hand1: 'fore1',
-  thigh0: 'hips', shin0: 'thigh0', foot0: 'shin0', thigh1: 'hips', shin1: 'thigh1', foot1: 'shin1',
+  thigh0: 'hips', shin0: 'thigh0', foot0: 'shin0', thigh1: 'hips', shin1: 'thigh1', foot1: 'shin1', eyes: 'head', mouth: 'head',
 };
 /** Limbs hang straight down when their joint is at rest; this is where the next joint lies in the model. */
 const TOWARD: Record<string, string> = { arm0: 'fore0', fore0: 'hand0', hand0: 'tip0', arm1: 'fore1', fore1: 'hand1', hand1: 'tip1', thigh0: 'shin0', shin0: 'foot0', thigh1: 'shin1', shin1: 'foot1' };
@@ -105,7 +105,7 @@ export class Body {
     this.hip = at('hips').y;
     this.thigh = at('thigh0').distanceTo(at('shin0'));
     this.shin = at('shin0').distanceTo(at('foot0'));
-    this.eyes = (at('head').y + 0.085) * (look.tall ?? 1);
+    this.eyes = at('eyes').y * (look.tall ?? 1);
     const skeleton = new Skeleton(doc.joints.map((n) => this.bones[n]!), binds);
     for (const g of dress(look)) {
       const m = new SkinnedMesh(g, shared);
@@ -184,6 +184,12 @@ export class Body {
     bones.chest!.rotation.set(v.chest!, (v.twist! - v.turnHips!) * 0.6, 0);
     const up = -(v.torso! + v.chest!);
     bones.neck!.rotation.set(up * 0.5, (v.look! - v.twist!) * 0.4, 0);
+    // Blinks, now and then two in a row; the mouth opens only for words.
+    const b = (time * 0.29) % 1;
+    const lid = Math.max(0, 1 - Math.abs(b - 0.5) / 0.022, time % 9 < 3.45 ? 1 - Math.abs(b - 0.58) / 0.022 : 0);
+    bones.eyes!.scale.y = act === 'lie' ? 0.08 : 1 - lid * 0.92;
+    const talk = act === 'talk' ? 0.35 + 0.65 * Math.abs(Math.sin(time * 9.3) * Math.sin(time * 3.1 + 1)) : act === 'dance' || act === 'wave' ? 1 : act === 'eat' ? Math.max(0, Math.sin(time * 2.6)) * 0.8 : 0;
+    bones.mouth!.scale.set(talk ? 1 : 0.001, talk || 0.001, talk ? 1 : 0.001);
     bones.head!.rotation.set(up * 0.4 + v.nod!, (v.look! - v.twist!) * 0.6, -v.tilt! * 0.5);
     for (const [i, s] of [[0, -1], [1, 1]] as const) {
       bones[`arm${i}`]!.rotation.set(v[`arm${i}`]!, s * v[`roll${i}`]!, s * v[`out${i}`]!, 'ZXY');
@@ -216,26 +222,28 @@ function dress(look: Look): [BufferGeometry, BufferGeometry] {
   const who = doc.people[look.body]!;
   const names = ['head', 'face', 'shoes', `hair:${look.hairdo}`, `top:${look.wears}`, `legs:${look.below}`, look.wears === 'tee' ? 'arms' : 'hands', ...(look.below === 'jeans' ? [] : [look.below === 'skirt' ? 'shins' : 'legs'])];
   const parts = names.map((n) => { const p = who.parts[n]; if (!p) throw new Error(`No such part: ${n}`); return p; });
-  const total = parts.reduce((s, p) => s + p.c[1] / 2, 0);
+  const total = parts.reduce((s, p) => s + p.c[1] / 3, 0);
   const [pos, nor, col, joint, weight] = [new Float32Array(total * 3), new Float32Array(total * 3), new Float32Array(total * 3), new Uint16Array(total * 4), new Float32Array(total * 4)];
   const skin = new Color(look.skin);
   const color: Record<string, Color> = {
-    skin, blush: skin.clone().lerp(new Color('#d0563f'), 0.13), lips: skin.clone().lerp(new Color('#b03a3c'), look.body === 'man' ? 0.24 : 0.5), top: new Color(look.top), trim: new Color(look.top).multiplyScalar(0.82), legs: new Color(look.legs), shoes: new Color(look.shoes),
+    skin, lips: skin.clone().multiplyScalar(0.55).lerp(new Color('#b5383f'), look.body === 'man' ? 0.35 : 0.8), mouth: new Color('#6d2028'), tongue: new Color('#e07a78'), top: new Color(look.top), trim: new Color(look.top).multiplyScalar(0.82), legs: new Color(look.legs), shoes: new Color(look.shoes),
     sole: new Color('#ece7dc'), hair: new Color(look.hair), white: new Color('#f3efe8'), iris: new Color(look.eyes), pupil: new Color('#17110e'), glint: new Color('#ffffff'),
   };
+  const blush = skin.clone().lerp(new Color('#ee5f58'), 0.45);
+  const tint = new Color();
   const slots = Object.entries(doc.slots).reduce<Color[]>((a, [n, i]) => { a[i] = color[n]!; return a; }, []);
   const index: [number[], number[]] = [[], []];
   let o = 0;
   for (const p of parts) {
-    const n = p.c[1] / 2;
+    const n = p.c[1] / 3;
     const P = new Int16Array(data, at + p.p[0], n * 3);
     const N = new Int8Array(data, at + p.n[0], n * 3);
     const J = new Uint8Array(data, at + p.j[0], n * 4);
     const W = new Uint8Array(data, at + p.w[0], n * 4);
-    const C = new Uint8Array(data, at + p.c[0], n * 2);
+    const C = new Uint8Array(data, at + p.c[0], n * 3);
     for (let i = 0; i < n * 3; i++) { pos[o * 3 + i] = P[i]! / 15000; nor[o * 3 + i] = N[i]! / 127; }
     for (let i = 0; i < n * 4; i++) { joint[o * 4 + i] = J[i]!; weight[o * 4 + i] = W[i]! / 255; }
-    for (let i = 0; i < n; i++) { const c = slots[C[i * 2]!]!; const s = C[i * 2 + 1]! / 127; col.set([c.r * s, c.g * s, c.b * s], (o + i) * 3); }
+    for (let i = 0; i < n; i++) { const s = C[i * 3 + 1]! / 127; const b = C[i * 3 + 2]! / 255; const c = b ? tint.copy(slots[C[i * 3]!]!).lerp(blush, b) : slots[C[i * 3]!]!; col.set([c.r * s, c.g * s, c.b * s], (o + i) * 3); }
     for (const [k, l] of [[0, p.near], [1, p.far]] as const) for (const i of new Uint16Array(data, at + l[0], l[1])) index[k].push(i + o);
     o += n;
   }

@@ -62,6 +62,7 @@ Measuring light adds calls while it runs; it is paced by the time it takes. One 
 Asked for by the owner: faster, more cartoony, third person, doors that connect rooms, more than a building tool, natural people.
 - Third person by default, camera behind the player, kept out of walls. V or the person button switches, the wheel moves it closer or back.
 - A person with real proportions, a natural walk and run, sitting and lying (`src/live/body.ts`). Bodies, faces, clothes and hair are separate parts that can be mixed and recolored; only the player wears one so far.
+- Faces are drawn as cartoons on purpose (big eyes, button nose, round cheeks, a smile, chunky hair), not modelled on real ones: the owner found the realistic faces weird. They blink, and the mouth opens to talk.
 - Walking is twice as fast (3.1 m/s, running 6.2).
 - Doors open as you walk up and close behind you. An open door never blocks.
 - A door between two rooms that stand up to 80 cm apart pulls the far room onto the shared wall and joins them. Rooms drawn within 45 cm of a wall share it. Homes saved with a door onto such a gap are mended when opened.

@@ -19,7 +19,7 @@ def target(name):
             p = l.split(); out[int(p[0])] = [float(x) for x in p[1:4]]
     return out
 
-JOINTS = ['hips', 'torso', 'chest', 'neck', 'head', 'arm0', 'fore0', 'hand0', 'arm1', 'fore1', 'hand1', 'thigh0', 'shin0', 'foot0', 'thigh1', 'shin1', 'foot1']
+JOINTS = ['hips', 'torso', 'chest', 'neck', 'head', 'arm0', 'fore0', 'hand0', 'arm1', 'fore1', 'hand1', 'thigh0', 'shin0', 'foot0', 'thigh1', 'shin1', 'foot1', 'eyes', 'mouth']
 J = {n: i for i, n in enumerate(JOINTS)}
 def joint_of(b):
     s = '0' if b.endswith('.L') else '1'  # turned to face -Z, their left is at -x
@@ -58,7 +58,7 @@ def smooth(v, t, n, k=0.5, lock=None):
 class Mesh:
     """v positions, t triangles, w joint weights, c slot, s shade"""
     def __init__(m, v, t, w, slot, shade=None):
-        m.v, m.t, m.w = v, t, w; m.c = np.full(len(v), slot) if np.isscalar(slot) else slot; m.s = np.ones(len(v)) if shade is None else shade; m.k = np.zeros(len(v))
+        m.v, m.t, m.w = v, t, w; m.c = np.full(len(v), slot) if np.isscalar(slot) else slot; m.s = np.ones(len(v)) if shade is None else shade; m.k = np.zeros(len(v)); m.b = None
     def keep(m, k): m.k = k; return m
     def pick(m, keep):
         t = m.t[keep]; u, inv = np.unique(t, return_inverse=True); return Mesh(m.v[u], inv.reshape(-1, 3), m.w[u], m.c[u], m.s[u])
@@ -125,7 +125,7 @@ def join(*ms):
     o = np.cumsum([0] + [len(m.v) for m in ms]); return Mesh(*[np.concatenate(x) for x in ([m.v for m in ms], [m.t + k for m, k in zip(ms, o)], [m.w for m in ms])], np.concatenate([m.c for m in ms]), np.concatenate([m.s for m in ms])).keep(np.concatenate([m.k for m in ms]))
 def on(name, n): w = np.zeros((n, len(JOINTS))); w[:, J[name]] = 1; return w
 
-SLOT = {n: i for i, n in enumerate(['skin', 'lips', 'top', 'legs', 'shoes', 'sole', 'hair', 'white', 'iris', 'pupil', 'glint', 'trim', 'blush'])}
+SLOT = {n: i for i, n in enumerate(['skin', 'lips', 'top', 'legs', 'shoes', 'sole', 'hair', 'white', 'iris', 'pupil', 'glint', 'trim', 'mouth', 'tongue'])}
 
 # ---------- implicit surfaces, for hair
 def tubes(paths, cell, blend, pad=0.03, extra=None):
@@ -205,10 +205,6 @@ def person(name, spec):
         pos.update({'arm' + i: joint('upperarm01' + e), 'fore' + i: joint('lowerarm01' + e), 'hand' + i: joint('wrist' + e), 'thigh' + i: joint('upperleg01' + e), 'shin' + i: joint('lowerleg01' + e), 'foot' + i: joint('foot' + e)})
         pos['tip' + i] = joint('finger3-1' + e); pos['palm' + i] = pos['hand' + i] + LV['palm' + e] * 0.1
     n = normals(v, bt); body = Mesh(v[:13380], bt, WT[:13380], SLOT['skin'])
-    area = lambda *ts: np.clip(sum(np.linalg.norm(target(t), axis=1) for t in ts), 0, None)[:13380]
-    # ---- skin color: lips, warmth in cheeks and nose, depth in the sockets
-    lip = area('mouth/mouth-upperlip-volume-incr', 'mouth/mouth-lowerlip-volume-incr'); lip = lip / lip.max(); body.c = np.where(lip > 0.3, SLOT['lips'], SLOT['skin'])
-    ch = area('cheek/l-cheek-volume-incr', 'cheek/r-cheek-volume-incr'); body.c = np.where((ch / ch.max() > 0.35) & (body.c == SLOT['skin']), SLOT['blush'], body.c)
     # ---- cut the body into what clothes leave bare
     along = lambda p, a, b: ((p - a) @ (b - a)) / ((b - a) @ (b - a))
     crotch = pos['thigh0'][1]; parts = {}; slope = lambda z: np.where(z < 0, z * 0.5, z * 0.12)
@@ -301,92 +297,109 @@ def person(name, spec):
         for b in range(40): stt.append([160, b, (b + 1) % 40])
         shoe += [up.hem(0.006, 0.012), Mesh(sv, np.array(stt), on('foot' + i, len(sv)), SLOT['sole'])]
     parts['shoes'] = join(*shoe)
-    # ---- eyes: a ball with a colored iris, plus lashes
+    # ---- a drawn head, not a measured one: a round skull, full cheeks, a button nose
+    k = spec['headsize']; C = pos['head'] + np.array([0, 0.082, -0.022]) * k; at = lambda x, y, z: C + np.array([x, y, z]) * k
+    def egg(p, c_, r_): q = (p - c_) / r_; a_ = np.linalg.norm(q, axis=-1); b_ = np.linalg.norm(q / r_, axis=-1); return a_ * (a_ - 1) / np.maximum(b_, 1e-9)
+    def melt(a_, b_, w_): h = np.maximum(0, 1 - np.abs(a_ - b_) / w_); return np.minimum(a_, b_) - h * h * w_ * 0.25
+    jw, jy = spec['jaw']
+    def skull_(p):
+        d = egg(p, at(0, 0.022, 0.012), np.array([0.119, 0.112, 0.122]) * k); d = melt(d, egg(p, at(0, -0.045, -0.014), np.array([jw, jy, 0.099]) * k), 0.07 * k); return melt(d, egg(p, at(0, -0.098, -0.052), np.array([jw * 0.42, 0.026, 0.034]) * k), 0.045 * k)
+    def headsdf(p):
+        q = np.stack([np.abs(p[..., 0]), p[..., 1], p[..., 2]], -1); d = melt(skull_(p), egg(q, at(0.121, -0.016, 0.014), np.array([0.017, 0.03, 0.022]) * k), 0.012 * k)
+        return melt(d, egg(p, at(0, -0.034, -0.119), np.array([spec['nose'], spec['nose'] * 0.86, 0.017]) * k), 0.016 * k)
+    def grid(f, lo, hi, cell): n_ = np.ceil((hi - lo) / cell).astype(int) + 1; return nets(f(np.stack(np.meshgrid(*[lo[a_] + np.arange(n_[a_]) * cell for a_ in range(3)], indexing='ij'), -1)), lo, cell)
+    hv, ht = grid(headsdf, at(-0.15, -0.14, -0.15), at(0.15, 0.15, 0.15), 0.0055); headmesh = Mesh(hv, ht, on('head', len(hv)), SLOT['skin']); rel = (hv - C) / k
+    headmesh.b = np.exp(-(((np.abs(rel[:, 0]) - 0.066) / 0.026) ** 2 + ((rel[:, 1] + 0.05) / 0.02) ** 2)) * (rel[:, 2] < 0) * spec['blush'] + 0.35 * np.exp(-(((rel) - [0, -0.034, -0.13]) ** 2).sum(1) / 0.0004)
+    neck_ = parts['head'].clip(C[1] - 0.05 * k - parts['head'].v[:, 1]); parts['head'] = join(neck_, headmesh); parts['head'].b = np.concatenate([np.zeros(len(neck_.v)), headmesh.b])
+    def front(x, y, f=headsdf):
+        """The surface point straight behind (x, y) on the face, in head units."""
+        z = np.linspace(-0.16, 0, 400); q = np.stack([np.full(400, x), np.full(400, y), z], 1) * k + C; return at(x, y, z[np.argmax(f(q) < 0)])
     face = []
-    for side, grp in (('l', 'helper-l-eye'), ('r', 'helper-r-eye')):
-        e = v[np.unique(np.array(F[grp]))]; c = (e.max(0) + e.min(0)) / 2; R = (e.max(0) - e.min(0)).max() / 2
-        stops = [0, 0.13, 0.215, 0.23, 0.36, 0.455, 0.475, 0.5, 0.8, 1.2, 1.7]; slots = ['pupil', 'pupil', 'pupil', 'iris', 'iris', 'iris', 'pupil', 'white', 'white', 'white', 'white']; sh = [1, 1, 1, .8, 1.25, .85, 1, .88, 1, .95, .8]
-        vv, ss, cc, tt_ = [], [], [], []
-        for a, s_, q in zip(stops, slots, sh):
-            for b in range(20): p = b / 20 * 2 * np.pi; vv.append(c + R * np.array([np.sin(a) * np.cos(p), np.sin(a) * np.sin(p), -np.cos(a)])); cc.append(SLOT[s_]); ss.append(q)
-        for a in range(len(stops) - 1):
-            for b in range(20): p, q = a * 20 + b, a * 20 + (b + 1) % 20; tt_ += [[p, p + 20, q], [q, p + 20, q + 20]]
-        gl = c + R * 1.02 * np.array([-0.16, 0.17, -np.sqrt(1 - .16 ** 2 - .17 ** 2)]); k0 = len(vv); vv.append(gl); cc.append(SLOT['glint']); ss.append(1)
-        for b in range(8): p = b / 8 * 2 * np.pi; vv.append(gl + R * 0.075 * np.array([np.cos(p), np.sin(p), 0.02])); cc.append(SLOT['glint']); ss.append(1)
-        tt_ += [[k0, k0 + 1 + (b + 1) % 8, k0 + 1 + b] for b in range(8)]
-        m = Mesh(np.array(vv), np.array(tt_), on('head', len(vv)), np.array(cc), np.array(ss)); 
-        nn = np.cross(m.v[m.t[:, 1]] - m.v[m.t[:, 0]], m.v[m.t[:, 2]] - m.v[m.t[:, 0]]); flip = (nn * (m.v[m.t].mean(1) - c)).sum(1) < 0; m.t[flip] = m.t[flip][:, ::-1]
-        face.append(m)
-        for nr in '12':
-            lt = tris(F[f'helper-{side}-eyelashes-{nr}']); u, inv = np.unique(lt, return_inverse=True); L_ = inv.reshape(-1, 3); lv = v[u]
-            if nr == '2': face.append(Mesh(np.concatenate([lv, lv]), np.concatenate([L_, L_[:, ::-1] + len(lv)]), on('head', 2 * len(lv)), SLOT['pupil']))
-        # Brows follow the bone above the eye.
-        H = parts['head'].v; bx = np.linspace(-1, 1, 8); sg = np.sign(c[0]); path = []
-        for q in bx:
-            x = c[0] + sg * (q * 0.0245 + 0.001) * scale * spec['head']; y = c[1] + (0.0275 + spec['brow'][1] - 0.0065 * (q - 0.1) ** 2 - 0.0015 * q) * spec['head']
-            d = np.hypot(H[:, 0] - x, H[:, 1] - y); near_ = d < 0.011; path.append([x, y, H[near_ & (H[:, 2] < c[2])][:, 2].min() + 0.0005])
-        r = spec['brow'][0] * np.array([0.55, 0.95, 1, 1, 0.95, 0.8, 0.6, 0.3]); bv, btt = tubes([(np.array(path), r)], 0.0016, 0.002, 0.008); face.append(Mesh(bv, btt, on('head', len(bv)), SLOT['hair'], np.full(len(bv), 0.8)))
+    def dome(cx, cy, rx, ry, bulge, slot, base=skull_, tilt=0.0, lift=0.0, joint_='eyes', n_=28, half=False, shade=1.0):
+        """A soft disc lying on the face."""
+        ex = []; tt_ = []
+        for a_ in range(7):
+            q = a_ / 6
+            for b_ in range(n_):
+                p_ = b_ / n_ * 2 * np.pi; x, y = np.cos(p_) * rx * q, np.sin(p_) * ry * q
+                if half: y = min(y, ry * 0.12 * (1 - (x / rx) ** 2))
+                x, y = x * np.cos(tilt) - y * np.sin(tilt), x * np.sin(tilt) + y * np.cos(tilt); ex.append(front(cx + x, cy + y, base) + np.array([0, 0, -(bulge * np.sqrt(max(0, 1 - q * q)) + lift)]) * k)
+        for a_ in range(6):
+            for b_ in range(n_): i_, j_ = a_ * n_ + b_, a_ * n_ + (b_ + 1) % n_; tt_ += [[i_, i_ + n_, j_], [j_, i_ + n_, j_ + n_]]
+        m = Mesh(np.array(ex), np.array(tt_), on(joint_, len(ex)), SLOT[slot], np.full(len(ex), shade)); nn = np.cross(m.v[m.t[:, 1]] - m.v[m.t[:, 0]], m.v[m.t[:, 2]] - m.v[m.t[:, 0]]); fl = nn[:, 2] > 0; m.t[fl] = m.t[fl][:, ::-1]; return m
+    def stroke(pts, r_, slot, joint_, lift=0.0, base=skull_, shade=1.0):
+        path = np.array([front(x, y, base) + np.array([0, 0, -lift * k]) for x, y in pts]); bv, bt_ = tubes([(path, np.array(r_) * k)], 0.0017 * k, 0.002, 0.008); return Mesh(bv, bt_, on(joint_, len(bv)), SLOT[slot], np.full(len(bv), shade))
+    ex_, ey_ = 0.0445, -0.003; er, eh = spec['eye']; pos['eyes'] = at(0, ey_, -0.11); pos['mouth'] = at(0, -0.072, -0.11)
+    for sg in (-1, 1):
+        cx = sg * ex_; look = cx - sg * 0.0035
+        face += [dome(cx, ey_, er, eh, 0.0065, 'white', tilt=-sg * 0.06), dome(look, ey_ - 0.001, er * 0.72, er * 0.8, 0.0035, 'iris', lift=0.0052), dome(look, ey_ - 0.001, er * 0.43, er * 0.5, 0.002, 'pupil', lift=0.0082, n_=20),
+                 dome(look - 0.006, ey_ + 0.0085, er * 0.2, er * 0.23, 0.001, 'glint', lift=0.0104, n_=14), dome(look + 0.0055, ey_ - 0.0085, er * 0.1, er * 0.11, 0.0008, 'glint', lift=0.0100, n_=10)]
+        # The upper lid, a soft dark line; with a flick at the outer corner for lashes.
+        A = np.linspace(0.12, np.pi - 0.12, 12); lid = [(cx + sg * np.cos(a_) * er * 1.04, ey_ + np.sin(a_) * eh * 1.03) for a_ in A]
+        if spec['lashes']: lid = [(cx + sg * (er * 1.04 + 0.0075), ey_ + eh * 0.42)] + lid; face.append(stroke([(cx + sg * er * 0.86, ey_ + eh * 0.62), (cx + sg * (er + 0.0075), ey_ + eh * 0.86)], [0.0021, 0.0008], 'pupil', 'eyes', 0.003))
+        face.append(stroke(lid, np.linspace(0.0012 if spec['lashes'] else 0.002, 0.0016, len(lid)) + 0.0016 * np.sin(np.linspace(0, np.pi, len(lid))), 'pupil', 'eyes', 0.003))
+        t_ = np.linspace(-1, 1, 9); bw, bh = spec['brow']; face.append(stroke([(cx + sg * (q * 0.0235 + 0.002), ey_ + eh + 0.0165 + bh - 0.0065 * (q - 0.05) ** 2) for q in t_], bw * np.array([0.7, 0.95, 1, 1, 1, 0.92, 0.8, 0.62, 0.42]), 'hair', 'head', 0.0015, shade=0.82))
+    # The smile, and an open mouth that only shows when they talk.
+    w_, t_ = spec['smile'], np.linspace(-1, 1, 15); face.append(stroke([(q * w_, -0.0775 + 0.0165 * q * q) for q in t_], spec['lipsize'] * (0.42 + 0.58 * np.cos(t_ * np.pi / 2)), 'lips', 'head', 0.0002))
+    for sg in (-1, 1): face.append(stroke([(sg * (w_ + 0.0012), -0.064), (sg * (w_ + 0.0038), -0.0565)], [0.0013, 0.0008], 'lips', 'head', 0.0, shade=0.9))
+    face += [dome(0, -0.073, w_ * 0.8, 0.021, 0.001, 'mouth', joint_='mouth', half=True, lift=0.0035), dome(0, -0.0855, w_ * 0.42, 0.0075, 0.001, 'tongue', joint_='mouth', lift=0.0045, n_=16), dome(0, -0.0735, w_ * 0.6, 0.0042, 0.001, 'white', joint_='mouth', lift=0.0048, n_=16)]
     parts['face'] = join(*face)
-    # ---- hair: thick locks laid over the skull
-    H = body.v[(body.w[:, J['head']] > 0.6)]; eye = v[np.unique(np.array(F['helper-l-eye']))].mean(0)[1]; crown = H[:, 1].max(); c = np.array([0, eye + (crown - eye) * 0.12, (H[H[:, 1] > eye][:, 2].min() + H[H[:, 1] > eye][:, 2].max()) / 2 + 0.004]); hd = H - c; hr = np.linalg.norm(hd, axis=1); hu = hd / hr[:, None]
-    def skull(d):
-        d = d / np.linalg.norm(d); q = hu @ d; i = np.argsort(-q)[:6]; w_ = np.exp((q[i] - q[i[0]]) * 60); r_ = (hr[i] * w_).sum() / w_.sum(); return c + d * r_, d
-    # az 0 is the face, +-90 the ears, 180 the back; el up from the horizon
+    # ---- hair: a smooth cap with big, simple locks on it
     dirn = lambda az, el: np.array([np.sin(np.radians(az)) * np.cos(np.radians(el)), np.sin(np.radians(el)), -np.cos(np.radians(az)) * np.cos(np.radians(el))])
+    T_ = np.linspace(0.05, 0.2, 300)[:, None]
+    def skull(d): d = d / np.linalg.norm(d); return C + d * T_[np.argmax(skull_(C + d * T_ * k) > 0)] * k, d
     def lock(points, r0, lift, tip=0.35, drop=None):
         """A lock through (azimuth, elevation) points on the skull, then hanging along drop."""
         path = []
         for a in range(len(points) - 1):
             for q in np.linspace(0, 1, 5, endpoint=a == len(points) - 2):
-                az, el = np.array(points[a]) * (1 - q) + np.array(points[a + 1]) * q; p, d = skull(dirn(az, el)); path.append(p + d * (lift + 0.004 * np.sin(np.pi * (a + q) / (len(points) - 1))))
+                az, el = np.array(points[a]) * (1 - q) + np.array(points[a + 1]) * q; p, d = skull(dirn(az, el)); path.append(p + d * lift * k)
         if drop is not None:
-            for d in drop: path.append(path[-1] + np.array(d))
-        k = np.linspace(0, 1, len(path)); return np.array(path), r0 * (0.62 + 0.38 * np.sin(np.pi * np.clip(k * 1.4, 0, 0.5))) * (1 - (1 - tip) * np.clip((k - 0.55) / 0.45, 0, 1) ** 1.4)
-    line = lambda az: 37 if abs(az) < 35 else 37 - (abs(az) - 35) * 0.35 if abs(az) < 72 else 24 - (abs(az) - 72) * 2.0 if abs(az) < 86 else -14 - (abs(az) - 86) * 0.34  # hairline height around the head
-    def shell(low, r=0.014, lift=0.0):
-        out = []
-        for az in range(-180, 180, 12):
-            for el in np.arange(line(az) + 5 if line(az) + 5 > low else low, 88, 11): p, d = skull(dirn(az, el)); out.append((np.array([p + d * lift, p + d * lift + 1e-4]), np.array([r, r])))
-        return out
-    jit = lambda s: rng.uniform(-s, s)
+            for d in drop: path.append(path[-1] + np.array(d) * k)
+        u = np.linspace(0, 1, len(path)); return np.array(path), k * r0 * (0.7 + 0.3 * np.sin(np.pi * np.clip(u * 1.4, 0, 0.5))) * (1 - (1 - tip) * np.clip((u - 0.6) / 0.4, 0, 1) ** 1.5)
+    # Where the hair begins, by angle from the face: forehead, temples, round the ears, nape.
+    HA, HE = np.array([0, 28, 52, 68, 80, 96, 112, 180]), np.array([42, 40, 31, 12, -2, 4, -26, -44])
+    def cap(thick, low=-90):
+        def f(g_, X):
+            q = X - C; az = np.degrees(np.arctan2(np.abs(q[..., 0]), -q[..., 2])); R = np.linalg.norm(q, axis=-1); el = np.degrees(np.arcsin(np.clip(q[..., 1] / np.maximum(R, 1e-9), -1, 1))); edge = np.radians(np.maximum(np.interp(az, HA, HE), low) - el) * R
+            a_ = skull_(X) - thick * k; b_ = edge; h = np.maximum(0, 1 - np.abs(a_ - b_) / (0.02 * k)); c_ = np.maximum(a_, b_) + h * h * 0.02 * k * 0.25; return melt(g_, c_, 0.01 * k)
+        return f
+    full = [(np.array([at(-.2, -.17, -.2)] * 2), np.array([1e-4, 1e-4])), (np.array([at(.2, .26, .22)] * 2), np.array([1e-4, 1e-4]))]
     styles = {}
-    s = shell(-50, 0.0125, 0.001)  # short, swept to one side
-    for az in range(-170, 181, 17): s.append(lock([(az * 0.9 + 18, 82), (az + jit(4), 45 if abs(az) > 60 else 66), (az + jit(5), max(line(az) + 3, -38))], 0.0125, 0.006, 0.4))
-    for k_, az in enumerate(np.linspace(38, -52, 8)): s.append(lock([(62 - k_ * 3, 64 + k_), (az + 24, 66), (az, 47 + jit(2)), (az - 12, 38 + jit(3))], 0.0165, 0.012 + 0.003 * np.sin(k_), 0.3))
-    styles['swept'] = s
-    s = shell(-46, 0.0125, 0.001)  # tight curls
-    for k_ in range(150):
-        h = 1 - 2 * (k_ + 0.5) / 190; az = (k_ * 137.508) % 360 - 180; el = np.degrees(np.arcsin(h))
-        if el < line(az) + 4: continue
-        p, d = skull(dirn(az, el)); q = p + d * (0.012 + jit(0.003)); s.append((np.array([q, q + 1e-4]), np.array([0.0155, 0.0155]) * (1 + jit(0.12))))
-    styles['curly'] = s
-    s = shell(-30, 0.0125, 0.0)  # long, parted on the side
-    for az in list(range(48, 181, 11)) + list(range(-180, -47, 11)):
-        sg = np.sign(az); back = abs(az) > 120; n_ = 7; reach = (0.215 if back else 0.235) * spec['height'] / 1.7; fwd = 0.002 if abs(az) > 85 else -0.0015
-        el = -8 if abs(az) > 75 else 14; drop = [np.array([sg * (0.0035 if q < 3 else -0.002) + jit(0.0015), -reach / n_, (0.003 if q < 2 else -0.0005) + fwd]) for q in range(n_)]
-        s.append(lock([(28 + az * 0.06, 74), (az * 0.72, 58), (az, 26 if abs(az) > 75 else 32), (az, el)], 0.0185 + jit(0.002), 0.013 + jit(0.003), 0.35, drop))
-    for k_ in range(5): s.append(lock([(26, 66 + k_ * 3), (-8 - k_ * 5, 50 + k_ * 4), (-44 - k_ * 5, 36), (-64 - k_ * 3, 12)], 0.0165, 0.014, 0.5, [np.array([-0.002, -0.026, 0.003])] * 5))
-    for k_ in range(3): s.append(lock([(28, 62 + k_ * 5), (42 + k_ * 4, 42), (62 + k_ * 5, 14)], 0.016, 0.014, 0.5, [np.array([0.002, -0.026, 0.003])] * 5))
-    styles['long'] = s
-    s = shell(-46, 0.0125, 0.001)  # pulled back into a bun
-    knot, kd = skull(dirn(180, 34)); knot = knot + kd * 0.034
-    for az in range(-168, 181, 12): lo_ = max(line(az) + 3, -40); s.append(lock([(az, lo_), (az + (180 * np.sign(az or 1) - az) * 0.45, lo_ * 0.45 + 34 * 0.55 + (28 if abs(az) < 60 else 6)), (180 * np.sign(az or 1), 36)], 0.0125, 0.004, 0.9))
-    for k_ in range(9): a = k_ / 9 * 2 * np.pi; ux, uy = np.array([1.0, 0, 0]), np.cross(kd, [1.0, 0, 0]); path = np.array([knot + (ux * np.cos(a + q) + uy * np.sin(a + q)) * 0.026 * (1 - q * 0.22) + kd * (0.006 + 0.02 * np.sin(q)) for q in np.linspace(0, 2.4, 9)]); s.append((path, np.full(9, 0.0145)))
-    styles['bun'] = s
-    for st_, paths in styles.items():
-        hv, ht = tubes(paths, 0.0052, 0.0055); hw = on('head', len(hv))
-        if st_ == 'long': low = np.clip((pos['head'][1] - 0.02 - hv[:, 1]) / 0.12, 0, 1)[:, None]; hw = hw * (1 - low * 0.8) + on('chest', len(hv)) * low * 0.8
-        hn = normals(hv, ht); m = Mesh(hv, ht, hw, SLOT['hair']); flat = smooth(hv, ht, 12); m.s = np.clip(1 + ((hv - flat) * hn).sum(1) / 0.0035 * 0.45, 0.5, 1.4); parts['hair:' + st_] = m
+    s = [lock([(74 - q * 5, 50 + q * 3), (40 - q * 9, 62 + q), (6 - q * 13, 54 - q), (-24 - q * 9, 42 + q)], 0.029, 0.017 + 0.004 * (q == 1), 0.4) for q in range(4)]  # a big swept fringe
+    s += [lock([(sg * 60, 62), (sg * 78, 34), (sg * 84, 8)], 0.017, 0.006, 0.6) for sg in (-1, 1)]
+    styles['swept'] = (s, cap(0.0155), 0.007)
+    s = []  # a cloud of big curls
+    for q in range(74):
+        h = 1 - 2 * (q + 0.5) / 96; az = (q * 137.508) % 360 - 180; el = np.degrees(np.arcsin(h))
+        if el < np.interp(abs(az), HA, HE) - 1: continue
+        p, d = skull(dirn(az, el)); z = p + d * 0.02 * k; s.append((np.array([z, z + 1e-4]), np.array([0.031, 0.031]) * k * (1 + 0.1 * np.sin(q * 5.1))))
+    styles['curly'] = (s, cap(0.021), 0.008)
+    s = []  # long and full, parted to one side
+    for sg in (-1, 1):
+        for az in (62, 80, 97, 114, 132, 150, 171):
+            n_ = 6; ln = (0.2 if az > 95 else 0.175) + 0.012 * np.sin(az * 7.3 + sg); s.append(lock([(20 + sg * az * 0.1, 80), (sg * az * 0.8, 56), (sg * az, 24), (sg * az, -6)], 0.036, 0.013, 0.3, [np.array([sg * (0.006 if q < 2 else -0.006), -ln / n_, 0.004 if q < 2 else -0.002]) for q in range(n_)]))
+    s += [lock([(24, 72 - q * 4), (-6 - q * 7, 57 - q * 2), (-40 - q * 6, 40), (-62 - q * 3, 12), (-70 - q * 2, -14)], 0.0255, 0.017, 0.5, [np.array([-0.001, -0.02, 0.002])] * 3) for q in range(3)]
+    s += [lock([(24, 72 - q * 4), (40 + q * 5, 50), (62 + q * 4, 18), (70 + q * 3, -12)], 0.0235, 0.015, 0.5, [np.array([0.001, -0.02, 0.002])] * 3) for q in range(2)]
+    styles['long'] = (s, cap(0.013), 0.02)
+    s = []  # pulled up into a bun, with a soft fringe
+    knot, kd = skull(dirn(180, 62)); knot = knot + kd * 0.042 * k; s.append((np.array([knot, knot + 1e-4]), np.array([0.05, 0.05]) * k)); s.append((np.array([knot - kd * 0.04 * k, knot - kd * 0.03 * k]), np.array([0.036, 0.034]) * k))
+    s += [lock([(-30 + q * 5, 68), (0 + q * 11, 56), (28 + q * 11, 45), (50 + q * 7, 30 - q * 4)], 0.023, 0.013, 0.4) for q in range(3)]
+    s += [lock([(-34, 66), (-48, 48), (-64, 28), (-74, 2)], 0.02, 0.011, 0.4)]
+    styles['bun'] = (s, cap(0.0145), 0.007)
+    for st_, (paths, extra, soft_) in styles.items():
+        hv, ht = tubes(full + paths, 0.0058, soft_ * k, extra=extra); hw = on('head', len(hv))
+        if st_ == 'long': low = np.clip((C[1] - 0.09 * k - hv[:, 1]) / 0.12, 0, 1)[:, None]; hw = hw * (1 - low * 0.75) + on('chest', len(hv)) * low * 0.75
+        hn = normals(hv, ht); m = Mesh(hv, ht, hw, SLOT['hair']); flat = smooth(hv, ht, 14); m.s = np.clip(1 + ((hv - flat) * hn).sum(1) / 0.005 * 0.4, 0.62, 1.3); parts['hair:' + st_] = m
     # ---- write
     out = {'joints': {k: [round(float(x), 4) for x in q] for k, q in pos.items()}, 'height': spec['height'], 'parts': {}}
     for k, m in parts.items():
-        i, w_ = m.cap(); u_, g_ = np.unique(np.column_stack([m.v.round(6), m.k == 2]), axis=0, return_inverse=True); u_ = u_[:, :3]; g_ = g_.ravel(); nn = normals(u_, g_[m.t])[g_] if not k.startswith(('shoes', 'face')) else normals(m.v, m.t); print(name, k, len(m.v), len(m.t)); out['parts'][k] = {'v': m.v.round(5).ravel().tolist(), 'n': nn.round(3).ravel().tolist(), 't': m.t.ravel().tolist(), 'j': i.ravel().tolist(), 'w': w_.round(3).ravel().tolist(), 'c': m.c.tolist(), 's': m.s.round(3).tolist(), 'k': m.k.astype(int).tolist()}
+        i, w_ = m.cap(); u_, g_ = np.unique(np.column_stack([m.v.round(6), m.k == 2]), axis=0, return_inverse=True); u_ = u_[:, :3]; g_ = g_.ravel(); nn = normals(u_, g_[m.t])[g_] if not k.startswith(('shoes', 'face')) else normals(m.v, m.t); print(name, k, len(m.v), len(m.t)); out['parts'][k] = {'v': m.v.round(5).ravel().tolist(), 'n': nn.round(3).ravel().tolist(), 't': m.t.ravel().tolist(), 'j': i.ravel().tolist(), 'w': w_.round(3).ravel().tolist(), 'c': m.c.tolist(), 's': m.s.round(3).tolist(), 'k': m.k.astype(int).tolist(), 'b': (np.zeros(len(m.v)) if m.b is None else m.b).round(3).tolist()}
     return out
 
-eyes = lambda k: {f'eyes/{s}-eye-scale-incr': k for s in 'lr'}
 M = 'macrodetails/'
 people = {
-    'man': dict(height=1.8, drape=0.045, taper=0.0009, **{'from': 0.17}, head=1.09, brow=(0.0047, -0.0025), lashes=False, targets={M + 'caucasian-male-young': 0.5, M + 'african-male-young': 0.25, M + 'asian-male-young': 0.25, M + 'universal-male-young-averagemuscle-averageweight': 1, **eyes(0.55), 'chin/chin-width-incr': 0.5, 'chin/chin-prominent-incr': 0.3, 'mouth/mouth-angles-up': 0.7, 'mouth/mouth-scale-horiz-incr': 0.4, 'mouth/mouth-upperlip-volume-decr': 0.3, 'nose/nose-scale-horiz-decr': 0.3, 'nose/nose-volume-decr': 0.25, 'head/head-age-decr': 0.1, 'head/head-rectangular': 0.3, 'neck/neck-scale-horiz-incr': 0.3, 'torso/torso-muscle-pectoral-decr': 0.9, 'torso/torso-scale-depth-decr': 0.25}),
-    'woman': dict(height=1.69, drape=0.02, taper=0.0034, **{'from': 0.0}, head=1.1, brow=(0.0026, 0.0015), lashes=True, targets={M + 'caucasian-female-young': 0.5, M + 'african-female-young': 0.25, M + 'asian-female-young': 0.25, M + 'universal-female-young-averagemuscle-averageweight': 1, **eyes(1.25), 'mouth/mouth-angles-up': 0.85, 'mouth/mouth-scale-horiz-incr': 0.2, 'mouth/mouth-upperlip-volume-incr': 0.4, 'mouth/mouth-lowerlip-volume-incr': 0.4, 'nose/nose-scale-horiz-decr': 0.4, 'nose/nose-volume-decr': 0.4, 'nose/nose-scale-vert-decr': 0.2, 'head/head-age-decr': 0.4, 'head/head-oval': 0.5}),
+    'man': dict(height=1.62, head=1.0, headsize=1.2, jaw=(0.108, 0.082), nose=0.0215, eye=(0.0225, 0.0285), brow=(0.0058, 0.0), smile=0.037, lipsize=0.0034, blush=0.55, drape=0.014, taper=0.0014, **{'from': 0.17}, lashes=False, targets={M + 'caucasian-male-young': 1, M + 'universal-male-young-averagemuscle-averageweight': 1, 'torso/torso-muscle-pectoral-decr': 0.9, 'torso/torso-scale-depth-decr': 0.25}),
+    'woman': dict(height=1.54, head=1.0, headsize=1.18, jaw=(0.101, 0.08), nose=0.0165, eye=(0.0245, 0.031), brow=(0.0042, 0.002), smile=0.032, lipsize=0.0042, blush=0.85, drape=0.02, taper=0.0034, **{'from': 0.0}, lashes=True, targets={M + 'caucasian-female-young': 1, M + 'universal-female-young-averagemuscle-averageweight': 1}),
 }
 json.dump({'slots': SLOT, 'jointNames': JOINTS, 'people': {k: person(k, s) for k, s in people.items()}}, open(OUT, 'w'))

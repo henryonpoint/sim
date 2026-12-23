@@ -108,7 +108,7 @@ export class Game {
     this.lot = await this.openHome();
     this.lot.buildings.forEach(joinDoors);
     await loadPeople();
-    this.me = new Body({ body: 'man', skin: '#d6a07c', hair: '#4b3022', hairdo: 'swept', eyes: '#5a7d6a', top: '#3f7f8c', wears: 'tee', legs: '#3b4d6b', below: 'jeans', shoes: '#e9e4da' });
+    this.me = new Body({ body: 'man', skin: '#dba27c', hair: '#5a3623', hairdo: 'swept', eyes: '#4f8f6e', top: '#3f7f8c', wears: 'tee', legs: '#3b4d6b', below: 'jeans', shoes: '#e9e4da' });
     engine.scene.add(this.me.group);
     // The first capture after a change also draws the sun's shadows, which need the whole house.
     engine.ambient.isolate = (room) => (engine.bakeSun.shadow.needsUpdate ? () => {} : this.house.isolate(room));
