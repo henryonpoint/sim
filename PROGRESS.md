@@ -92,6 +92,7 @@ Measured before the new person was added (about 14,000 triangles close up). The 
 - At reduced resolution, thin moldings and ceiling edges show dotted highlights.
 - Two outside doors on one side of a house get one walk. Walks and planting cannot be edited by hand yet.
 - Phone layout was checked in an emulated phone only, never on a real one.
+- Phones start on WebGL 2 with the low picture. A start that crashes, hangs or is thrown out by the browser is remembered, and the next one is lighter (`src/engine/start.ts`). Checked in WebKit (Safari's engine) and an emulated phone, both with software drawing. In software drawing the WebGPU path still loses the graphics device on the first full picture; the cause is unknown, and it falls back by itself.
 - Older furniture models can only be recolored where they were made for it (sofa, cushions, lamps, frames). Repeated pieces are not drawn together yet.
 - An addition placed right against the cottage has one roof over everything; separate roofs for parts of a house are not there yet.
 - In a very big house, light in far rooms takes a while to settle after an edit. The room you are in goes first.

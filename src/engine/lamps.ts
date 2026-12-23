@@ -20,9 +20,9 @@ export class LampRig {
   readonly glows = new Set<Glow>();
   private saved: { glow: Glow | null; color: Color; position: Vector3; room: number }[] = [];
 
-  constructor(scene: Scene, private readonly field: AmbientField, low: boolean) {
-    for (let i = 0; i < 6; i++) {
-      const shadow = i < 2;
+  constructor(scene: Scene, private readonly field: AmbientField, count: number, private readonly shadows: number, low: boolean) {
+    for (let i = 0; i < count; i++) {
+      const shadow = i < shadows;
       const light = new PointLight(0xffffff, 1, 0, 2);
       const color = uniform(new Color(0, 0, 0)).setGroup(renderGroup) as { value: Color };
       const room = uniform(0).setGroup(renderGroup) as { value: number };
@@ -73,8 +73,8 @@ export class LampRig {
     const held = new Set(this.slots.filter((s) => s.shadow).map((s) => s.glow));
     const ranked = [...this.glows].filter((g) => g.value > 0)
       .map((g) => ({ g, d: g.position.distanceTo(eye) * (held.has(g) ? 0.7 : 1) })).sort((a, b) => a.d - b.d).slice(0, this.slots.length).map((r) => r.g);
-    const near = ranked.slice(0, 2);
-    const far = ranked.slice(2);
+    const near = ranked.slice(0, this.shadows);
+    const far = ranked.slice(this.shadows);
     for (const [list, slots] of [[near, this.slots.filter((s) => s.shadow)], [far, this.slots.filter((s) => !s.shadow)]] as const) {
       for (const s of slots) if (s.glow && !list.includes(s.glow)) s.glow = null;
       for (const g of list) if (!slots.some((s) => s.glow === g)) { const free = slots.find((s) => !s.glow); if (free) free.glow = g; }

@@ -10,7 +10,7 @@ import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { AmbientField } from './ambient';
 import { LampRig } from './lamps';
 import { Materials } from './materials';
-import { QUALITY, type Quality, type QualityName } from './quality';
+import { QUALITY, isLight, type Quality, type QualityName } from './quality';
 import { Sky } from './sky';
 import { Textures } from './textures';
 import t, { type N } from './tsl';
@@ -59,6 +59,7 @@ export class Engine {
   timer: GPUTimer | null = null;
 
   private pipeline!: RenderPipeline;
+  private scenePass: N = null;
   private meter = new RenderTarget(16, 10, { type: HalfFloatType, depthBuffer: false, minFilter: NearestFilter, magFilter: NearestFilter });
   private meterQuad = new QuadMesh(undefined as never);
   private metering = false;
@@ -90,11 +91,11 @@ export class Engine {
     r.shadowMap.enabled = true;
     r.shadowMap.type = PCFShadowMap;
     r.toneMapping = AgXToneMapping;
-    this.materials.textures = new Textures(r, this.quality.name === 'low' ? 4 : 12);
+    this.materials.textures = new Textures(r, isLight(this.quality) ? 4 : 12);
     this.sky = new Sky(r, this.quality.sky);
     this.sky.update([0.5, 0.6, 0.6]);
     this.ambient = new AmbientField(r, this.sky.environment);
-    this.lamps = new LampRig(this.scene, this.ambient, this.quality.name === 'low');
+    this.lamps = new LampRig(this.scene, this.ambient, ...this.quality.lamps, isLight(this.quality));
     this.scene.backgroundNode = this.sky.backgroundNode;
     this.scene.add(this.ambient, this.sun);
     showIn(this.ambient, 'both');
@@ -106,7 +107,7 @@ export class Engine {
     b.autoUpdate = false;
     b.needsUpdate = true;
     Object.assign(b.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 120 });
-    b.mapSize.setScalar(2048);
+    b.mapSize.setScalar(this.quality.bakeShadow);
     b.bias = -0.0004;
     b.normalBias = 0.02;
     this.camera.layers.set(VIEW_LAYER);
@@ -143,6 +144,7 @@ export class Engine {
     this.pipeline?.dispose();
     this.pipeline = new RenderPipeline(this.renderer);
     const scenePass = pass(scene, camera);
+    this.scenePass = scenePass;
     this.disposables.push(scenePass);
     let color: N = scenePass;
 
@@ -167,7 +169,7 @@ export class Engine {
       color = traa(scenePass, depth, pre.getTextureNode('velocity'), camera) as N;
       this.disposables.push(pre, occ, color);
     } else {
-      scenePass.options.samples = 4;
+      scenePass.options.samples = q.samples;
       this.aoNode = null;
     }
 
@@ -207,7 +209,7 @@ export class Engine {
     const h = c.clientHeight || innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.quality.maxPixelRatio) * this.quality.scale * this.detail);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, Math.max(this.quality.maxPixelRatio, Math.sqrt(this.quality.pixels / (w * h)))) * this.quality.scale * this.detail);
     this.renderer.setSize(w, h, false);
   }
 
@@ -263,10 +265,10 @@ export class Engine {
   render(dt: number): void {
     this.frame++;
     const reach = (this.sun.shadow as N).camera;
-    const want = this.indoors ? 20 : this.quality.name === 'low' ? 45 : 75;
+    const want = this.indoors ? 20 : isLight(this.quality) ? 45 : 75;
     if (Math.abs(reach.far - want) > 0.05) reach.far += (want - reach.far) * Math.min(1, dt * 5);
     // Sun shadows are a second and third drawing of the whole scene; every other frame is enough.
-    if (this.frame % (this.quality.name === 'low' ? 3 : 2) === 0 || this.frame < 4) (this.sun.shadow as N).needsUpdate = true;
+    if (this.frame % (isLight(this.quality) ? 3 : 2) === 0 || this.frame < 4) (this.sun.shadow as N).needsUpdate = true;
     this.adapt(dt);
     this.pipeline.render();
     if (this.frame % 6 === 0 && !this.metering) void this.measure();
@@ -344,7 +346,8 @@ export class Engine {
 
   /** Compiles every material before the first frame so nothing hitches later. */
   async warm(): Promise<void> {
-    await this.renderer.compileAsync(this.scene, this.camera);
+    // Exactly the way the picture is drawn; anything else would only be compiled a second time.
+    await this.scenePass.compileAsync(this.renderer);
   }
 
   get exposureValue(): number {

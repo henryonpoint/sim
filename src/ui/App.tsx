@@ -60,7 +60,7 @@ export function App({ game }: { game: Game }) {
           {!building && <Time game={game} />}
           <nav className="corner">
             {!building && <IconButton label={s.settings.third ? 'Look through your own eyes' : 'See yourself from behind'} on={s.settings.third} onClick={() => game.toggleView()}><Icon d={PERSON} /></IconButton>}
-            <IconButton label="Controls" on={s.panel === 'keys'} onClick={() => s.set({ panel: s.panel === 'keys' ? 'none' : 'keys' })}><Icon d={KEYS} /></IconButton>
+            {!s.touch && <IconButton label="Controls" on={s.panel === 'keys'} onClick={() => s.set({ panel: s.panel === 'keys' ? 'none' : 'keys' })}><Icon d={KEYS} /></IconButton>}
             <IconButton label="Settings" on={s.panel === 'settings'} onClick={() => s.set({ panel: s.panel === 'settings' ? 'none' : 'settings' })}><Icon d={SLIDERS} /></IconButton>
           </nav>
           {s.panel === 'settings' && <SettingsPanel />}
@@ -74,11 +74,11 @@ export function App({ game }: { game: Game }) {
 }
 
 function Failed() {
-  const { error } = useUi();
+  const { error, offline } = useUi();
   return (
     <div className="veil"><div className="card welcome">
       <h2>The game could not start</h2>
-      <p>Something went wrong while loading. Trying again usually fixes a dropped connection. If it keeps happening, a current version of Chrome, Edge, Safari or Firefox with graphics acceleration turned on should work.</p>
+      <p>{offline ? 'Part of the game could not be downloaded, even after several tries. Check your connection, then try again.' : 'The graphics on this device could not run it, even with the lightest picture. A current version of Safari, Chrome, Edge or Firefox may help.'}</p>
       <p className="faint">{error}</p>
       <button className="primary" onClick={() => location.reload()}>Try again</button>
     </div></div>
@@ -129,7 +129,7 @@ function SettingsPanel() {
       <header><h3>Settings</h3><button className="text" onClick={() => set({ panel: 'none' })}>Done</button></header>
       <Row label="Picture quality">
         <select value={v.quality} onChange={(e) => setting({ quality: e.target.value as never })}>
-          <option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option>
+          <option value="auto">Automatic</option><option value="lite">Lightest</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option>
         </select>
       </Row>
       <Row label="Brightness" value={v.brightness === 0 ? 'Normal' : `${v.brightness > 0 ? '+' : ''}${v.brightness.toFixed(1)}`}>{range('brightness', -1.5, 1.5, 0.1)}</Row>

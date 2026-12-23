@@ -59,7 +59,7 @@ export class Grounds {
 
     const q = engine.quality.name;
     this.lawn = new Lawn(tex.noise, { x: lot.size[0] / 2 + 14, z0: -lot.size[1] / 2 - 8, z1: lot.size[1] / 2 + 6 },
-      q === 'low' ? 0 : q === 'medium' ? 0.22 : 0.6, q === 'medium' ? 9 : 16);
+      q === 'low' || q === 'lite' ? 0 : q === 'medium' ? 0.22 : 0.6, q === 'medium' ? 9 : 16);
     for (const m of this.lawn.meshes) engine.scene.add(m);
     this.surround();
     await this.plant();
@@ -148,7 +148,7 @@ export class Grounds {
     const [hx, hz] = [this.lot.size[0] / 2, this.lot.size[1] / 2];
     const at: Record<TreeShape, Matrix4[]> = { round: [], tall: [], bush: [] };
     const put = (kind: TreeShape, x: number, z: number, s: number) => at[kind].push(new Matrix4().compose(new Vector3(x, 0, z), new Quaternion().setFromEuler(new Euler(0, rnd() * 6.3, 0)), new Vector3(s, s * (0.9 + rnd() * 0.25), s)));
-    const count = this.engine.quality.name === 'low' ? 80 : 130;
+    const count = this.engine.quality.trees;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + rnd() * 0.12;
       const d = 34 + rnd() * rnd() * 60 + (i % 3) * 7;

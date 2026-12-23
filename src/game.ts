@@ -8,7 +8,8 @@ import { joinDoors, uid } from './edit/plan';
 import { useEdit } from './edit/state';
 import { Engine } from './engine/engine';
 import { glassMaterial } from './engine/glass';
-import type { QualityName } from './engine/quality';
+import { isLight, type QualityName } from './engine/quality';
+import { Start, Unreachable } from './engine/start';
 import { Controls } from './live/controls';
 import { Player } from './live/player';
 import { Body, loadPeople } from './live/body';
@@ -60,9 +61,16 @@ export class Game {
   private stats = { frames: 0, since: 0, worst: 0, busy: false, gpu: null as number | null };
   private lastHour = -1;
 
+  private readonly begin: Start;
+
   constructor(canvas: HTMLCanvasElement, private readonly query: URLSearchParams) {
+    let shelf: Storage | null = null;
+    try { shelf = localStorage; } catch { /* storage is blocked: every visit starts fresh */ }
+    this.begin = new Start(matchMedia('(pointer: coarse)').matches, shelf);
+    // A picture chosen by hand that the device could not hold must not lock the player out.
+    if (this.begin.fell && useUi.getState().settings.quality !== 'auto') useUi.getState().setting({ quality: 'auto' });
     const quality = (query.get('q') as QualityName | null) ?? this.pickQuality(useUi.getState().settings.quality);
-    this.engine = new Engine(canvas, quality, query.has('webgl'));
+    this.engine = new Engine(canvas, quality, query.has('webgl') || (this.begin.way.webgl && !(query.has('webgpu') && !this.begin.step)));
     this.controls = new Controls(canvas);
     this.clock.hour = Number(query.get('h') ?? 9.4);
     this.clock.day = Number(query.get('day') ?? 100);
@@ -70,8 +78,52 @@ export class Game {
 
   private pickQuality(choice: Settings['quality']): QualityName {
     if (choice !== 'auto') return choice;
-    if (matchMedia('(pointer: coarse)').matches) return 'low';
-    return localStorage.getItem(SLOW) ? 'low' : 'medium';
+    const { way } = this.begin;
+    if (way.quality) return way.quality;
+    try { return localStorage.getItem(SLOW) ? 'low' : 'medium'; } catch { return 'medium'; }
+  }
+
+  private over = false;
+  /** Starts again with a lighter picture. False when this was already the lightest, or the player asked for this one. */
+  private easier(why: unknown): boolean {
+    if (this.over) return true;
+    if (this.query.has('q') || !this.begin.down()) return false;
+    this.over = true;
+    console.warn('Starting again with a lighter picture', why);
+    location.reload();
+    return true;
+  }
+
+  /** Notices when the graphics give out, a start that hangs, or a page the browser threw away. */
+  private guard(): void {
+    const { begin } = this;
+    begin.note(true);
+    document.addEventListener('visibilitychange', () => { if (!this.over) begin.note(!document.hidden && useUi.getState().phase !== 'failed'); });
+    addEventListener('pagehide', () => { if (!this.over) begin.note(false); });
+    addEventListener('pageshow', (e) => { if (e.persisted) begin.note(true); });
+    this.engine.renderer.onDeviceLost = (info) => {
+      if (this.over || document.hidden) { if (!this.over) location.reload(); return; }
+      if (this.easier(info.message)) return;
+      begin.note(false);
+      useUi.getState().set({ phase: 'failed', error: `The graphics stopped working. ${info.message ?? ''}` });
+    };
+    let last = '';
+    let quiet = 0;
+    const watch = setInterval(() => {
+      const { phase, progress, step } = useUi.getState();
+      if (phase !== 'loading') return clearInterval(watch);
+      const now = `${progress}/${step}`;
+      quiet = now === last && !document.hidden ? quiet + 5 : 0;
+      last = now;
+      if (quiet >= 120 && this.easier(`stuck at ${now}`)) clearInterval(watch);
+    }, 5000);
+  }
+
+  /** A start that failed: true when another, lighter try is under way. */
+  failed(e: unknown): boolean {
+    if (this.over || (!(e instanceof Unreachable) && this.easier(e))) return true;
+    this.begin.note(false);
+    return false;
   }
 
   private readonly pacing = { time: 0, frames: 0, calm: 0 };
@@ -89,13 +141,14 @@ export class Game {
     const was = engine.detail;
     if (fps < 50) {
       if (engine.detail > 0.62) engine.detail = Math.max(0.6, engine.detail * (fps < 30 ? 0.75 : 0.88));
-      else if (engine.quality.name !== 'low') { try { localStorage.setItem(SLOW, '1'); } catch { /* only for this visit then */ } engine.detail = 0.8; engine.setQuality('low'); return; }
+      else if (!isLight(engine.quality)) { try { localStorage.setItem(SLOW, '1'); } catch { /* only for this visit then */ } engine.detail = 0.8; engine.setQuality('low'); return; }
     } else if (fps > 58.5 && engine.detail < 1 && this.engine.ambient.settled && ++this.steady > 5) { this.steady = 0; engine.detail = Math.min(1, engine.detail * 1.08); }
     if (engine.detail !== was) engine.resize();
   }
   private steady = 0;
 
   async start(): Promise<void> {
+    this.guard();
     const ui = useUi.getState();
     const step = async (progress: number, label: string) => { ui.set({ progress, step: label }); await breathe(); };
     const { engine } = this;
@@ -149,13 +202,19 @@ export class Game {
     if (!this.fixedCamera) this.player.apply(engine.camera);
     engine.lamps.update(engine.camera.position);
     engine.ambient.invalidate(this.query.has('fast') ? 2 : 4);
-    await engine.warm();
-    const total = engine.ambient.remaining;
-    while (!engine.ambient.settled) {
-      engine.ambient.step(engine.scene, 32, 10, engine.camera.position);
-      ui.set({ progress: 0.84 + 0.16 * (1 - engine.ambient.remaining / total) });
+    // Only the rooms in view have to be right at the start. The rest are measured while the player looks around.
+    const eye = engine.camera.position;
+    const near = this.house.sight.from([eye.x, eye.y, eye.z], this.house.isOpen);
+    const passes = this.fixedCamera ? 4 : isLight(engine.quality) ? 1 : 2;
+    const total = Math.max(1, engine.ambient.lacking(near, passes));
+    for (let left = total; left > 0; left = engine.ambient.lacking(near, passes)) {
+      engine.ambient.step(engine.scene, isLight(engine.quality) ? 12 : 32, 10, eye, near);
+      ui.set({ progress: 0.84 + 0.1 * (1 - left / total) });
       await breathe();
     }
+    await step(0.94, 'Opening the door');
+    await engine.warm();
+    ui.set({ progress: 0.97 });
     engine.camera.updateMatrixWorld();
     this.grounds.tick(0, engine.camera.position);
     await engine.firstLook();

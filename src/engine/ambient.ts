@@ -239,7 +239,13 @@ export class AmbientField extends Light {
     return this.rooms.findIndex((r) => y > r.room.min[1] - 0.15 && y < r.room.max[1] + 0.1 && contains(r.room.polygon, [x, z]) && !r.room.holes.some((h) => contains(h, [x, z])));
   }
 
-  step(scene: Scene, budget: number, dt: number, eye: Vector3): void {
+  /** Measurements still missing before these rooms have been gone over this many times. */
+  lacking(rooms: Set<number>, passes: number): number {
+    return this.rooms.reduce((n, r, i) => (rooms.has(i) && r.pending ? n + Math.max(0, (passes - r.passes) * r.count - r.cursor) : n), 0);
+  }
+
+  /** With `only`, no other room is measured for now. */
+  step(scene: Scene, budget: number, dt: number, eye: Vector3, only?: Set<number>): void {
     this.clock++;
     const here = this.rooms[this.roomIndexAt(eye.x, eye.y, eye.z)] ?? null;
     let busy = false;
@@ -255,7 +261,7 @@ export class AmbientField extends Light {
     if (here && here !== this.current) { this.current = here; if (here.ready) this.reflect(scene, here); }
     // One room at a time: yours first, then the nearest, and every room once before any gets its second bounce.
     const far = (r: RoomLight) => r.passes * 1000 + (r === here ? 0 : r.probeAt.distanceTo(eye)) - (r.cursor ? 1e6 : 0);
-    const r = this.rooms.filter((q) => q.pending > 0 && q.blend === q.target).sort((p, q) => far(p) - far(q))[0];
+    const r = this.rooms.filter((q, i) => (!only || only.has(i)) && q.pending > 0 && q.blend === q.target).sort((p, q) => far(p) - far(q))[0];
     if (!r || !r.slot) { if (r) r.pending = 0; return; }
     const n = Math.min(budget, r.count - r.cursor);
     this.capture(scene, r, n);
