@@ -19,6 +19,8 @@ const pick = (o: Opening, slot: string, or: string | null = null): Finish =>
 export interface MovingPart {
   id: string;
   sink: MeshSink;
+  /** Seals the leaf and its gaps against light. Only casts shadows. */
+  blocker: MeshSink;
   matrix: Matrix4;
   /** Radians at fully open. */
   openAngle: number;
@@ -186,10 +188,18 @@ export function buildDoor(s: MeshSink, o: Opening, thickness: number, place: Mat
   hardware(p, X(lw - 0.062), 0.94, -t / 2, -1);
   for (const y of [0.2, lh / 2, lh - 0.2]) p.within(new Matrix4().setPosition(X(-0.002), y, t / 2 + 0.003), () => lathe(p, BRASS, [[0, -0.048], [0.0065, -0.048], [0.0065, 0.048], [0, 0.048]], [0, 0, 0], 14));
 
+  const blocker = new MeshSink();
+  const seal: Finish = { material: 'collider' };
+  const glass0 = st + 0.004;
+  for (const [x0, x1, y0, y1] of [[-0.02, lw + 0.02, -0.03, lites], [-0.02, lw + 0.02, lh - 0.118, lh + 0.02], [-0.02, glass0, lites, lh - 0.118], [lw - glass0, lw + 0.02, lites, lh - 0.118]] as const) {
+    box(blocker, seal, [X((x0 + x1) / 2), (y0 + y1) / 2, 0], [x1 - x0, y1 - y0, 0.02], 0);
+  }
+
   const hingeX = atStart ? j + 0.003 : w - j - 0.003;
   return {
     id: o.id,
     sink: p,
+    blocker,
     matrix: place.clone().multiply(new Matrix4().makeTranslation(hingeX, 0.018, T - t / 2 - 0.002)),
     // Doors swing into the room (toward +Z).
     openAngle: atStart ? -1.9 : 1.9,

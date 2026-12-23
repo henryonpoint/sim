@@ -1,6 +1,6 @@
 import {
   AgXToneMapping, GPUTimer, HalfFloatType, NearestFilter, PCFShadowMap, PerspectiveCamera, QuadMesh, NodeMaterial, RGFormat, RenderPipeline,
-  RenderTarget, Scene, UnsignedByteType, Vector3, WebGPURenderer,
+  RenderTarget, Scene, UnsignedByteType, Vector3, WebGPURenderer, type Object3D,
 } from 'three/webgpu';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -11,12 +11,27 @@ import { AmbientField } from './ambient';
 import { Materials } from './materials';
 import { QUALITY, type Quality, type QualityName } from './quality';
 import { Sky } from './sky';
+import { Textures } from './textures';
 import t, { type N } from './tsl';
 
-const { Fn, Loop, builtinAOContext, float, log2, max, mrt, normalView, packNormalToRGB, pass, sample, screenUV, texture, unpackRGBToNormal, uv, vec2, vec4, velocity, uniform } = t;
+const { Fn, Loop, builtinAOContext, float, log2, max, mix, mrt, normalView, packNormalToRGB, pass, sample, screenUV, texture, unpackRGBToNormal, uv, renderOutput, vec2, vec3, vec4, velocity, uniform } = t;
 
-/** Objects on this layer are seen by the player but skipped when baking bounced light. */
-export const DETAIL_LAYER = 1;
+/**
+ * Two versions of the world. The player's camera sees only VIEW. Bounced light
+ * is baked from BAKE, where furniture is a rough stand-in and the outside of
+ * the house is missing, so re-lighting a room costs a handful of draws.
+ */
+const BAKE_LAYER = 0;
+const VIEW_LAYER = 1;
+export function showIn(o: Object3D, where: 'both' | 'view' | 'bake'): void {
+  o.layers.disableAll();
+  if (where !== 'view') o.layers.enable(BAKE_LAYER);
+  if (where !== 'bake') o.layers.enable(VIEW_LAYER);
+}
+export const VIEW_MASK = 1 << VIEW_LAYER;
+
+/** How bright an average scene should look. Homes are mostly pale walls, which should read as pale. */
+const KEY = 0.36;
 
 export class Engine {
   readonly scene = new Scene();
@@ -60,12 +75,15 @@ export class Engine {
     r.shadowMap.enabled = true;
     r.shadowMap.type = PCFShadowMap;
     r.toneMapping = AgXToneMapping;
+    this.materials.textures = new Textures(r, this.quality.name === 'low' ? 4 : 12);
     this.sky = new Sky(r, this.quality.sky);
     this.sky.update([0.5, 0.6, 0.6]);
     this.ambient = new AmbientField(r, this.sky.environment);
     this.scene.backgroundNode = this.sky.backgroundNode;
     this.scene.add(this.ambient, this.sun);
-    this.camera.layers.enable(DETAIL_LAYER);
+    showIn(this.ambient, 'both');
+    showIn(this.sun, 'both');
+    this.camera.layers.set(VIEW_LAYER);
     const s = this.sun.shadow as N;
     this.sun.castShadow = true;
     s.camera.far = 70;
@@ -123,10 +141,16 @@ export class Engine {
       this.aoNode = null;
     }
 
-    const exposed = color.mul(this.exposure);
+    // Exposure must not touch alpha, or the output step would undo it before tone mapping.
+    const exposed = vec4(color.rgb.mul(this.exposure), 1);
     const glare = bloom(exposed, 0.22, 0.55, 1.4) as N;
     this.disposables.push(glare);
-    this.pipeline.outputNode = q.bloom ? exposed.add(glare) : exposed;
+    // Film look: tone mapping first, then a touch of contrast and color, as a photographer would.
+    this.pipeline.outputColorTransform = false;
+    const shown = renderOutput(q.bloom ? vec4(exposed.rgb.add(glare.rgb), 1) : exposed).toVar();
+    const curve = mix(shown.rgb, shown.rgb.mul(shown.rgb).mul(float(3).sub(shown.rgb.mul(2))), 0.42).toVar();
+    const gray = curve.dot(vec3(0.2126, 0.7152, 0.0722));
+    this.pipeline.outputNode = vec4(mix(vec3(gray), curve, 1.14).clamp(0, 1), 1);
 
     // A tiny picture of the scene's brightness, read back a few times a second.
     const src = scenePass.getTextureNode();
@@ -137,7 +161,7 @@ export class Engine {
       Loop(4, 4, ({ i, j }: N) => {
         const o = vec2(float(i).add(0.5).div(4).sub(0.5).div(16), float(j).add(0.5).div(4).sub(0.5).div(10));
         const c = texture(src.value, uv().add(o)).level(0).rgb;
-        sum.addAssign(log2(max(c.dot(t.vec3!(0.2126, 0.7152, 0.0722)), 1e-6)));
+        sum.addAssign(log2(max(c.dot(vec3(0.2126, 0.7152, 0.0722)), 1e-6)));
       });
       return vec4(sum.div(16), 0, 0, 1);
     })();
@@ -177,8 +201,14 @@ export class Engine {
     return true;
   }
 
+  /** Indoors, shadow detail is spent close by, so window bars stay crisp on the floor. */
+  indoors = false;
+
   render(dt: number): void {
     this.frame++;
+    const reach = (this.sun.shadow as N).camera;
+    const want = this.indoors ? 20 : this.quality.name === 'low' ? 45 : 75;
+    if (Math.abs(reach.far - want) > 0.05) reach.far += (want - reach.far) * Math.min(1, dt * 5);
     this.adapt(dt);
     this.pipeline.render();
     if (this.frame % 6 === 0 && !this.metering) void this.measure();
@@ -225,7 +255,15 @@ export class Engine {
     const avg = Math.max(-10.5, Math.min(5.5, this.seen));
     // Night should still read as night: hold back as the scene gets darker.
     const ease = 0.3 * Math.max(0, -3.2 - avg);
-    this.exposure.value = 2 ** (Math.log2(0.185) - avg - ease + this.exposureBias);
+    this.exposure.value = 2 ** (Math.log2(KEY) - avg - ease + this.exposureBias);
+  }
+
+  /** Draws once unseen and reads the brightness, so the first visible frame is already exposed correctly. */
+  async firstLook(): Promise<void> {
+    this.render(0);
+    while (this.metering) await new Promise((r) => setTimeout(r, 4));
+    await this.measure();
+    this.settleExposure();
   }
 
   /** Jumps straight to the right exposure, for loading and photos. */

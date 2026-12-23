@@ -1,0 +1,29 @@
+{
+  "live-oak": {
+    "name": "Southern live oak",
+    "models": [
+      "oak-a",
+      "oak-b"
+    ],
+    "far": "oak-far",
+    "leaves": "oak",
+    "trunk": 0.34
+  },
+  "crape-myrtle": {
+    "name": "Crape myrtle",
+    "models": [
+      "myrtle-a"
+    ],
+    "leaves": "myrtle",
+    "trunk": 0.3
+  },
+  "holly": {
+    "name": "Dwarf holly",
+    "models": [
+      "shrub-a",
+      "shrub-b"
+    ],
+    "leaves": "holly",
+    "solid": 0.38
+  }
+}

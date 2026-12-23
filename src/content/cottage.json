@@ -1,61 +1,803 @@
 {
-  "version": 1,
-  "id": "lot-01",
-  "name": "The Cottage",
-  "owner": null,
-  "size": [18, 30],
-  "plants": [],
-  "paths": [],
-  "buildings": [
+ "version": 1,
+ "id": "lot-01",
+ "name": "The Cottage",
+ "owner": null,
+ "size": [
+  18,
+  30
+ ],
+ "plants": [
+  {
+   "species": "live-oak",
+   "position": [
+    6.4,
+    8.2
+   ],
+   "scale": 1.0,
+   "rotation": 0.4,
+   "variant": 0
+  },
+  {
+   "species": "live-oak",
+   "position": [
+    -7.6,
+    -9.2
+   ],
+   "scale": 1.12,
+   "rotation": 2.1,
+   "variant": 1
+  },
+  {
+   "species": "crape-myrtle",
+   "position": [
+    5.9,
+    -1.3
+   ],
+   "scale": 0.95,
+   "rotation": 1.0
+  },
+  {
+   "species": "crape-myrtle",
+   "position": [
+    -5.6,
+    5.6
+   ],
+   "scale": 0.85,
+   "rotation": 4.0
+  },
+  {
+   "species": "holly",
+   "position": [
+    -0.15,
+    3.12
+   ],
+   "scale": 0.78,
+   "rotation": 0,
+   "variant": 0
+  },
+  {
+   "species": "holly",
+   "position": [
+    0.72,
+    3.12
+   ],
+   "scale": 0.86,
+   "rotation": 1.3,
+   "variant": 1
+  },
+  {
+   "species": "holly",
+   "position": [
+    1.62,
+    3.12
+   ],
+   "scale": 0.76,
+   "rotation": 2.6,
+   "variant": 0
+  },
+  {
+   "species": "holly",
+   "position": [
+    2.5,
+    3.12
+   ],
+   "scale": 0.9,
+   "rotation": 4.1,
+   "variant": 1
+  },
+  {
+   "species": "holly",
+   "position": [
+    3.75,
+    -1.6
+   ],
+   "scale": 0.8,
+   "rotation": 0.5,
+   "variant": 1
+  },
+  {
+   "species": "holly",
+   "position": [
+    3.75,
+    -0.6
+   ],
+   "scale": 0.72,
+   "rotation": 2.2,
+   "variant": 0
+  },
+  {
+   "species": "holly",
+   "position": [
+    3.75,
+    0.4
+   ],
+   "scale": 0.84,
+   "rotation": 3.9,
+   "variant": 1
+  }
+ ],
+ "paths": [
+  {
+   "id": "walk",
+   "points": [
+    [
+     -1.93,
+     3.9
+    ],
+    [
+     -1.93,
+     15.0
+    ]
+   ],
+   "width": 1.22,
+   "finish": {
+    "material": "concrete",
+    "color": "#b5afa3"
+   }
+  }
+ ],
+ "buildings": [
+  {
+   "id": "cottage",
+   "name": "The Cottage",
+   "style": "craftsman",
+   "origin": [
+    0,
+    0.45,
+    0
+   ],
+   "rotation": 0,
+   "foundation": {
+    "material": "concrete",
+    "color": "#a7a196"
+   },
+   "roofs": [
     {
-      "id": "cottage",
-      "name": "The Cottage",
-      "style": "craftsman",
-      "origin": [0, 0.45, 0],
-      "rotation": 0,
-      "foundation": { "material": "concrete", "color": "#a7a196" },
-      "roofs": [
-        { "id": "r1", "type": "gable", "pitch": 0.5, "overhang": 0.5, "ridge": "x",
-          "finish": { "material": "shingles", "color": "#5d5a55" },
-          "trim": { "material": "trim-paint", "color": "#e9e5da" },
-          "soffit": { "material": "trim-paint", "color": "#e9e5da" } }
-      ],
-      "levels": [
-        {
-          "id": "main", "elevation": 0, "wallHeight": 2.75, "slabThickness": 0.3,
-          "nodes": { "nw": [-3, -2.4], "ne": [3, -2.4], "se": [3, 2.4], "sw": [-3, 2.4] },
-          "walls": {
-            "north": { "a": "nw", "b": "ne", "thickness": 0.19, "type": "exterior",
-              "left": { "material": "siding", "color": "#7f8f86" }, "right": { "material": "paint", "color": "#e8e1d3" }, "openings": [] },
-            "east": { "a": "ne", "b": "se", "thickness": 0.19, "type": "exterior",
-              "left": { "material": "siding", "color": "#7f8f86" }, "right": { "material": "paint", "color": "#e8e1d3" },
-              "openings": [
-                { "id": "we", "kind": "window", "style": "double-hung", "offset": 1.35, "width": 1.0, "height": 1.55, "sill": 0.68, "grid": [2, 2],
-                  "finishes": { "frame": { "material": "trim-paint", "color": "#efece4" } } }
-              ] },
-            "south": { "a": "se", "b": "sw", "thickness": 0.19, "type": "exterior",
-              "left": { "material": "siding", "color": "#7f8f86" }, "right": { "material": "paint", "color": "#e8e1d3" },
-              "openings": [
-                { "id": "ws1", "kind": "window", "style": "double-hung", "offset": 1.0, "width": 0.98, "height": 1.65, "sill": 0.58, "grid": [2, 2],
-                  "finishes": { "frame": { "material": "trim-paint", "color": "#efece4" } } },
-                { "id": "ws2", "kind": "window", "style": "double-hung", "offset": 2.18, "width": 0.98, "height": 1.65, "sill": 0.58, "grid": [2, 2],
-                  "finishes": { "frame": { "material": "trim-paint", "color": "#efece4" } } },
-                { "id": "front", "kind": "door", "style": "craftsman", "offset": 4.45, "width": 0.96, "height": 2.1, "sill": 0, "hinge": "end", "swing": "right",
-                  "finishes": { "frame": { "material": "trim-paint", "color": "#efece4" }, "leaf": { "material": "door-paint", "color": "#2f4a46" } } }
-              ] },
-            "west": { "a": "sw", "b": "nw", "thickness": 0.19, "type": "exterior",
-              "left": { "material": "siding", "color": "#7f8f86" }, "right": { "material": "paint", "color": "#e8e1d3" }, "openings": [] }
-          },
-          "rooms": [
-            { "anchor": [0, 0], "name": "Living room",
-              "floor": { "material": "oak-floor" },
-              "ceiling": { "material": "paint", "color": "#f5f3ee" },
-              "baseboard": { "material": "trim-paint", "color": "#efece4" },
-              "crown": { "material": "trim-paint", "color": "#efece4" } }
-          ],
-          "objects": {}
-        }
-      ]
+     "id": "r1",
+     "type": "gable",
+     "pitch": 0.5,
+     "overhang": 0.5,
+     "ridge": "x",
+     "finish": {
+      "material": "shingles",
+      "color": "#5d5a55"
+     },
+     "trim": {
+      "material": "trim-paint",
+      "color": "#e9e5da"
+     },
+     "soffit": {
+      "material": "trim-paint",
+      "color": "#e9e5da"
+     }
     }
-  ]
+   ],
+   "levels": [
+    {
+     "id": "main",
+     "elevation": 0,
+     "wallHeight": 2.75,
+     "slabThickness": 0.3,
+     "nodes": {
+      "nw": [
+       -3,
+       -2.4
+      ],
+      "ne": [
+       3,
+       -2.4
+      ],
+      "se": [
+       3,
+       2.4
+      ],
+      "sw": [
+       -3,
+       2.4
+      ]
+     },
+     "walls": {
+      "north": {
+       "a": "nw",
+       "b": "ne",
+       "thickness": 0.19,
+       "type": "exterior",
+       "left": {
+        "material": "siding",
+        "color": "#7f8f86"
+       },
+       "right": {
+        "material": "paint",
+        "color": "#e8e1d3"
+       },
+       "openings": []
+      },
+      "east": {
+       "a": "ne",
+       "b": "se",
+       "thickness": 0.19,
+       "type": "exterior",
+       "left": {
+        "material": "siding",
+        "color": "#7f8f86"
+       },
+       "right": {
+        "material": "paint",
+        "color": "#e8e1d3"
+       },
+       "openings": [
+        {
+         "id": "we",
+         "kind": "window",
+         "style": "double-hung",
+         "offset": 1.35,
+         "width": 1.0,
+         "height": 1.55,
+         "sill": 0.68,
+         "grid": [
+          2,
+          2
+         ],
+         "finishes": {
+          "frame": {
+           "material": "trim-paint",
+           "color": "#efece4"
+          }
+         }
+        }
+       ]
+      },
+      "south": {
+       "a": "se",
+       "b": "sw",
+       "thickness": 0.19,
+       "type": "exterior",
+       "left": {
+        "material": "siding",
+        "color": "#7f8f86"
+       },
+       "right": {
+        "material": "paint",
+        "color": "#e8e1d3"
+       },
+       "openings": [
+        {
+         "id": "ws1",
+         "kind": "window",
+         "style": "double-hung",
+         "offset": 1.0,
+         "width": 0.98,
+         "height": 1.65,
+         "sill": 0.58,
+         "grid": [
+          2,
+          2
+         ],
+         "finishes": {
+          "frame": {
+           "material": "trim-paint",
+           "color": "#efece4"
+          }
+         }
+        },
+        {
+         "id": "ws2",
+         "kind": "window",
+         "style": "double-hung",
+         "offset": 2.18,
+         "width": 0.98,
+         "height": 1.65,
+         "sill": 0.58,
+         "grid": [
+          2,
+          2
+         ],
+         "finishes": {
+          "frame": {
+           "material": "trim-paint",
+           "color": "#efece4"
+          }
+         }
+        },
+        {
+         "id": "front",
+         "kind": "door",
+         "style": "craftsman",
+         "offset": 4.45,
+         "width": 0.96,
+         "height": 2.1,
+         "sill": 0,
+         "hinge": "end",
+         "swing": "right",
+         "finishes": {
+          "frame": {
+           "material": "trim-paint",
+           "color": "#efece4"
+          },
+          "leaf": {
+           "material": "door-paint",
+           "color": "#2f4a46"
+          }
+         }
+        }
+       ]
+      },
+      "west": {
+       "a": "sw",
+       "b": "nw",
+       "thickness": 0.19,
+       "type": "exterior",
+       "left": {
+        "material": "siding",
+        "color": "#7f8f86"
+       },
+       "right": {
+        "material": "paint",
+        "color": "#e8e1d3"
+       },
+       "openings": []
+      }
+     },
+     "rooms": [
+      {
+       "anchor": [
+        0,
+        0
+       ],
+       "name": "Living room",
+       "floor": {
+        "material": "oak-floor"
+       },
+       "ceiling": {
+        "material": "paint",
+        "color": "#f5f3ee"
+       },
+       "baseboard": {
+        "material": "trim-paint",
+        "color": "#efece4"
+       },
+       "crown": {
+        "material": "trim-paint",
+        "color": "#efece4"
+       }
+      }
+     ],
+     "objects": {
+      "rug1": {
+       "item": "rug",
+       "position": [
+        0.55,
+        0,
+        -0.5
+       ],
+       "rotation": 0
+      },
+      "sofa1": {
+       "item": "sofa",
+       "position": [
+        0.55,
+        0,
+        -1.79
+       ],
+       "rotation": 0
+      },
+      "pil1": {
+       "item": "pillow-large",
+       "position": [
+        -0.17,
+        0.462,
+        -1.7
+       ],
+       "rotation": 0.32,
+       "params": {
+        "tilt": -0.36
+       }
+      },
+      "pil2": {
+       "item": "pillow-small",
+       "position": [
+        1.27,
+        0.462,
+        -1.7
+       ],
+       "rotation": -0.3,
+       "params": {
+        "tilt": -0.38
+       }
+      },
+      "table1": {
+       "item": "coffee-table",
+       "position": [
+        0.55,
+        0.011,
+        -0.62
+       ],
+       "rotation": 1.5708
+      },
+      "bowl1": {
+       "item": "bowl",
+       "position": [
+        0.8,
+        0.4,
+        -0.6
+       ],
+       "rotation": 0.7
+      },
+      "stack1": {
+       "item": "books-stack",
+       "position": [
+        0.22,
+        0.4,
+        -0.66
+       ],
+       "rotation": 0.35
+      },
+      "chair1": {
+       "item": "armchair",
+       "position": [
+        2.12,
+        0.0,
+        0.42
+       ],
+       "rotation": -2.05
+      },
+      "side1": {
+       "item": "side-table",
+       "position": [
+        1.98,
+        0.002,
+        -1.99
+       ],
+       "rotation": 0
+      },
+      "lamp1": {
+       "item": "lamp-table",
+       "position": [
+        1.98,
+        0.55,
+        -1.99
+       ],
+       "rotation": 0,
+       "state": {
+        "on": 0
+       }
+      },
+      "lamp2": {
+       "item": "lamp-floor",
+       "position": [
+        -0.86,
+        0,
+        -1.98
+       ],
+       "rotation": 0.6,
+       "state": {
+        "on": 0
+       }
+      },
+      "case1": {
+       "item": "bookcase",
+       "position": [
+        -1.86,
+        0,
+        -2.115
+       ],
+       "rotation": -1.5708
+      },
+      "bk1": {
+       "item": "books-a",
+       "position": [
+        -2.36,
+        1.165,
+        -2.12
+       ],
+       "rotation": 0
+      },
+      "bk2": {
+       "item": "books-b",
+       "position": [
+        -1.98,
+        0.79,
+        -2.12
+       ],
+       "rotation": 0
+      },
+      "bk3": {
+       "item": "books-a",
+       "position": [
+        -1.65,
+        1.165,
+        -2.12
+       ],
+       "rotation": 0
+      },
+      "bk4": {
+       "item": "books-b",
+       "position": [
+        -1.64,
+        0.414,
+        -2.12
+       ],
+       "rotation": 0
+      },
+      "bk5": {
+       "item": "books-a",
+       "position": [
+        -2.36,
+        0.414,
+        -2.12
+       ],
+       "rotation": 0
+      },
+      "vase1": {
+       "item": "vase-tall",
+       "position": [
+        -1.86,
+        1.165,
+        -2.12
+       ],
+       "rotation": 0.8
+      },
+      "stack2": {
+       "item": "books-stack",
+       "position": [
+        -2.2,
+        0.79,
+        -2.12
+       ],
+       "rotation": -0.1
+      },
+      "vase3": {
+       "item": "vase-wide",
+       "position": [
+        -1.5,
+        0.79,
+        -2.12
+       ],
+       "rotation": 2.1
+      },
+      "cab1": {
+       "item": "cabinet",
+       "position": [
+        -2.62,
+        0,
+        -0.36
+       ],
+       "rotation": 1.5708
+      },
+      "vase2": {
+       "item": "vase-wide",
+       "position": [
+        -2.64,
+        0.68,
+        -1.25
+       ],
+       "rotation": 0.4
+      },
+      "aloe1": {
+       "item": "plant-small",
+       "position": [
+        -2.62,
+        0.68,
+        0.55
+       ],
+       "rotation": 1.1
+      },
+      "stack3": {
+       "item": "books-stack",
+       "position": [
+        -2.6,
+        0.68,
+        0.22
+       ],
+       "rotation": 1.7708
+      },
+      "plant1": {
+       "item": "plant-floor",
+       "position": [
+        2.42,
+        0,
+        1.62
+       ],
+       "rotation": 2.2
+      },
+      "basket1": {
+       "item": "basket",
+       "position": [
+        2.58,
+        0,
+        -1.42
+       ],
+       "rotation": -0.5
+      },
+      "art1": {
+       "item": "print-wide",
+       "position": [
+        0.55,
+        1.55,
+        -2.305
+       ],
+       "rotation": 0
+      },
+      "art2": {
+       "item": "print-tall",
+       "position": [
+        -2.905,
+        1.5,
+        -0.36
+       ],
+       "rotation": 1.5708
+      },
+      "rodS": {
+       "item": "curtain-rod",
+       "position": [
+        0.92,
+        2.415,
+        2.205
+       ],
+       "rotation": 3.1416,
+       "params": {
+        "width": 3.0
+       }
+      },
+      "rodE": {
+       "item": "curtain-rod",
+       "position": [
+        2.805,
+        2.415,
+        -0.55
+       ],
+       "rotation": -1.5708,
+       "params": {
+        "width": 1.9
+       }
+      },
+      "cur1": {
+       "item": "curtain-wide",
+       "position": [
+        -0.42,
+        0.018,
+        2.205
+       ],
+       "rotation": 3.1416
+      },
+      "cur2": {
+       "item": "curtain-wide",
+       "position": [
+        2.24,
+        0.018,
+        2.205
+       ],
+       "rotation": 3.1416
+      },
+      "cur3": {
+       "item": "curtain-narrow",
+       "position": [
+        2.805,
+        0.018,
+        -1.3
+       ],
+       "rotation": -1.5708
+      },
+      "cur4": {
+       "item": "curtain-narrow",
+       "position": [
+        2.805,
+        0.018,
+        0.2
+       ],
+       "rotation": -1.5708
+      },
+      "sw1": {
+       "item": "switch-plate",
+       "position": [
+        -1.2,
+        1.17,
+        2.305
+       ],
+       "rotation": 3.1416
+      },
+      "out1": {
+       "item": "outlet",
+       "position": [
+        -0.62,
+        0.36,
+        -2.305
+       ],
+       "rotation": 0
+      },
+      "out2": {
+       "item": "outlet",
+       "position": [
+        1.52,
+        0.36,
+        2.305
+       ],
+       "rotation": 3.1416
+      },
+      "out3": {
+       "item": "outlet",
+       "position": [
+        -2.905,
+        0.36,
+        1.08
+       ],
+       "rotation": 1.5708
+      },
+      "out4": {
+       "item": "outlet",
+       "position": [
+        2.905,
+        0.36,
+        -1.75
+       ],
+       "rotation": -1.5708
+      },
+      "vent1": {
+       "item": "floor-vent",
+       "position": [
+        0.92,
+        0,
+        2.12
+       ],
+       "rotation": 0
+      }
+     }
+    }
+   ],
+   "steps": [
+    {
+     "id": "front",
+     "position": [
+      -1.93,
+      2.5
+     ],
+     "rotation": 0,
+     "width": 1.7,
+     "landing": 0.95,
+     "height": 0.43,
+     "finish": {
+      "material": "concrete",
+      "color": "#aca69a"
+     }
+    }
+   ]
+  }
+ ],
+ "fences": [
+  {
+   "id": "back",
+   "points": [
+    [
+     -3.03,
+     0.9
+    ],
+    [
+     -9,
+     0.9
+    ],
+    [
+     -9,
+     -15
+    ],
+    [
+     9,
+     -15
+    ],
+    [
+     9,
+     0.9
+    ],
+    [
+     3.03,
+     0.9
+    ]
+   ],
+   "height": 1.8,
+   "finish": {
+    "material": "fence",
+    "color": "#a08c74"
+   }
+  }
+ ]
 }

@@ -15,5 +15,6 @@ if (import.meta.env.DEV || query.has('debug')) (window as unknown as { game: Gam
 
 game.start().catch((e: unknown) => {
   console.error(e);
+  (window as unknown as { __failed: boolean }).__failed = true;
   useUi.getState().set({ phase: 'failed', error: e instanceof Error ? e.message : String(e) });
 });

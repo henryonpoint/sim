@@ -104,6 +104,7 @@ export interface Building {
   levels: Level[];
   roofs: Roof[];
   foundation: Finish;
+  steps?: StepsDoc[];
 }
 
 export interface Plant {
@@ -111,6 +112,26 @@ export interface Plant {
   position: Vec2;
   scale: number;
   rotation: number;
+  variant?: number;
+}
+
+/** Steps up to a door: a landing and as many treads as the height needs. */
+export interface StepsDoc {
+  id: Id;
+  /** Middle of the wall edge the landing touches, on the building's own plan. */
+  position: Vec2;
+  rotation: number;
+  width: number;
+  landing: number;
+  height: number;
+  finish: Finish;
+}
+
+export interface FenceDoc {
+  id: Id;
+  points: Vec2[];
+  height: number;
+  finish: Finish;
 }
 
 export interface PathDoc {
@@ -129,5 +150,6 @@ export interface LotDoc {
   size: Vec2;
   plants: Plant[];
   paths: PathDoc[];
+  fences?: FenceDoc[];
   buildings: Building[];
 }

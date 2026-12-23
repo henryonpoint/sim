@@ -6,7 +6,7 @@ import { buildBuilding, type BuiltBuilding, type Portal } from './build/building
 import { MeshSink } from './build/sink';
 import { Furnishings } from './catalog/furnishings';
 import cottage from './content/cottage.json';
-import { DETAIL_LAYER, Engine } from './engine/engine';
+import { Engine, showIn } from './engine/engine';
 import { GlareFilm, glassMaterial } from './engine/glass';
 import type { QualityName } from './engine/quality';
 import { Controls } from './live/controls';
@@ -21,6 +21,9 @@ import { useUi } from './ui/store';
 import { Grounds } from './world/grounds';
 
 interface Door { id: string; group: Group; closed: Matrix4; angle: number; swing: Eased; usable: Usable }
+
+const SKINS = new Set(['paint', 'siding', 'oak-floor', 'door-paint']);
+const OUTSIDE = new Set(['siding', 'shingles', 'concrete', 'brass']);
 
 const breathe = () => new Promise<void>((r) => setTimeout(r));
 
@@ -81,7 +84,7 @@ export class Game {
     for (const b of this.built) this.addBuilding(b);
 
     await step(0.55, 'Moving the furniture in');
-    this.furnishings = new Furnishings(engine, this.bus);
+    this.furnishings = new Furnishings(engine, this.bus, this.player);
     await this.furnishings.load(this.lot, (f) => ui.set({ progress: 0.55 + f * 0.2 }));
     this.usables.push(...this.furnishings.usables);
 
@@ -110,7 +113,7 @@ export class Game {
     if (this.query.has('door')) this.doors.forEach((d) => { d.swing.value = d.swing.target = Number(this.query.get('door')); this.hang(d); });
 
     await step(0.82, 'Letting the light in');
-    this.player.apply(engine.camera);
+    if (!this.fixedCamera) this.player.apply(engine.camera);
     engine.ambient.invalidate(this.query.has('fast') ? 2 : 4);
     await engine.warm();
     const total = engine.ambient.remaining;
@@ -119,6 +122,11 @@ export class Game {
       ui.set({ progress: 0.84 + 0.16 * (1 - engine.ambient.remaining / total) });
       await breathe();
     }
+    engine.camera.updateMatrixWorld();
+    this.grounds.tick(0, engine.camera.position);
+    await engine.firstLook();
+    this.updateFilm(10);
+    await engine.firstLook();
     engine.renderer.setAnimationLoop((t) => this.frame(t));
     ui.set({ phase: this.fixedCamera ? 'playing' : 'ready', hidden: this.fixedCamera, progress: 1, hour: this.clock.hour });
   }
@@ -128,12 +136,17 @@ export class Game {
     const group = new Group();
     this.dress(group, b.sink);
     // Solid walls for shadows only: light cannot sneak between separate skins.
-    const blocker = new Mesh(mergeGeometries(b.blocker.build().map((g) => g.geometry)), engine.materials.shadowOnly());
-    blocker.castShadow = true;
-    group.add(blocker);
+    const block = (to: Group, sink: MeshSink) => {
+      const m = new Mesh(mergeGeometries(sink.build().map((g) => g.geometry)), engine.materials.shadowOnly());
+      m.castShadow = true;
+      showIn(m, 'both');
+      to.add(m);
+    };
+    block(group, b.blocker);
     for (const part of b.doors) {
       const g = new Group();
       this.dress(g, part.sink);
+      block(g, part.blocker);
       g.matrixAutoUpdate = false;
       const swing = new Eased(0, 0.75);
       const door: Door = {
@@ -162,9 +175,12 @@ export class Game {
     for (const { finish, geometry } of sink.build()) {
       const glass = finish.material === 'glass';
       const m = new Mesh(geometry, this.engine.materials.get(finish) as Material);
-      m.castShadow = !glass;
+      // Flat wall and roof skins leave shadows to the solid blocker behind them.
+      m.castShadow = !glass && !SKINS.has(finish.material);
       m.receiveShadow = !glass;
-      if (glass) { m.layers.set(DETAIL_LAYER); m.renderOrder = 5; }
+      // Walls are seen from inside when light is baked; the outside skin never is.
+      showIn(m, glass || OUTSIDE.has(finish.material) ? 'view' : 'both');
+      if (glass) m.renderOrder = 5;
       group.add(m);
     }
   }
@@ -180,7 +196,7 @@ export class Game {
     const n = new Vector3(...p.normal);
     m.position.set(...p.center).addScaledVector(n, 0.13);
     m.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), n.negate());
-    m.layers.set(DETAIL_LAYER);
+    showIn(m, 'view');
     m.renderOrder = 4;
     return m;
   }
@@ -246,6 +262,7 @@ export class Game {
     const p = this.engine.camera.position;
     const room = this.built.flatMap((b) => b.rooms).find((r) => p.x > r.min[0] && p.x < r.max[0] && p.y > r.min[1] - 0.1 && p.y < r.max[1] && p.z > r.min[2] && p.z < r.max[2]);
     let want = 1;
+    this.engine.indoors = !!room;
     if (room) {
       const out = (this.engine.sky.light.total[1] * 0.2) / Math.PI;
       want = Math.max(0.05, Math.min(1, (this.engine.seenLight * 9) / Math.max(out, 1e-5)));
@@ -275,7 +292,7 @@ export class Game {
       if (Math.floor(clock.hour) !== this.lastHour) { this.lastHour = Math.floor(clock.hour); this.bus.emit('time:hour', { hour: this.lastHour, day: clock.day }); }
     }
     if (engine.setSun(clock.sun())) engine.ambient.invalidate(clock.speed ? 1 : 3);
-    for (const d of this.doors) if (d.swing.tick(dt)) { this.hang(d); if (!d.swing.moving) engine.ambient.invalidate(2); }
+    for (const d of this.doors) if (d.swing.tick(dt)) { this.hang(d); if (!d.swing.moving) { engine.ambient.invalidate(2); this.furnishings.refreshShadows(); } }
     if (this.furnishings.tick(dt)) engine.ambient.invalidate(3);
     this.grounds.tick(dt, engine.camera.position);
 
@@ -290,6 +307,7 @@ export class Game {
 
     const time = ui.overlay && engine.timer && !this.stats.busy;
     if (time) engine.timer!.begin();
+    if (this.fixedCamera) engine.settleExposure();
     engine.render(dt);
     if (time) {
       this.stats.busy = true;

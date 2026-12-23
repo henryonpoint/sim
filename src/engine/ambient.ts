@@ -156,11 +156,11 @@ export class AmbientField extends Light {
     r.reflection = this.pmrem.fromScene(scene, 0, 0.05, 80, { size: 256, position: r.probeAt.value, renderTarget: r.reflection });
   }
 
-  /** 1 inside the room, 0 outdoors, easing across the thickness of the wall. */
+  /** 1 inside the room, 0 outdoors, changing in the middle of the wall. */
   private static weight(r: RoomLight, p: N): N {
     const a = p.sub(r.min).add(WALL_REACH);
     const b = r.max.sub(p).add(WALL_REACH);
-    return smoothstep(0, 0.07, min(min(a.x, a.y), min(a.z, min(b.x, min(b.y, b.z)))));
+    return smoothstep(0, 0.02, min(min(a.x, a.y), min(a.z, min(b.x, min(b.y, b.z)))));
   }
 
   private static irradiance(r: RoomLight, p: N, n: N): N {

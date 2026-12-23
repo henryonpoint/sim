@@ -70,7 +70,7 @@ function Failed() {
   return (
     <div className="veil"><div className="card welcome">
       <h2>The game could not start</h2>
-      <p>This browser could not open a 3D view. A current version of Chrome, Edge, Safari or Firefox on a computer with graphics turned on should work.</p>
+      <p>Something went wrong while loading. Trying again usually fixes a dropped connection. If it keeps happening, a current version of Chrome, Edge, Safari or Firefox with graphics acceleration turned on should work.</p>
       <p className="faint">{error}</p>
       <button className="primary" onClick={() => location.reload()}>Try again</button>
     </div></div>

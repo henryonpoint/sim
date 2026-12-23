@@ -15,7 +15,8 @@ const { chromium } = require('playwright');
     page.on('pageerror', (e) => { const s = String(e.stack || e.message).slice(0, 500); if (!seen.has(s) && seen.size < 6) { seen.add(s); console.log(name, 'PAGEERROR', s); } });
     const t = Date.now();
     await page.goto(base + '?' + query);
-    await page.waitForFunction((n) => window.__frames >= n, frames, { timeout: Number(process.env.TIMEOUT || 100000) }).catch(() => console.log(name, 'gave up waiting'));
+    if (process.env.EVAL) { await page.waitForFunction(() => window.__frames >= 2, null, { timeout: 80000 }).catch(() => {}); console.log(name, await page.evaluate(process.env.EVAL)); }
+    await page.waitForFunction((n) => window.__failed || window.__frames >= n, frames, { timeout: Number(process.env.TIMEOUT || 100000) }).catch(() => console.log(name, 'gave up waiting'));
     await page.addStyleTag({ content: '.veil-gone{transition:none!important;display:none}' });
     await page.screenshot({ path: `shots/${name}.png` });
     console.log(name, `${((Date.now() - t) / 1000).toFixed(1)}s`);
