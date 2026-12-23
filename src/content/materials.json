@@ -20,5 +20,21 @@
   "asphalt": {"name": "Asphalt", "kind": "map", "color": "#ffffff", "roughness": 0.93, "maps": "asphalt", "size": 3.0, "bump": 0.9},
   "subfloor": {"name": "Subfloor", "kind": "wood", "color": "#d6b98c", "roughness": 0.8, "maps": "oak", "size": 1.83, "bump": 0.5},
   "bark": {"name": "Bark", "kind": "map", "color": "#cfc6ba", "roughness": 0.95, "maps": "bark", "size": 1.0, "bump": 1.0},
-  "fence": {"name": "Weathered cedar", "kind": "wood", "color": "#b3a58f", "roughness": 0.88, "maps": "oak", "size": 1.4, "bump": 0.9, "fade": 0.92}
+  "fence": {"name": "Weathered cedar", "kind": "wood", "color": "#b3a58f", "roughness": 0.88, "maps": "oak", "size": 1.4, "bump": 0.9, "fade": 0.92},
+  "wall-top": {"name": "Cut wall", "kind": "plain", "color": "#4a4843", "roughness": 0.9},
+  "membrane": {"name": "Roof membrane", "kind": "tint", "color": "#b9b4aa", "roughness": 0.9, "maps": "concrete", "size": 2.5, "bump": 0.5},
+  "stucco": {"name": "Stucco", "kind": "paint", "color": "#e9dcc3", "roughness": 0.88, "maps": "plaster", "size": 0.8, "bump": 1.6},
+  "brick": {"name": "Brick", "kind": "tiles", "color": "#a4573f", "roughness": 0.88, "maps": "concrete", "size": 0.9, "bump": 0.9, "tile": [0.203, 0.068, 0.009, 0.5], "vary": 0.34, "grout": "#c4baa8"},
+  "stone": {"name": "Cut limestone", "kind": "tiles", "color": "#d6c8ab", "roughness": 0.86, "maps": "concrete", "size": 1.4, "bump": 1.2, "tile": [0.61, 0.305, 0.006, 0.5], "vary": 0.16, "grout": "#b9ad95"},
+  "floor-tile": {"name": "Stone tile", "kind": "tiles", "color": "#d8d2c5", "roughness": 0.34, "maps": "concrete", "size": 1.6, "bump": 0.25, "tile": [0.61, 0.61, 0.004, 0], "vary": 0.06, "grout": "#aaa396"},
+  "hex-tile": {"name": "Small square tile", "kind": "tiles", "color": "#eeebe3", "roughness": 0.22, "maps": "concrete", "size": 1.2, "bump": 0.1, "tile": [0.1, 0.1, 0.003, 0], "vary": 0.05, "grout": "#b8b3a8"},
+  "subway-tile": {"name": "Subway tile", "kind": "tiles", "color": "#f0eee8", "roughness": 0.12, "maps": "concrete", "size": 1.2, "bump": 0.08, "tile": [0.152, 0.076, 0.0025, 0.5], "vary": 0.04, "grout": "#cfcabf"},
+  "terracotta": {"name": "Terracotta tile", "kind": "tiles", "color": "#b8663f", "roughness": 0.72, "maps": "concrete", "size": 1.0, "bump": 0.6, "tile": [0.305, 0.305, 0.009, 0], "vary": 0.26, "grout": "#a89880"},
+  "marble": {"name": "Polished marble", "kind": "tiles", "color": "#eceae5", "roughness": 0.1, "maps": "concrete", "size": 2.4, "bump": 0.03, "tile": [0.8, 0.8, 0.0015, 0], "vary": 0.03, "grout": "#c9c6be", "vein": 0.75},
+  "carpet": {"name": "Wool carpet", "kind": "fabric", "color": "#cfc6b5", "roughness": 0.98, "maps": "hessian", "size": 0.16, "bump": 1.5, "sheen": 0.35},
+  "walnut-floor": {"name": "Walnut strip floor", "kind": "planks", "color": "#8a6248", "roughness": 0.36, "maps": "oak", "size": 1.83, "bump": 0.35, "plank": [1.5, 0.127]},
+  "ash-floor": {"name": "Pale wide plank floor", "kind": "planks", "color": "#e8dcc8", "roughness": 0.5, "maps": "oak", "size": 1.83, "bump": 0.35, "plank": [2.1, 0.19]},
+  "polished-concrete": {"name": "Polished concrete", "kind": "tint", "color": "#aaa69e", "roughness": 0.28, "maps": "concrete", "size": 3.2, "bump": 0.2},
+  "roof-tile": {"name": "Clay roof tile", "kind": "shingles", "color": "#b5633f", "roughness": 0.85, "maps": "asphalt", "size": 1.4, "bump": 0.7},
+  "metal-roof": {"name": "Painted metal roof", "kind": "plain", "color": "#4c5458", "roughness": 0.42}
 }

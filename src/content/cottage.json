@@ -744,23 +744,6 @@
       }
      }
     }
-   ],
-   "steps": [
-    {
-     "id": "front",
-     "position": [
-      -1.93,
-      2.5
-     ],
-     "rotation": 0,
-     "width": 1.7,
-     "landing": 0.95,
-     "height": 0.43,
-     "finish": {
-      "material": "concrete",
-      "color": "#aca69a"
-     }
-    }
    ]
   }
  ],

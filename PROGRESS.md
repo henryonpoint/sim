@@ -12,6 +12,9 @@ Changed by the owner during Phase 0: a polished, stylized game look (The Sims, G
 - A generated neighborhood, so not everything is made by hand. Any home in it can be opened and edited.
 - Describe a building in words and have it built.
 
+- A whole world with people living in it, and a first or third person view for the player.
+- Above all: huge interiors and exteriors, built with a tool as easy as the one in The Sims.
+
 What this means for the editor:
 - Generated and described buildings must produce the same building document the editor edits. No fake shells.
 - Any number of floors from the start, with floors that can repeat, so a tower is not hundreds of separate copies.
@@ -27,18 +30,43 @@ What this means for the editor:
 - Walking, door, seats, lamps, time of day, settings, performance overlay.
 - `node tools/play.cjs` plays the game and fails if any of these stop working.
 
+## Done (Phase 1, in progress): the wall editor
+- Build mode: a plan view of each floor, flat or angled, and an instant switch to walking through.
+- Rooms, walls (typed lengths), 7 doors, 8 windows, stairs with landings, extra floors, gable, hip and flat roofs, ceiling heights.
+- Finishes for walls, floors, ceilings, outside and roof, with color palettes. Whole room or one wall.
+- Moving walls, corners, openings, stairs and existing furniture. Undo, redo, autosave, several homes, an empty lot.
+- Only what can be seen from where you stand is drawn (`src/world/sight.ts`), and a room's light is measured with only the rooms near it.
+
+### Stress test: a mansion of 54 rooms on 3 floors, 162 pieces of furniture (`tests/mansion.ts`)
+| | draw calls, low quality |
+| --- | --- |
+| Building, seen from above | 376 |
+| Outside, whole house in view | 372 |
+| Inside a room, doors closed | 204 |
+| Inside, five rooms in line through open doors | 418 |
+
+Measuring light adds calls while it runs; it is paced by the time it takes. One edit takes 0.2 to 0.3 s on the build machine, which is slower than a normal computer.
+
 ## Next
-1. The core of the next phase: a top-down wall editor for each floor with an instant switch to walking through, plus a growing catalog of materials, furniture and color palettes.
-2. Remaining Phase 0 work: a stretch of street, independent look review with scores.
+1. Furniture catalog: about 25 more pieces, a Furnish tool with pictures, recoloring.
+2. Independent review with scores.
+3. More styles (villa, modern): arches, columns, balconies, curved walls. Taller buildings.
+4. Streets, driveways, street lamps, landscaping, generated neighborhoods.
+5. Buildings from a description, elevators.
+6. People living in the world, first and third person.
 
 ## Known problems
+- An addition placed right against the cottage has one roof over everything; separate roofs for parts of a house are not there yet.
+- In a very big house, light in far rooms takes a while to settle after an edit. The room you are in goes first.
 - Frame rate has never been measured on a real graphics card. The build machine draws in software.
 - WebGPU was checked at low quality only. High was looked at on WebGL 2 only. Medium and ultra are unchecked.
 - Trees and shrubs have no lighter versions for distance beyond the far oak model.
 - Unused textures (soil) are still shipped.
 
 ## Decisions
-- Pages is set to "Deploy from a branch", which also publishes the raw source on every push. Our deployment waits for that and lands last. For under a minute after a push the site can show the raw source; setting the source to "GitHub Actions" removes that.
+- Pages is published by the GitHub Action on every push to main.
+- Stairs need 0.75 m of clear floor at both ends, so a straight flight needs a room about 4.7 m long. Turning stairs would fit smaller rooms; not built yet.
+- A door placed over a window replaces it. A window placed where it does not fit gets narrower.
 - First load is 31 MB (limit 40).
 - three.js 0.188.0, pinned.
 - Exposure multiplies color only, never alpha: otherwise the output step undoes it before tone mapping.

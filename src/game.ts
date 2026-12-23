@@ -1,29 +1,34 @@
-import {
-  BufferGeometry, Group, Matrix4, Mesh, PlaneGeometry, Ray, Vector3, type Material,
-} from 'three/webgpu';
+import { BufferGeometry, Ray, Vector3 } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildBuilding, type BuiltBuilding, type Portal } from './build/building';
-import { MeshSink } from './build/sink';
 import { Furnishings } from './catalog/furnishings';
 import cottage from './content/cottage.json';
-import { Engine, showIn } from './engine/engine';
-import { GlareFilm, glassMaterial } from './engine/glass';
+import emptyLot from './content/empty-lot.json';
+import { inFrame, Editor } from './edit/editor';
+import { uid } from './edit/plan';
+import { useEdit } from './edit/state';
+import { Engine } from './engine/engine';
+import { glassMaterial } from './engine/glass';
 import type { QualityName } from './engine/quality';
 import { Controls } from './live/controls';
 import { Player } from './live/player';
-import { Eased, hitBox, type Usable } from './live/things';
+import { hitBox, type Usable } from './live/things';
+import { ITEMS } from './catalog/items';
 import { loadLot } from './model/lot';
-import type { LotDoc } from './model/types';
+import { contains, interiorPoint, segmentDistance, type DetectedRoom } from './model/rooms';
+import type { LotDoc, Vec2 } from './model/types';
 import { Bus } from './sim/bus';
 import { WorldClock } from './sim/clock';
+import { homes, lastHome, type HomeEntry } from './storage/homes';
 import type { Settings } from './storage/settings';
 import { useUi } from './ui/store';
 import { Grounds } from './world/grounds';
+import { HouseView } from './world/house';
 
-interface Door { id: string; group: Group; closed: Matrix4; angle: number; swing: Eased; usable: Usable }
-
-const SKINS = new Set(['paint', 'siding', 'oak-floor', 'door-paint']);
-const OUTSIDE = new Set(['siding', 'shingles', 'concrete', 'brass']);
+export const TEMPLATES: Record<string, { name: string; note: string; doc: unknown }> = {
+  cottage: { name: 'The Cottage', note: 'A furnished one-room house to change however you like', doc: cottage },
+  empty: { name: 'Empty lot', note: 'Open grass, ready for your first wall', doc: emptyLot },
+};
+const START_BUILDING = 'simulation.build';
 
 const breathe = () => new Promise<void>((r) => setTimeout(r));
 
@@ -35,14 +40,16 @@ export class Game {
   readonly player = new Player();
   readonly controls: Controls;
   lot!: LotDoc;
-  private built: BuiltBuilding[] = [];
-  private doors: Door[] = [];
-  private usables: Usable[] = [];
-  private furnishings!: Furnishings;
+  house!: HouseView;
+  editor!: Editor;
+  furnishings!: Furnishings;
   private grounds!: Grounds;
-  private film = new GlareFilm();
+  private home: { id: string; name: string } = { id: '', name: '' };
+  private saving = 0;
+  private stale = false;
+  private edits = 0;
+  private before: { hour: number; speed: number } | null = null;
   private filmTone = 1;
-  private solid!: BufferGeometry;
   private last = 0;
   private aimed: Usable | null = null;
   private fixedCamera = false;
@@ -73,33 +80,30 @@ export class Game {
     engine.setSun(this.clock.sun());
 
     await step(0.12, 'Raising the walls');
-    this.lot = loadLot(cottage);
-    this.built = this.lot.buildings.map(buildBuilding);
+    this.lot = await this.openHome();
+    // The first capture after a change also draws the sun's shadows, which need the whole house.
+    engine.ambient.isolate = (room) => (engine.bakeSun.shadow.needsUpdate ? () => {} : this.house.isolate(room));
     engine.materials.ambient = engine.ambient;
     engine.materials.glass = glassMaterial(engine.ambient);
-    engine.ambient.setRooms(this.built.flatMap((b) => b.rooms), engine.quality.probeSpacing);
 
     await step(0.2, 'Mixing paint and laying floors');
     await engine.materials.preload((f) => ui.set({ progress: 0.2 + f * 0.35 }));
-    for (const b of this.built) this.addBuilding(b);
+    this.house = new HouseView(engine, this.bus);
+    this.house.sync(this.lot);
+    engine.ambient.setRooms(this.house.storeys, engine.quality.probeSpacing);
 
     await step(0.55, 'Moving the furniture in');
     this.furnishings = new Furnishings(engine, this.bus, this.player);
-    await this.furnishings.load(this.lot, (f) => ui.set({ progress: 0.55 + f * 0.2 }));
-    this.usables.push(...this.furnishings.usables);
+    await this.furnishings.sync(this.lot, (f) => ui.set({ progress: 0.55 + f * 0.2 }));
 
     await step(0.75, 'Growing the garden');
     this.grounds = new Grounds(engine, this.lot);
     await this.grounds.load();
 
-    this.solid = mergeGeometries([
-      ...this.built.flatMap((b) => b.collider.build().map((g) => g.geometry)),
-      ...this.furnishings.colliders(),
-      ...this.grounds.colliders(),
-    ].map((g) => { const c = g.clone(); for (const k of Object.keys(c.attributes)) if (k !== 'position') c.deleteAttribute(k); return c; }));
-    this.player.setWorld(this.solid);
-    this.player.boxes = this.doors.map((d) => ({ matrix: d.group.matrixWorld, center: d.usable.box.center, size: d.usable.box.size }));
-    this.player.place(1.15, 1.35, 0.72, 0.6);
+    this.editor = new Editor(engine, engine.renderer.domElement, this.lot, this.furnishings, () => useUi.getState().settings.metric);
+    this.editor.history.onChange((doc) => this.changed(doc));
+    this.solidify();
+    this.stepIn(true);
     this.wire();
 
     const cam = this.query.get('cam')?.split(',').map(Number);
@@ -110,15 +114,16 @@ export class Game {
       if (cam[6]) { engine.camera.fov = cam[6]; engine.camera.updateProjectionMatrix(); }
     }
     if (this.query.has('lamps')) this.furnishings.setLamps(this.query.get('lamps') !== '0');
-    if (this.query.has('door')) this.doors.forEach((d) => { d.swing.value = d.swing.target = Number(this.query.get('door')); this.hang(d); });
+    if (this.query.has('door')) this.house.doors.forEach((d) => { d.swing.value = d.swing.target = Number(this.query.get('door')); this.house.hang(d); });
 
     await step(0.82, 'Letting the light in');
     if (!this.fixedCamera) this.player.apply(engine.camera);
+    engine.lamps.update(engine.camera.position);
     engine.ambient.invalidate(this.query.has('fast') ? 2 : 4);
     await engine.warm();
     const total = engine.ambient.remaining;
     while (!engine.ambient.settled) {
-      engine.ambient.step(engine.scene, 32, 10);
+      engine.ambient.step(engine.scene, 32, 10, engine.camera.position);
       ui.set({ progress: 0.84 + 0.16 * (1 - engine.ambient.remaining / total) });
       await breathe();
     }
@@ -128,77 +133,222 @@ export class Game {
     this.updateFilm(10);
     await engine.firstLook();
     engine.renderer.setAnimationLoop((t) => this.frame(t));
-    ui.set({ phase: this.fixedCamera ? 'playing' : 'ready', hidden: this.fixedCamera, progress: 1, hour: this.clock.hour });
+    const straight = sessionStorage.getItem(START_BUILDING) || this.query.has('build');
+    sessionStorage.removeItem(START_BUILDING);
+    ui.set({ phase: this.fixedCamera || straight ? 'playing' : 'ready', hidden: this.fixedCamera, progress: 1, hour: this.clock.hour });
+    if (straight) this.build();
   }
 
-  private addBuilding(b: BuiltBuilding): void {
+  /* ——— Homes ——— */
+  private async openHome(): Promise<LotDoc> {
+    const ask = this.query.get('template');
+    const last = ask ? null : lastHome.get();
+    const found = last ? await homes.load(last).catch(() => null) : null;
+    if (found) {
+      try {
+        const doc = loadLot(found.doc);
+        this.home = { id: found.id, name: found.name };
+        useUi.getState().set({ home: found.name });
+        return doc;
+      } catch (e) { console.error('That home could not be opened', e); }
+    }
+    const t = TEMPLATES[ask ?? 'cottage'] ?? TEMPLATES.cottage!;
+    this.home = { id: uid('home'), name: t.name };
+    useUi.getState().set({ home: t.name });
+    return loadLot(t.doc);
+  }
+
+  private async save(): Promise<void> {
+    clearTimeout(this.saving);
+    this.saving = 0;
+    const entry: HomeEntry = { ...this.home, changed: Date.now(), doc: this.lot };
+    try {
+      await homes.save(entry);
+      lastHome.set(entry.id);
+      if (!this.saving) useEdit.getState().set({ saved: 'saved' });
+    } catch (e) { console.error(e); useEdit.getState().set({ saved: 'failed' }); }
+  }
+  private saveSoon(): void {
+    clearTimeout(this.saving);
+    useEdit.getState().set({ saved: 'saving' });
+    this.saving = window.setTimeout(() => void this.save(), 600);
+  }
+  rename(name: string): void { this.home.name = name; this.lot = { ...this.lot }; useUi.getState().set({ home: name }); this.saveSoon(); }
+  get homeId(): string { return this.home.id; }
+
+  /** Puts the open home away safely and loads another. */
+  async visit(id: string): Promise<void> { if (this.saving) await this.save(); lastHome.set(id); this.reload(); }
+  async startNew(template: string): Promise<void> {
+    if (this.saving) await this.save();
+    const t = TEMPLATES[template]!;
+    const names = new Set((await homes.list()).map((h) => h.name));
+    let name = template === 'empty' ? 'New home' : t.name;
+    for (let i = 2; names.has(name); i++) name = `${template === 'empty' ? 'New home' : t.name} ${i}`;
+    const entry: HomeEntry = { id: uid('home'), name, changed: Date.now(), doc: loadLot(t.doc) };
+    await homes.save(entry);
+    lastHome.set(entry.id);
+    this.reload();
+  }
+  private reload(): void { sessionStorage.setItem(START_BUILDING, '1'); location.reload(); }
+
+  /* ——— Building ——— */
+  /** The document changed: redraw only what is different. */
+  private changed(doc: LotDoc): void {
+    this.lot = doc;
+    this.stale = true;
+    this.edits++;
+    const e = this.engine;
+    if (this.house.sync(doc)) {
+      e.ambient.setRooms(this.house.storeys, e.quality.probeSpacing);
+      this.grounds.sync(doc);
+      e.lamps.refreshShadows();
+    }
+    void this.furnishings.sync(doc);
+    this.saveSoon();
+  }
+
+  itemName(id: string): string { return ITEMS[id]?.name ?? 'Item'; }
+  get building(): boolean { return useEdit.getState().on; }
+
+  /** Lifts off the roof and hands over the plan. */
+  build(): void {
+    if (this.building || this.fixedCamera) return;
+    const { clock, engine, player } = this;
+    this.controls.free();
+    player.stand();
+    this.before = { hour: clock.hour, speed: clock.speed };
+    clock.speed = 0;
+    // Plans are easiest to read by daylight.
+    if (clock.hour < 8.5 || clock.hour > 16) clock.hour = 10.5;
+    const at = this.house.storeys.findIndex((s) => player.feet.y + 0.5 > s.y0 && player.feet.y + 0.5 < s.y1);
+    useEdit.getState().set({ on: true, level: Math.max(0, at), picked: null, tool: this.editor.rooms.length ? 'select' : 'room', tilted: false });
+    useUi.getState().set({ prompt: '', panel: 'none', hidden: false });
+    this.editor.cam.lean = this.editor.cam.wantLean = this.editor.cam.yaw = this.editor.cam.wantYaw = 0;
+    this.editor.frame();
+    engine.ambient.open.value = 1;
+    this.grounds.setPlanView(true);
+    this.cut();
+  }
+
+  private shownLevel = -1;
+  private cut(): void {
+    const level = useEdit.getState().level;
+    this.shownLevel = level;
+    this.house.setCut(level);
+    this.furnishings.setCut(level);
+  }
+
+  /** Puts the roof back and steps inside. */
+  walk(): void {
+    if (!this.building) return;
+    const { engine, clock, editor } = this;
+    editor.setTool('select');
+    const picked = editor.state.picked;
+    const spot = picked?.kind === 'room' ? editor.rooms[picked.id] : undefined;
+    useEdit.getState().set({ on: false, picked: null });
+    this.shownLevel = -1;
+    this.house.setCut(null);
+    this.furnishings.setCut(null);
+    this.grounds.setPlanView(false);
+    engine.ambient.open.value = 0;
+    if (this.before) { clock.hour = this.before.hour; clock.speed = this.before.speed; useUi.getState().set({ hour: clock.hour }); }
+    const cam = engine.camera;
+    cam.fov = useUi.getState().settings.fov;
+    cam.near = 0.06;
+    cam.far = 900;
+    cam.updateProjectionMatrix();
+    if (this.stale) {
+      this.stale = false;
+      this.solidify();
+      engine.bakeSun.shadow.needsUpdate = true;
+      engine.ambient.invalidate(4);
+    }
+    engine.lamps.refreshShadows();
+    this.stepIn(false, spot);
+    this.controls.active = true;
+    if (!useUi.getState().touch) this.controls.lock();
+  }
+
+  private sightKey = '';
+  private readonly looked = new Vector3(1e9, 0, 0);
+  /** Leaves out furniture and doors nobody can see from here. */
+  private see(): void {
+    const { engine, house, furnishings } = this;
+    if (this.building) {
+      if (this.sightKey !== 'plan') { this.sightKey = 'plan'; house.show(null); furnishings.show(null, () => true, true); }
+      return;
+    }
+    const eye = engine.camera.position;
+    const at = engine.lamps.casting.map((p) => house.sight.roomAt([p.x, p.y, p.z]));
+    const key = `${house.doors.map((d) => +(d.swing.value > 0.01)).join('')}/${at.join()}/${this.edits}/${furnishings.version}`;
+    if (key === this.sightKey && eye.distanceToSquared(this.looked) < 0.01) return;
+    const moved = this.sightKey !== key;
+    this.sightKey = key;
+    this.looked.copy(eye);
+    const seen = house.sight.from([eye.x, eye.y, eye.z], house.isOpen);
+    for (const r of at) seen.add(r);
+    house.show(seen, eye);
+    furnishings.show(eye, (p) => seen.has(house.sight.roomAt([p.x, p.y, p.z])), house.sight.roomAt([eye.x, eye.y, eye.z]) >= 0);
+    if (moved && engine.lamps.burning) engine.lamps.refreshShadows();
+  }
+
+  private pace = 4;
+  /** Measures light a little every frame, never so much that walking stutters. */
+  private relight(dt: number): void {
     const { engine } = this;
-    const group = new Group();
-    this.dress(group, b.sink);
-    // Solid walls for shadows only: light cannot sneak between separate skins.
-    const block = (to: Group, sink: MeshSink) => {
-      const m = new Mesh(mergeGeometries(sink.build().map((g) => g.geometry)), engine.materials.shadowOnly());
-      m.castShadow = true;
-      showIn(m, 'both');
-      to.add(m);
+    const most = engine.quality.probeBudget;
+    const start = performance.now();
+    engine.ambient.step(engine.scene, this.query.has('fast') ? most : Math.round(this.pace), dt, engine.camera.position);
+    const spent = performance.now() - start;
+    if (spent > 5 || dt > 0.024) this.pace = Math.max(1, this.pace * 0.85);
+    else if (spent < 3.5) this.pace = Math.min(most, this.pace * 1.05 + 0.02);
+  }
+
+  private solidify(): void {
+    const parts = [...this.house.colliders(), ...this.furnishings.colliders(), ...this.grounds.colliders()]
+      .map((g) => { const c = (g.index ? g.toNonIndexed() : g.clone()) as BufferGeometry; for (const k of Object.keys(c.attributes)) if (k !== 'position') c.deleteAttribute(k); return c; });
+    this.player.setWorld(mergeGeometries(parts));
+    parts.forEach((p) => p.dispose());
+    this.player.boxes = this.house.doors.flatMap((d) => d.leaves.map((l) => ({ matrix: l.group.matrixWorld, center: l.usable.box.center, size: l.usable.box.size })));
+  }
+
+  /** Stands the player somewhere sensible: the chosen room, the middle of the view, or the front lawn. */
+  private stepIn(first: boolean, chosen?: DetectedRoom): void {
+    const { editor, player } = this;
+    if (first && this.lot.id === 'lot-01') return player.place(1.15, 1.35, 0.72, 0.6);
+    const rooms = editor.rooms;
+    const look = editor.toPlan([editor.cam.target.x, editor.cam.target.z]);
+    const room = chosen ?? rooms.find((r) => contains(r.polygon, look)) ?? [...rooms].sort((a, b) => Math.hypot(a.center[0] - look[0], a.center[1] - look[1]) - Math.hypot(b.center[0] - look[0], b.center[1] - look[1]))[0];
+    if (!room) return player.place(0, 9, 0, 1);
+    const level = editor.level;
+    const free = (p: Vec2) => {
+      if (!contains(room.polygon, p) || room.holes.some((h) => contains(h, p))) return -1;
+      let gap = Math.min(...[room.polygon, ...room.holes].flatMap((l) => l.map((a, i) => segmentDistance(p, a, l[(i + 1) % l.length]!))));
+      for (const o of Object.values(level.objects)) {
+        const spec = ITEMS[o.item];
+        if (!spec?.solid) continue;
+        const [x, z] = inFrame(p, [o.position[0], o.position[2]], o.rotation);
+        gap = Math.min(gap, Math.hypot(Math.max(0, Math.abs(x) - spec.size[0]! / 2), Math.max(0, Math.abs(z) - spec.size[2]! / 2)));
+      }
+      for (const s of Object.values(level.stairs ?? {})) { const [x, z] = inFrame(p, s.position, s.rotation); gap = Math.min(gap, Math.hypot(Math.max(0, Math.abs(x) - s.width / 2), Math.max(0, Math.abs(z) - s.run / 2))); }
+      return gap;
     };
-    block(group, b.blocker);
-    for (const part of b.doors) {
-      const g = new Group();
-      this.dress(g, part.sink);
-      block(g, part.blocker);
-      g.matrixAutoUpdate = false;
-      const swing = new Eased(0, 0.75);
-      const door: Door = {
-        id: part.id, group: g, closed: part.matrix, angle: part.openAngle, swing,
-        usable: {
-          id: part.id, reach: 2.1,
-          box: { matrix: g.matrixWorld, center: part.center, size: part.size },
-          prompt: () => (swing.target > 0.5 ? 'Close door' : 'Open door'),
-          use: (actor) => {
-            swing.target = swing.target > 0.5 ? 0 : 1;
-            this.bus.emit('thing:used', { id: part.id, actor, state: { open: swing.target } });
-          },
-        },
-      };
-      this.hang(door);
-      this.doors.push(door);
-      this.usables.push(door.usable);
-      group.add(g);
+    const xs = room.polygon.map((p) => p[0]);
+    const zs = room.polygon.map((p) => p[1]);
+    let at: Vec2 = interiorPoint(room);
+    let best = -1;
+    // Near a corner with space around it, so the first look takes in the whole room.
+    for (let x = Math.min(...xs) + 0.2; x < Math.max(...xs); x += 0.3) for (let z = Math.min(...zs) + 0.2; z < Math.max(...zs); z += 0.3) {
+      const gap = free([x, z]);
+      if (gap < 0.4) continue;
+      const score = Math.min(gap, 0.7) * 3 + Math.hypot(x - room.center[0], z - room.center[1]) * 0.5;
+      if (score > best) { best = score; at = [x, z]; }
     }
-    for (const p of b.portals) group.add(this.filmFor(p));
-    group.updateMatrixWorld(true);
-    engine.scene.add(group);
-  }
-
-  private dress(group: Group, sink: MeshSink): void {
-    for (const { finish, geometry } of sink.build()) {
-      const glass = finish.material === 'glass';
-      const m = new Mesh(geometry, this.engine.materials.get(finish) as Material);
-      // Flat wall and roof skins leave shadows to the solid blocker behind them.
-      m.castShadow = !glass && !SKINS.has(finish.material);
-      m.receiveShadow = !glass;
-      // Walls are seen from inside when light is baked; the outside skin never is.
-      showIn(m, glass || OUTSIDE.has(finish.material) ? 'view' : 'both');
-      if (glass) m.renderOrder = 5;
-      group.add(m);
-    }
-  }
-
-  private hang(d: Door): void {
-    d.group.matrix.copy(d.closed).multiply(new Matrix4().makeRotationY(d.angle * d.swing.smooth));
-    d.group.matrixWorldNeedsUpdate = true;
-    d.group.updateMatrixWorld(true);
-  }
-
-  private filmFor(p: Portal): Mesh {
-    const m = new Mesh(new PlaneGeometry(p.width, p.height), this.film.material);
-    const n = new Vector3(...p.normal);
-    m.position.set(...p.center).addScaledVector(n, 0.13);
-    m.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), n.negate());
-    showIn(m, 'view');
-    m.renderOrder = 4;
-    return m;
+    const [wx, wz] = editor.toWorld(at);
+    const [cx, cz] = editor.toWorld(room.center);
+    player.flying = false;
+    player.place(wx, wz, Math.hypot(cx - wx, cz - wz) > 0.2 ? Math.atan2(wx - cx, wz - cz) : 0, editor.floor + 0.3);
+    player.pitch = -0.06;
   }
 
   private wire(): void {
@@ -208,6 +358,8 @@ export class Game {
     controls.onLock = (locked) => ui.set({ locked });
     controls.onPress = (a) => {
       if (useUi.getState().phase !== 'playing') return;
+      if (this.building) { if (a === 'overlay') ui.set({ overlay: !useUi.getState().overlay }); return; }
+      if (a === 'build') this.build();
       if (a === 'use') this.use();
       if (a === 'fly') player.flying = !player.flying;
       if (a === 'overlay') ui.set({ overlay: !useUi.getState().overlay });
@@ -219,9 +371,10 @@ export class Game {
       player.headBob = s.headBob;
       controls.sensitivity = s.sensitivity;
       this.engine.exposureBias = s.brightness;
-      if (!this.fixedCamera && this.engine.camera.fov !== s.fov) { this.engine.camera.fov = s.fov; this.engine.camera.updateProjectionMatrix(); }
+      if (!this.fixedCamera && !this.building && this.engine.camera.fov !== s.fov) { this.engine.camera.fov = s.fov; this.engine.camera.updateProjectionMatrix(); }
     };
     apply(ui.settings);
+    addEventListener('visibilitychange', () => { if (document.hidden && this.saving) void this.save(); });
     let quality = ui.settings.quality;
     useUi.subscribe((s) => {
       apply(s.settings);
@@ -248,7 +401,7 @@ export class Game {
     const { camera } = this.engine;
     const ray = new Ray(camera.position.clone(), camera.getWorldDirection(new Vector3()));
     let best: { u: Usable; d: number } | null = null;
-    for (const u of this.usables) {
+    for (const u of [...this.house.doors.flatMap((d) => d.leaves.map((l) => l.usable)), ...this.furnishings.usables]) {
       const d = hitBox(ray, u.box, 0.03);
       if (d !== null && d < u.reach && (!best || d < best.d)) best = { u, d };
     }
@@ -260,14 +413,14 @@ export class Game {
   /** How strong the window film needs to be for the light right now. */
   private updateFilm(dt: number): void {
     const p = this.engine.camera.position;
-    const room = this.built.flatMap((b) => b.rooms).find((r) => p.x > r.min[0] && p.x < r.max[0] && p.y > r.min[1] - 0.1 && p.y < r.max[1] && p.z > r.min[2] && p.z < r.max[2]);
+    const room = this.building ? undefined : this.engine.ambient.rooms[this.engine.ambient.roomIndexAt(p.x, p.y, p.z)]?.room;
     let want = 1;
     this.engine.indoors = !!room;
     if (room) {
       const out = (this.engine.sky.light.total[1] * 0.2) / Math.PI;
       want = Math.max(0.05, Math.min(1, (this.engine.seenLight * 9) / Math.max(out, 1e-5)));
-      for (const b of this.built) for (const o of b.portals) {
-        const door = o.door ? this.doors.find((d) => d.id === o.door) : null;
+      for (const o of this.house.portals) {
+        const door = o.door ? this.house.doors.find((d) => d.key === o.door) : null;
         if (!door || door.swing.value < 0.3) continue;
         const d = Math.hypot(p.x - o.center[0], p.z - o.center[2]);
         const near = Math.max(0, Math.min(1, (1.6 - d) / 1.3));
@@ -275,10 +428,13 @@ export class Game {
       }
     }
     this.filmTone += (want - this.filmTone) * (1 - Math.exp(-dt * 3));
-    this.film.tone.value = this.filmTone;
+    this.house.film.tone.value = this.filmTone;
     const name = room?.name ?? '';
     if (useUi.getState().room !== name) useUi.getState().set({ room: name });
   }
+
+  /** The plan overlay redraws in step with the picture. */
+  onFrame: () => void = () => {};
 
   frame(now: number): void {
     const dt = Math.min(0.1, this.last ? (now - this.last) / 1000 : 0.016);
@@ -292,23 +448,32 @@ export class Game {
       if (Math.floor(clock.hour) !== this.lastHour) { this.lastHour = Math.floor(clock.hour); this.bus.emit('time:hour', { hour: this.lastHour, day: clock.day }); }
     }
     if (engine.setSun(clock.sun())) engine.ambient.invalidate(clock.speed ? 1 : 3);
-    for (const d of this.doors) if (d.swing.tick(dt)) { this.hang(d); if (!d.swing.moving) { engine.ambient.invalidate(2); this.furnishings.refreshShadows(); } }
+    for (const d of this.house.doors) if (d.swing.tick(dt)) { this.house.hang(d); if (!d.swing.moving) { engine.ambient.invalidate(2); engine.bakeSun.shadow.needsUpdate = true; engine.lamps.refreshShadows(); } }
     if (this.furnishings.tick(dt)) engine.ambient.invalidate(3);
     this.grounds.tick(dt, engine.camera.position);
 
-    if (!this.fixedCamera) {
+    if (this.building) {
+      if (this.shownLevel !== useEdit.getState().level) this.cut();
+      this.editor.cam.tick(dt);
+      this.editor.cam.target.y = this.editor.floor;
+      this.editor.cam.apply(engine.camera);
+    } else if (!this.fixedCamera) {
       if (ui.phase === 'playing') player.update(dt, this.controls.read());
       player.apply(engine.camera);
     }
-    if (ui.phase === 'playing') this.aim();
+    if (ui.phase === 'playing' && !this.building) this.aim();
+    this.see();
+    engine.lamps.update(this.building ? this.editor.cam.target : engine.camera.position);
     this.updateFilm(dt);
     engine.camera.updateMatrixWorld();
-    if (!engine.ambient.settled) engine.ambient.step(engine.scene, engine.quality.probeBudget, dt);
+    // Light is not measured while the roof is off.
+    if (!this.building && !engine.ambient.settled) this.relight(dt);
 
     const time = ui.overlay && engine.timer && !this.stats.busy;
     if (time) engine.timer!.begin();
     if (this.fixedCamera) engine.settleExposure();
     engine.render(dt);
+    this.onFrame();
     if (time) {
       this.stats.busy = true;
       void engine.timer!.end().then((r) => { this.stats.gpu = r?.delta ?? null; this.stats.busy = false; }, () => (this.stats.busy = false));

@@ -57,6 +57,48 @@ export function detectRooms(
   level: Pick<Level, 'nodes' | 'walls'>,
   outlines: Record<Id, WallOutline> = outlineWalls(level),
 ): DetectedRoom[] {
+  return traceLoops(level, outlines).rooms;
+}
+
+/** Outside edges of everything enclosed, counter-clockwise in X/Z. Holes in the plan (courtyards) are rooms, so none appear here. */
+export function footprints(
+  level: Pick<Level, 'nodes' | 'walls'>,
+  outlines: Record<Id, WallOutline> = outlineWalls(level),
+): Vec2[][] {
+  const { rooms, outer } = traceLoops(level, outlines);
+  const hosted = new Set(rooms.flatMap((r) => r.holes));
+  return outer.filter((o) => !hosted.has(o.polygon) && Math.abs(signedArea(o.nodes)) > 0.01).map((o) => [...o.polygon].reverse());
+}
+
+/** A point safely inside a room, even an L-shaped one. */
+export function interiorPoint(room: Pick<DetectedRoom, 'polygon' | 'holes' | 'center'>): Vec2 {
+  const ok = (p: Vec2) => contains(room.polygon, p) && !room.holes.some((h) => contains(h, p));
+  const edge = (p: Vec2) => Math.min(...[room.polygon, ...room.holes].flatMap((poly) => poly.map((a, i) => segmentDistance(p, a, poly[(i + 1) % poly.length]!))));
+  let best: Vec2 = room.center;
+  let score = ok(best) ? edge(best) * 1.5 : -1;
+  const xs = room.polygon.map((p) => p[0]);
+  const ys = room.polygon.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  for (let i = 1; i < 12; i++) for (let j = 1; j < 12; j++) {
+    const p: Vec2 = [x0 + ((x1 - x0) * i) / 12, y0 + ((y1 - y0) * j) / 12];
+    if (!ok(p)) continue;
+    const d = edge(p);
+    if (d > score) { score = d; best = p; }
+  }
+  return best;
+}
+
+export function segmentDistance(p: Vec2, a: Vec2, b: Vec2): number {
+  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+  const l = dx * dx + dy * dy;
+  const t = l ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l)) : 0;
+  return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+}
+
+function traceLoops(
+  level: Pick<Level, 'nodes' | 'walls'>,
+  outlines: Record<Id, WallOutline>,
+): { rooms: DetectedRoom[]; outer: { polygon: Vec2[]; edges: RoomEdge[]; nodes: Vec2[] }[] } {
   const from = new Map<Id, Half[]>();
   const halves: Half[] = [];
   const angle = (a: Id, b: Id) => {
@@ -127,5 +169,5 @@ export function detectRooms(
       host.area += signedArea(o.polygon);
     }
   }
-  return inner;
+  return { rooms: inner, outer };
 }

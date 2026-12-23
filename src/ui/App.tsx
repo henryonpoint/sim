@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GAME_NAME } from '../config';
 import type { Game } from '../game';
 import { DEFAULTS } from '../storage/settings';
+import { useEdit } from '../edit/state';
+import { BuildMode, Homes, TopBar } from './Build';
 import { useUi } from './store';
 
 const clock = (h: number) => {
@@ -25,6 +27,7 @@ const KEYS = 'M3.5 7h17v10h-17zM7 10.5h.01M10.3 10.5h.01M13.6 10.5h.01M17 10.5h.
 export function App({ game }: { game: Game }) {
   const s = useUi();
   const { theme, textScale } = s.settings;
+  const building = useEdit((e) => e.on);
   useEffect(() => {
     const dark = theme === 'dark' || (theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -44,20 +47,23 @@ export function App({ game }: { game: Game }) {
       {s.phase === 'ready' && <Welcome game={game} />}
       {s.phase === 'playing' && !s.hidden && (
         <>
-          <div className={`dot ${s.prompt ? 'dot-on' : ''}`} />
-          {s.prompt && (
+          {building && <BuildMode game={game} />}
+          <TopBar game={game} />
+          {s.panel === 'homes' && <Homes game={game} />}
+          {!building && <div className={`dot ${s.prompt ? 'dot-on' : ''}`} />}
+          {!building && s.prompt && (
             <button className="prompt" onPointerDown={(e) => { e.stopPropagation(); game.use(); }}>
               {!s.touch && <kbd>E</kbd>}{s.prompt}
             </button>
           )}
-          <Time game={game} />
+          {!building && <Time game={game} />}
           <nav className="corner">
             <IconButton label="Controls" on={s.panel === 'keys'} onClick={() => s.set({ panel: s.panel === 'keys' ? 'none' : 'keys' })}><Icon d={KEYS} /></IconButton>
             <IconButton label="Settings" on={s.panel === 'settings'} onClick={() => s.set({ panel: s.panel === 'settings' ? 'none' : 'settings' })}><Icon d={SLIDERS} /></IconButton>
           </nav>
           {s.panel === 'settings' && <SettingsPanel />}
-          {s.panel === 'keys' && <KeysPanel />}
-          {s.touch && <Stick game={game} />}
+          {s.panel === 'keys' && (building ? <BuildKeys /> : <KeysPanel />)}
+          {!building && s.touch && <Stick game={game} />}
         </>
       )}
       {s.overlay && s.stats && <Overlay />}
@@ -82,8 +88,9 @@ function Welcome({ game }: { game: Game }) {
   return (
     <div className="card welcome">
       <h2>{GAME_NAME}</h2>
-      <p>A small house on a quiet lot. Walk around, open the door, turn on a lamp, and move the sun to see how the light changes the room.</p>
-      <button className="primary" autoFocus onClick={() => game.play()}>Step inside</button>
+      <p>Draw your own house from above, then step inside and walk through it. Start with this cottage, or open My homes for an empty lot.</p>
+      <div className="pair"><button className="primary" autoFocus onClick={() => game.play()}>Step inside</button>
+        <button className="quiet" onClick={() => { useUi.getState().set({ phase: 'playing' }); game.build(); }}>Start building</button></div>
       <p className="faint">{touch ? 'Left thumb to walk, right thumb to look' : 'W A S D to walk, mouse to look, E to use things, Esc to free the mouse'}</p>
     </div>
   );
@@ -138,9 +145,13 @@ function SettingsPanel() {
   );
 }
 
-function KeysPanel() {
+const BUILD_KEYS: [string, string][] = [['V', 'Select and move'], ['B', 'Draw a room'], ['W', 'Draw walls'], ['D', 'Doors'], ['N', 'Windows'], ['T', 'Stairs'], ['P', 'Finishes'], ['R', 'Turn or flip'], ['Alt', 'Hold to place freely'], ['Delete', 'Remove'], ['Ctrl Z', 'Undo'], ['Page Up', 'Floor above'], ['Page Down', 'Floor below'], ['Wheel', 'Zoom'], ['Right drag', 'Move the view'], ['Esc', 'Stop or let go']];
+const BuildKeys = () => <Keys keys={BUILD_KEYS} />;
+const KeysPanel = () => <Keys keys={LIVE_KEYS} />;
+const LIVE_KEYS: [string, string][] = [['W A S D', 'Walk'], ['Mouse', 'Look around'], ['E or click', 'Use what you are looking at'], ['Shift', 'Walk faster'], ['C', 'Crouch, or go down when flying'], ['Space', 'Jump, or go up when flying'], ['F', 'Fly or walk'], ['B', 'Build'], ['H', 'Hide everything but the world'], ['`', 'Performance readout'], ['Esc', 'Free the mouse']];
+
+function Keys({ keys }: { keys: [string, string][] }) {
   const { set } = useUi();
-  const keys: [string, string][] = [['W A S D', 'Walk'], ['Mouse', 'Look around'], ['E or click', 'Use what you are looking at'], ['Shift', 'Walk faster'], ['C', 'Crouch, or go down when flying'], ['Space', 'Jump, or go up when flying'], ['F', 'Fly or walk'], ['H', 'Hide everything but the world'], ['`', 'Performance readout'], ['Esc', 'Free the mouse']];
   return (
     <aside className="card panel" aria-label="Controls">
       <header><h3>Controls</h3><button className="text" onClick={() => set({ panel: 'none' })}>Done</button></header>

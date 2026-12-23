@@ -1,11 +1,14 @@
 import { Matrix4, ShapeUtils, Vector2, Vector3 } from 'three/webgpu';
-import type { Building, Finish, Level, Opening, RoomFinish, Vec2 } from '../model/types';
-import { contains, detectRooms, type DetectedRoom } from '../model/rooms';
-import { dot, outlineWalls, sub, type WallOutline } from '../model/walls';
-import { buildDoor, buildWindow, type MovingPart } from './openings';
+import type { Building, Finish, Level, Opening, RoomFinish, Stair, Vec2 } from '../model/types';
+import { contains, detectRooms, footprints, segmentDistance, type DetectedRoom } from '../model/rooms';
+import { dot, outlineWalls, sub, wallJoints, type WallOutline } from '../model/walls';
+import { buildArch, buildDoor, buildWindow, type MovingPart } from './openings';
 import { BASEBOARD, CROWN } from './profiles';
 import { MeshSink } from './sink';
+import { buildRoof, flatRoof } from './roof';
+import { isLap, skin } from './skin';
 import { around, box, sweep } from './solids';
+import { buildGuard, buildStair, stairFrame } from './stairs';
 
 type V3 = [number, number, number];
 
@@ -15,7 +18,11 @@ export interface RoomVolume {
   min: V3;
   max: V3;
   polygon: Vec2[];
+  holes: Vec2[][];
 }
+
+/** One floor as lighting sees it, in world coordinates. */
+export interface Storey { y0: number; y1: number; outline: Vec2[][]; rooms: RoomVolume[] }
 
 export interface Portal {
   center: V3;
@@ -26,21 +33,40 @@ export interface Portal {
   door: string | null;
 }
 
-export interface BuiltBuilding {
-  sink: MeshSink;
+/** An opening, or a flight of stairs, that joins two spaces. World coordinates; `a` and `b` are its ends on the plan. */
+export interface Link { a: Vec2; b: Vec2; y0: number; y1: number; thickness: number; door: string | null; clear: boolean; stairs: boolean }
+
+/** One floor of a building, in parts that can be shown or hidden on their own. */
+export interface BuiltLevel {
+  id: string;
+  /** Inside faces of walls and floors: seen, and seen by light. */
+  shell: MeshSink;
+  /** Trim, windows and stairs. */
+  parts: MeshSink;
+  /** The outside skin. Never lights a room. */
+  outside: MeshSink;
+  ceiling: MeshSink;
+  /** Cut tops of the walls, for looking in from above. */
+  tops: MeshSink;
+  /** Roof standing on this floor. */
+  roof: MeshSink;
   /** Simple shapes the player walks into. Not drawn. */
   collider: MeshSink;
-  /** Solid walls and roof with true openings, used only to cast shadows. */
+  /** Solid walls with true openings, used only to cast shadows. */
   blocker: MeshSink;
+  /** The same for ceilings. */
+  lid: MeshSink;
   doors: MovingPart[];
-  rooms: RoomVolume[];
   portals: Portal[];
+  links: Link[];
+  storey: Storey;
 }
 
 const SOLID: Finish = { material: 'collider' };
 /** How far finished lap siding drops below the floor to cover the framing. */
 const SKIRT = 0.3;
-const EXPOSURE = 0.127;
+const TOP: Finish = { material: 'wall-top' };
+const TRIM: Finish = { material: 'trim-paint', color: '#efece4' };
 
 /** Frame for one side of a wall: X along it, Y up, Z out of that face. Origin at mid-wall. */
 function sideFrame(o: WallOutline, side: 'left' | 'right', y: number): Matrix4 {
@@ -55,43 +81,56 @@ function span(o: WallOutline, side: 'left' | 'right'): [number, number] {
     : [-dot(sub(o.lb, o.b), o.dir), -dot(sub(o.la, o.b), o.dir)];
 }
 
-/** Lap siding as real overlapping boards, so it throws real shadow lines. */
-function siding(s: MeshSink, f: Finish, z: number, u0: number, u1: number, y0: number, y1: number, holes: [number, number, number, number][], slope?: (y: number) => [number, number]): void {
-  const lap = 0.011;
-  const count = Math.ceil((y1 - y0) / EXPOSURE);
-  for (let i = 0; i < count; i++) {
-    const lo = y0 + i * EXPOSURE;
-    const hi = Math.min(y1, lo + EXPOSURE);
-    const depth = (y: number) => z + 0.004 + lap * (1 - (y - lo) / EXPOSURE);
-    const n: V3 = [0, 0.0862, 0.9963];
-    const seed = (i * 0.731) % 1;
-    for (const [a, b, c, d] of around(u0, u1, lo, hi, holes)) {
-      let [a0, b0, a1, b1] = [a, b, a, b];
-      if (slope) {
-        const [l0, r0] = slope(c);
-        const [l1, r1] = slope(d);
-        [a0, b0, a1, b1] = [Math.max(a, l0), Math.min(b, r0), Math.max(a, l1), Math.min(b, r1)];
-        if (b0 - a0 < 0.001) continue;
-        if (b1 < a1) a1 = b1 = (a1 + b1) / 2;
-      }
-      s.quad(f, [[a0, c, depth(c)], [b0, c, depth(c)], [b1, d, depth(d)], [a1, d, depth(d)]], n,
-        [[a0 + seed * 9, c], [b0 + seed * 9, c], [b1 + seed * 9, d], [a1 + seed * 9, d]]);
-      if (c === lo) s.quad(f, [[a0, c, z + 0.003], [b0, c, z + 0.003], [b0, c, depth(c)], [a0, c, depth(c)]], [0, -1, 0], [[a0, 0], [b0, 0], [b0, 0.012], [a0, 0.012]]);
-    }
+/** What is left of a triangle outside a rectangle given by its frame and half sizes. */
+function outsideOf(tri: Vec2[], cut: Cut): Vec2[][] {
+  const out: Vec2[][] = [];
+  let rest = tri;
+  for (const [nx, nz, d] of cut.planes) {
+    const side = (p: Vec2) => p[0] * nx + p[1] * nz - d;
+    const split = (keep: 1 | -1) => {
+      const r: Vec2[] = [];
+      rest.forEach((p, i) => {
+        const q = rest[(i + 1) % rest.length]!;
+        const [a, b] = [side(p) * keep, side(q) * keep];
+        if (a >= 0) r.push(p);
+        if (a > 0 !== b > 0 && Math.abs(a - b) > 1e-12) { const t = a / (a - b); r.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); }
+      });
+      return r;
+    };
+    const beyond = split(1);
+    if (beyond.length > 2) out.push(beyond);
+    rest = split(-1);
+    if (rest.length < 3) break;
   }
+  return out;
 }
+interface Cut { planes: [number, number, number][] }
+const cutFor = (st: Stair): Cut => {
+  const [c, s] = [Math.cos(st.rotation), Math.sin(st.rotation)];
+  const x: Vec2 = [c, -s];
+  const z: Vec2 = [s, c];
+  const plane = (n: Vec2, h: number): [number, number, number] => [n[0], n[1], dot(n, st.position) + h];
+  return { planes: [plane(x, st.width / 2), plane([-x[0], -x[1]], st.width / 2), plane(z, st.run / 2), plane([-z[0], -z[1]], st.run / 2)] };
+};
 
-function flat(s: MeshSink, f: Finish, room: DetectedRoom, y: number, up: boolean): void {
+function flat(s: MeshSink, f: Finish, room: Pick<DetectedRoom, 'polygon' | 'holes'>, y: number, up: boolean, cuts: Cut[] = []): void {
   const outer = room.polygon.map((p) => new Vector2(...p));
   const holes = room.holes.map((h) => h.map((p) => new Vector2(...p)));
   if (ShapeUtils.isClockWise(outer)) outer.reverse();
   for (const h of holes) if (!ShapeUtils.isClockWise(h)) h.reverse();
   const all = [...outer, ...holes.flat()];
   for (const t of ShapeUtils.triangulateShape(outer, holes)) {
-    // Counter-clockwise in X/Z faces down in a Y-up world.
-    const order = up ? [t[0]!, t[2]!, t[1]!] : [t[0]!, t[1]!, t[2]!];
-    const p = order.map((i): V3 => [all[i]!.x, y, all[i]!.y]) as [V3, V3, V3];
-    s.tri(f, p, [0, up ? 1 : -1, 0], p.map((q): Vec2 => [q[0], q[2]]) as [Vec2, Vec2, Vec2]);
+    let pieces: Vec2[][] = [t.map((i): Vec2 => [all[i]!.x, all[i]!.y])];
+    for (const c of cuts) pieces = pieces.flatMap((p) => outsideOf(p, c));
+    for (const piece of pieces) for (let i = 1; i + 1 < piece.length; i++) {
+      const tri = [piece[0]!, piece[i]!, piece[i + 1]!];
+      const area = (tri[1]![0] - tri[0]![0]) * (tri[2]![1] - tri[0]![1]) - (tri[2]![0] - tri[0]![0]) * (tri[1]![1] - tri[0]![1]);
+      if (Math.abs(area) < 1e-9) continue;
+      // Counter-clockwise in X/Z faces down in a Y-up world.
+      const order = area > 0 === up ? [tri[0]!, tri[2]!, tri[1]!] : tri;
+      const p = order.map((q): V3 => [q[0], y, q[1]]) as [V3, V3, V3];
+      s.tri(f, p, [0, up ? 1 : -1, 0], p.map((q): Vec2 => [q[0], q[2]]) as [Vec2, Vec2, Vec2]);
+    }
   }
 }
 
@@ -122,25 +161,58 @@ function runMolding(s: MeshSink, f: Finish, room: DetectedRoom, profile: Vec2[],
   for (const p of paths) if (p.length > 1) sweep(s, f, profile, p, [0, 1, 0]);
 }
 
-export function buildBuilding(b: Building): BuiltBuilding {
-  const sink = new MeshSink();
-  const collider = new MeshSink();
-  const blocker = new MeshSink();
-  const out: BuiltBuilding = { sink, collider, blocker, doors: [], rooms: [], portals: [] };
+/** The cladding most of the building wears. */
+export function mainCladding(b: Building): Finish {
+  const count = new Map<string, { f: Finish; n: number }>();
+  for (const level of b.levels) {
+    const inside = new Set(detectRooms(level).flatMap((r) => [...r.edges, ...r.holeEdges.flat()]).map((e) => e.wall + e.side));
+    for (const [id, w] of Object.entries(level.walls)) for (const side of ['left', 'right'] as const) {
+      if (inside.has(id + side)) continue;
+      const key = JSON.stringify(w[side]);
+      const c = count.get(key) ?? { f: w[side], n: 0 };
+      c.n += Math.hypot(level.nodes[w.a]![0] - level.nodes[w.b]![0], level.nodes[w.a]![1] - level.nodes[w.b]![1]);
+      count.set(key, c);
+    }
+  }
+  return [...count.values()].sort((p, q) => q.n - p.n)[0]?.f ?? { material: 'siding' };
+}
+
+const PARTS = ['shell', 'parts', 'outside', 'ceiling', 'tops', 'roof', 'collider', 'blocker', 'lid'] as const;
+
+export function buildBuilding(b: Building): BuiltLevel[] {
+  return b.levels.map((_, i) => buildLevel(b, i));
+}
+
+/** Everything a floor's picture depends on: itself, the stairs below it, what stands on it, and shared finishes. */
+export function levelKey(b: Building, index: number): string {
+  const above = b.levels[index + 1];
+  return JSON.stringify([b.origin, b.rotation, b.roofs, b.foundation, mainCladding(b), b.levels[index], b.levels[index - 1]?.stairs, above && [above.nodes, Object.values(above.walls).map((w) => [w.a, w.b, w.thickness])], index === b.levels.length - 1]);
+}
+
+export function buildLevel(b: Building, index: number): BuiltLevel {
+  const level = b.levels[index]!;
   const world = new Matrix4().makeRotationY(b.rotation).setPosition(...b.origin);
-  sink.within(world, () => collider.within(world, () => blocker.within(world, () => {
-    for (const level of b.levels) buildLevel(b, level, out, world);
-    buildRoof(b, sink, collider);
-  })));
+  const outlines = outlineWalls(level);
+  const sinks = Object.fromEntries(PARTS.map((k) => [k, new MeshSink()])) as Record<(typeof PARTS)[number], MeshSink>;
+  const top = level.elevation + level.wallHeight;
+  const at = (p: Vec2): Vec2 => { const v = new Vector3(p[0], 0, p[1]).applyMatrix4(world); return [v.x, v.z]; };
+  const base = b.origin[1];
+  const out: BuiltLevel = {
+    id: level.id, ...sinks, doors: [], portals: [], links: [],
+    storey: { y0: base + level.elevation - (index ? level.slabThickness / 2 : 0.05), y1: base + top + (index === b.levels.length - 1 ? 0.05 : level.slabThickness / 2), outline: footprints(level, outlines).map((o) => o.map(at)), rooms: [] },
+  };
+  PARTS.reduceRight<() => void>((fn, k) => () => sinks[k].within(world, fn), () => fill(b, index, level, outlines, out, world))();
   return out;
 }
 
-function buildLevel(b: Building, level: Level, out: BuiltBuilding, world: Matrix4): void {
-  const { sink, collider, blocker } = out;
-  const outlines = outlineWalls(level);
+function fill(b: Building, index: number, level: Level, outlines: Record<string, WallOutline>, out: BuiltLevel, world: Matrix4): void {
+  const { shell, parts, outside, ceiling, tops, collider, blocker, lid } = out;
   const rooms = detectRooms(level, outlines);
   const inside = new Set(rooms.flatMap((r) => [...r.edges, ...r.holeEdges.flat()].map((e) => e.wall + e.side)));
   const y = level.elevation;
+  const trim = b.roofs[0]?.trim ?? TRIM;
+  const cladding = mainCladding(b);
+  const ground = index === 0;
 
   for (const o of Object.values(outlines)) {
     const H = o.wall.height ?? level.wallHeight;
@@ -153,20 +225,23 @@ function buildLevel(b: Building, level: Level, out: BuiltBuilding, world: Matrix
         return [a, a + op.width, op.sill, op.sill + op.height];
       });
       const finish = o.wall[side];
-      sink.within(frame, () => {
-        if (inside.has(o.id + side)) {
+      if (inside.has(o.id + side)) {
+        shell.within(frame, () => {
           for (const [a, c, lo, hi] of around(u0, u1, 0, H, holes)) {
-            sink.quad(finish, [[a, lo, half], [c, lo, half], [c, hi, half], [a, hi, half]], [0, 0, 1], [[a, lo], [c, lo], [c, hi], [a, hi]]);
+            shell.quad(finish, [[a, lo, half], [c, lo, half], [c, hi, half], [a, hi, half]], [0, 0, 1], [[a, lo], [c, lo], [c, hi], [a, hi]]);
           }
-        } else {
-          siding(sink, finish, half, u0, u1, -SKIRT, H + 0.02, holes);
-          const trim = b.roofs[0]?.trim ?? { material: 'trim-paint' };
-          // Corner boards, only where the building turns outward.
-          if (u0 < -1e-3) box(sink, trim, [u0 + 0.05, (H - SKIRT) / 2, half + 0.012], [0.1 + 0.046, H + SKIRT + 0.02, 0.024], 0.002, 1);
-          if (u1 > o.length + 1e-3) box(sink, trim, [u1 - 0.05, (H - SKIRT) / 2, half + 0.012], [0.1 + 0.046, H + SKIRT + 0.02, 0.024], 0.002, 1);
-          box(sink, b.foundation, [(u0 + u1) / 2, -SKIRT - 0.45, half - 0.04], [u1 - u0, 0.92, 0.06], 0.004, 0);
-        }
-      });
+        });
+      } else {
+        outside.within(frame, () => skin(outside, finish, half, u0, u1, -SKIRT, H + 0.02, holes));
+        parts.within(frame, () => {
+          // Corner boards, only where lap siding turns outward.
+          if (isLap(finish)) {
+            if (u0 < -1e-3) box(parts, trim, [u0 + 0.05, (H - SKIRT) / 2, half + 0.012], [0.1 + 0.046, H + SKIRT + 0.02, 0.024], 0.002, 1);
+            if (u1 > o.length + 1e-3) box(parts, trim, [u1 - 0.05, (H - SKIRT) / 2, half + 0.012], [0.1 + 0.046, H + SKIRT + 0.02, 0.024], 0.002, 1);
+          }
+          if (ground) box(parts, b.foundation, [(u0 + u1) / 2, -SKIRT - 0.45, half - 0.04], [u1 - u0, 0.92, 0.06], 0.004, 0);
+        });
+      }
       if (side === 'right') {
         const doorHoles = o.wall.openings.filter((op) => op.kind !== 'window').map((op): [number, number, number, number] => [op.offset, op.offset + op.width, op.sill, op.sill + op.height]);
         blocker.within(frame, () => {
@@ -178,140 +253,141 @@ function buildLevel(b: Building, level: Level, out: BuiltBuilding, world: Matrix
         });
       }
     }
+    const cap = (pts: Vec2[]) => fan(tops, TOP, pts, y + H + 0.004);
+    cap([o.la, o.lb, o.rb, o.ra]);
 
-    // Openings are built from the inside face when only one side is indoors.
-    const face = inside.has(o.id + 'right') ? 'right' : 'left';
-    const toOutside = inside.has(o.id + 'right') !== inside.has(o.id + 'left');
+    // Openings face the room; between two rooms, the way the door swings.
+    const [r, l] = [inside.has(o.id + 'right'), inside.has(o.id + 'left')];
+    const toOutside = r !== l;
     for (const op of o.wall.openings) {
+      const face = toOutside ? (r ? 'right' : 'left') : op.swing ?? 'right';
       const m = sideFrame(o, face, y).multiply(new Matrix4().makeTranslation(along(o, face, op), op.sill, 0));
-      sink.within(m, () => {
-        if (op.kind === 'window') buildWindow(sink, op, o.wall.thickness);
-        else if (op.kind === 'door') {
+      const between = r && l;
+      parts.within(m, () => {
+        if (op.kind === 'window') buildWindow(parts, op, o.wall.thickness, between);
+        else if (op.kind === 'arch') buildArch(parts, op, o.wall.thickness, between);
+        else {
           const flip = { ...op };
           if (face === 'left') flip.hinge = op.hinge === 'end' ? 'start' : 'end';
-          out.doors.push(buildDoor(sink, flip, o.wall.thickness, world.clone().multiply(m)));
+          out.doors.push(...buildDoor(parts, flip, o.wall.thickness, world.clone().multiply(m), between));
         }
       });
+      const wm = world.clone().multiply(m);
+      const ends = [0, op.width].map((x): Vec2 => { const v = new Vector3(x, 0, 0).applyMatrix4(wm); return [v.x, v.z]; }) as [Vec2, Vec2];
+      out.links.push({
+        a: ends[0], b: ends[1], y0: b.origin[1] + y + op.sill, y1: b.origin[1] + y + op.sill + op.height, thickness: o.wall.thickness,
+        door: op.kind === 'door' ? op.id : null, clear: op.kind !== 'door' || op.style === 'glass' || op.style === 'craftsman', stairs: false,
+      });
       if (toOutside) {
-        const wm = world.clone().multiply(m);
         const c = new Vector3(op.width / 2, op.height / 2, 0).applyMatrix4(wm);
         const n = new Vector3(0, 0, -1).transformDirection(wm);
-        out.portals.push({ center: c.toArray() as V3, normal: n.toArray() as V3, width: op.width, height: op.height, door: op.kind === 'door' ? op.id : null });
+        out.portals.push({ center: c.toArray() as V3, normal: n.toArray() as V3, width: op.width, height: op.height, door: op.kind === 'window' ? null : op.id });
       }
     }
   }
 
+  const joints = wallJoints(level, outlines);
+  for (const f of joints.fills) fan(tops, TOP, f, y + level.wallHeight + 0.004);
+  for (const c of joints.caps) {
+    const len = Math.hypot(c.to[0] - c.from[0], c.to[1] - c.from[1]);
+    const o = outlines[c.wall]!;
+    const H = o.wall.height ?? level.wallHeight;
+    const f = o.wall[c.side];
+    const isIn = inside.has(c.wall + c.side);
+    const u: Vec2 = [(c.to[0] - c.from[0]) / len, (c.to[1] - c.from[1]) / len];
+    const m = new Matrix4().makeBasis(new Vector3(u[0], 0, u[1]), new Vector3(0, 1, 0), new Vector3(-u[1], 0, u[0])).setPosition(c.from[0], y, c.from[1]);
+    const to = isIn ? shell : outside;
+    to.within(m, () => {
+      if (isIn) to.quad(f, [[0, 0, 0], [len, 0, 0], [len, H, 0], [0, H, 0]], [0, 0, 1], [[0, 0], [len, 0], [len, H], [0, H]]);
+      else skin(to, f, 0, 0, len, -SKIRT, H + 0.02, []);
+    });
+  }
+
+  const own = Object.values(level.stairs ?? {});
+  const below = Object.values(index ? (b.levels[index - 1]!.stairs ?? {}) : {});
+  const last = index === b.levels.length - 1;
+  const up = last ? [] : own.map(cutFor);
+  const down = below.map(cutFor);
   for (const room of rooms) {
     const f: RoomFinish = level.rooms.find((r) => contains(room.polygon, r.anchor)) ?? {
       anchor: room.center, name: 'Room', floor: { material: 'subfloor' }, ceiling: { material: 'paint', color: '#f4f2ec' },
     };
-    flat(sink, f.floor, room, y, true);
-    flat(sink, f.ceiling, room, y + level.wallHeight, false);
-    flat(collider, SOLID, room, y, true);
-    flat(blocker, SOLID, room, y + level.wallHeight + 0.02, true);
-    flat(blocker, SOLID, room, y - 0.02, true);
+    flat(shell, f.floor, room, y, true, down);
+    flat(ceiling, f.ceiling, room, y + level.wallHeight, false, up);
+    flat(collider, SOLID, room, y, true, down);
+    flat(lid, SOLID, room, y + level.wallHeight + 0.07, true, up);
+    flat(blocker, SOLID, room, y - 0.02, true, down);
     const gaps = (i: number): [number, number][] => {
       const e = room.edges[i]!;
       const o = outlines[e.wall]!;
       const [u0] = span(o, e.side);
       const casing = 0.092;
+      const len = Math.hypot(e.to[0] - e.from[0], e.to[1] - e.from[1]);
       return o.wall.openings.filter((op) => op.sill < 0.1).map((op) => {
         const a = along(o, e.side, op) - u0;
-        return [a - casing, a + op.width + casing];
+        return [Math.max(0.001, a - casing), Math.min(len - 0.001, a + op.width + casing)];
       });
     };
-    if (f.baseboard) runMolding(sink, f.baseboard, room, BASEBOARD, y, gaps);
-    if (f.crown) runMolding(sink, f.crown, room, CROWN, y + level.wallHeight, () => []);
-    const xs = room.polygon.map((p) => p[0]);
-    const zs = room.polygon.map((p) => p[1]);
-    const a = new Vector3(Math.min(...xs), y, Math.min(...zs)).applyMatrix4(world);
-    const c = new Vector3(Math.max(...xs), y + level.wallHeight, Math.max(...zs)).applyMatrix4(world);
-    out.rooms.push({
-      name: f.name,
-      min: [Math.min(a.x, c.x), a.y, Math.min(a.z, c.z)],
-      max: [Math.max(a.x, c.x), c.y, Math.max(a.z, c.z)],
-      polygon: room.polygon.map((p) => { const v = new Vector3(p[0], 0, p[1]).applyMatrix4(world); return [v.x, v.z]; }),
+    if (f.baseboard) runMolding(parts, f.baseboard, room, BASEBOARD, y, gaps);
+    if (f.crown) runMolding(ceiling, f.crown, room, CROWN, y + level.wallHeight, () => []);
+    const poly = room.polygon.map((p): Vec2 => { const v = new Vector3(p[0], 0, p[1]).applyMatrix4(world); return [v.x, v.z]; });
+    const xs = poly.map((p) => p[0]);
+    const zs = poly.map((p) => p[1]);
+    const lo = b.origin[1] + y;
+    out.storey.rooms.push({
+      name: f.name, min: [Math.min(...xs), lo, Math.min(...zs)], max: [Math.max(...xs), lo + level.wallHeight, Math.max(...zs)], polygon: poly,
+      holes: room.holes.map((h) => h.map((p): Vec2 => { const v = new Vector3(p[0], 0, p[1]).applyMatrix4(world); return [v.x, v.z]; })),
     });
   }
+
+  const near = (p: Vec2, l: Record<string, WallOutline>) => Object.values(l).some((o) => segmentDistance(p, o.a, o.b) < o.wall.thickness / 2 + 0.16);
+  const spot = (st: Stair, x: number, z: number): Vec2 => { const v = new Vector3(x, 0, z).applyMatrix4(stairFrame(st, 0)); return [v.x, v.z]; };
+  if (!last) for (const st of own) {
+    const rise = b.levels[index + 1]!.elevation - y;
+    const foot = new Vector3(st.position[0], 0, st.position[1]).applyMatrix4(world);
+    out.links.push({ a: [foot.x, foot.z], b: [foot.x, foot.z], y0: b.origin[1] + y, y1: b.origin[1] + y + rise, thickness: 0, door: null, clear: true, stairs: true });
+    const open = (side: number) => !near(spot(st, (side * st.width) / 2, 0), outlines);
+    const m = stairFrame(st, y);
+    parts.within(m, () => collider.within(m, () => buildStair(parts, collider, st, rise, open(-1), open(1))));
+  }
+  for (const st of below) {
+    const m = stairFrame(st, y);
+    const slab = b.levels[index - 1]!.slabThickness;
+    const [w, r] = [st.width / 2, st.run / 2];
+    parts.within(m, () => collider.within(m, () => {
+      for (const [from, to] of [[[-w, r], [-w, -r]], [[w, r], [w, -r]], [[-w, r], [w, r]]] as [Vec2, Vec2][]) {
+        const mid = spot(st, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
+        if (!near(mid, outlines)) buildGuard(parts, collider, st, from, to);
+      }
+      // The cut edge of the floor.
+      const p = st.finishes.riser ?? TRIM;
+      for (const [a, c, n] of [[[-w, r], [-w, -r], [1, 0, 0]], [[w, -r], [w, r], [-1, 0, 0]], [[w, r], [-w, r], [0, 0, -1]], [[-w, -r], [w, -r], [0, 0, 1]]] as [Vec2, Vec2, V3][]) {
+        const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        parts.quad(p, [[a[0], -slab, a[1]], [c[0], -slab, c[1]], [c[0], 0, c[1]], [a[0], 0, a[1]]], n, [[0, 0], [len, 0], [len, slab], [0, slab]]);
+      }
+    }));
+  }
+
+  // Roofs: the main one on top, and flat ones where the floor above is smaller.
+  const plans = footprints(level, outlines);
+  const roof = b.roofs[0];
+  const top = y + level.wallHeight;
+  if (last) { if (roof) for (const p of plans) buildRoof(out.roof, collider, roof, p, top, cladding); } else {
+    const above = footprints(b.levels[index + 1]!);
+    for (const p of plans) flatRoof(out.roof, collider, p, top, cladding, trim, above);
+  }
+  // Seen only where a floor reaches past the one below it.
+  if (!ground) for (const p of plans) flat(outside, roof?.soffit ?? TRIM, { polygon: p, holes: [] }, y - b.levels[index - 1]!.slabThickness + 0.012, false, down);
 }
 
-/** Gable roof over the building's outline. The full roof system arrives in Phase 2. */
-function buildRoof(b: Building, s: MeshSink, collider: MeshSink): void {
-  const roof = b.roofs[0];
-  const level = b.levels[b.levels.length - 1];
-  if (!roof || !level) return;
-  const os = Object.values(outlineWalls(level));
-  const pts = os.flatMap((o) => [o.la, o.lb, o.ra, o.rb]);
-  const x0 = Math.min(...pts.map((p) => p[0]));
-  const x1 = Math.max(...pts.map((p) => p[0]));
-  const z0 = Math.min(...pts.map((p) => p[1]));
-  const z1 = Math.max(...pts.map((p) => p[1]));
-  const top = level.elevation + level.wallHeight;
-  // Work with the ridge along local X; turn the whole thing for the other direction.
-  const turn = roof.ridge === 'x' ? new Matrix4() : new Matrix4().makeRotationY(Math.PI / 2);
-  const center = new Matrix4().makeTranslation((x0 + x1) / 2, top, (z0 + z1) / 2).multiply(turn);
-  const L = (roof.ridge === 'x' ? x1 - x0 : z1 - z0) / 2;
-  const W = (roof.ridge === 'x' ? z1 - z0 : x1 - x0) / 2;
-  const { pitch, overhang } = roof;
-  const heel = 0.14;
-  const ridgeY = W * pitch + heel;
-  const thick = 0.045;
-  const run = Math.hypot(1, pitch);
-  const wallFinish = Object.values(level.walls)[0]!.left;
-  const outsideFinish = os.map((o) => o.wall).flatMap((w) => [w.left, w.right]).find((f) => f.material.includes('siding')) ?? wallFinish;
-
-  s.within(center, () => {
-    const X = L + overhang;
-    for (const side of [1, -1]) {
-      s.within(new Matrix4().makeRotationY(side > 0 ? 0 : Math.PI), () => {
-        const Z = W + overhang;
-        const yAt = (z: number) => ridgeY - z * pitch;
-        const n: V3 = [0, 1 / run, pitch / run];
-        const len = Z * run;
-        const lift = (p: V3, d: number): V3 => [p[0], p[1] + n[1] * d, p[2] + n[2] * d];
-        const ridge0: V3 = [-X, ridgeY, 0];
-        const ridge1: V3 = [X, ridgeY, 0];
-        const eave1: V3 = [X, yAt(Z), Z];
-        const eave0: V3 = [-X, yAt(Z), Z];
-        // Shingles in real courses, each a thin step.
-        const courses = Math.ceil(len / 0.143);
-        for (let i = 0; i < courses; i++) {
-          const a = i * 0.143;
-          const c = Math.min(len + 0.02, a + 0.143);
-          const P = (x: number, d: number, up: number): V3 => {
-            const z = Z - d / run;
-            return lift([x, yAt(z), z], thick + up);
-          };
-          s.quad(roof.finish, [P(-X - 0.015, a - 0.015 * (i ? 0 : 1), 0.006), P(X + 0.015, a - 0.015 * (i ? 0 : 1), 0.006), P(X + 0.015, c, 0.001), P(-X - 0.015, c, 0.001)], n,
-            [[-X, a], [X, a], [X, c], [-X, c]]);
-          s.quad(roof.finish, [P(-X - 0.015, a - 0.015 * (i ? 0 : 1), 0), P(X + 0.015, a - 0.015 * (i ? 0 : 1), 0), P(X + 0.015, a - 0.015 * (i ? 0 : 1), 0.006), P(-X - 0.015, a - 0.015 * (i ? 0 : 1), 0.006)],
-            [0, -pitch / run, 1 / run], [[-X, a], [X, a], [X, a + 0.006], [-X, a + 0.006]]);
-        }
-        // Deck seen from below at the eaves.
-        s.quad(roof.soffit, [eave0, ridge0, ridge1, eave1], [0, -n[1], -n[2]], [[-X, 0], [-X, len], [X, len], [X, 0]]);
-        // Fascia.
-        box(s, roof.trim, [0, yAt(Z) - 0.035, Z + 0.011], [2 * X, 0.15, 0.022], 0.002, 0);
-        // Exposed rafter tails.
-        const tails = Math.round((2 * L) / 0.6096);
-        for (let i = 0; i <= tails; i++) {
-          const x = -L + (2 * L * i) / tails;
-          s.within(new Matrix4().makeTranslation(x, yAt(W + overhang / 2), W + overhang / 2).multiply(new Matrix4().makeRotationX(Math.atan(pitch))), () =>
-            box(s, roof.trim, [0, -0.046, 0], [0.04, 0.09, overhang * run + 0.1], 0.003, 2));
-        }
-      });
-    }
-    // Gable ends: siding triangle and rake boards.
-    for (const side of [1, -1]) {
-      s.within(new Matrix4().makeRotationY((side * Math.PI) / 2), () => {
-        siding(s, outsideFinish, L, -W, W, 0.02, ridgeY, [], (y) => { const r = Math.min(W, (ridgeY - y) / pitch); return [-r, r]; });
-        for (const k of [1, -1]) {
-          const len = (W + overhang) * run;
-          s.within(new Matrix4().makeTranslation((k * (W + overhang)) / 2, ridgeY - ((W + overhang) * pitch) / 2, L + overhang + 0.011).multiply(new Matrix4().makeRotationZ(-k * Math.atan(pitch))), () =>
-            box(s, roof.trim, [0, -0.028, 0], [len + 0.02, 0.15, 0.022], 0.002, 0));
-        }
-      });
-    }
-    box(s, roof.finish, [0, ridgeY + thick * run + 0.004, 0], [2 * X + 0.03, 0.012, 0.16], 0.004, 0);
-    box(collider, SOLID, [0, 0.1, 0], [2 * L, 0.1, 2 * W], 0);
+/** A flat shape facing up, from corners in either order. */
+function fan(s: MeshSink, f: Finish, pts: Vec2[], y: number): void {
+  const c: Vec2 = [pts.reduce((t, p) => t + p[0], 0) / pts.length, pts.reduce((t, p) => t + p[1], 0) / pts.length];
+  pts.forEach((p, i) => {
+    const q = pts[(i + 1) % pts.length]!;
+    const area = (p[0] - c[0]) * (q[1] - c[1]) - (q[0] - c[0]) * (p[1] - c[1]);
+    if (Math.abs(area) < 1e-9) return;
+    const [a, b] = area > 0 ? [q, p] : [p, q];
+    s.tri(f, [[c[0], y, c[1]], [a[0], y, a[1]], [b[0], y, b[1]]], [0, 1, 0], [c, a, b]);
   });
 }

@@ -1,0 +1,122 @@
+{
+ "version": 1,
+ "id": "lot-empty",
+ "name": "Empty lot",
+ "owner": null,
+ "size": [
+  40,
+  44
+ ],
+ "plants": [
+  {
+   "species": "live-oak",
+   "position": [
+    -16.5,
+    -17
+   ],
+   "scale": 1.15,
+   "rotation": 0.3,
+   "variant": 0
+  },
+  {
+   "species": "live-oak",
+   "position": [
+    15.5,
+    -18.5
+   ],
+   "scale": 1.05,
+   "rotation": 1.9,
+   "variant": 1
+  },
+  {
+   "species": "live-oak",
+   "position": [
+    17,
+    13
+   ],
+   "scale": 0.95,
+   "rotation": 2.7,
+   "variant": 0
+  },
+  {
+   "species": "live-oak",
+   "position": [
+    -17.2,
+    9.5
+   ],
+   "scale": 1.0,
+   "rotation": 4.0,
+   "variant": 1
+  },
+  {
+   "species": "crape-myrtle",
+   "position": [
+    -7,
+    -19.5
+   ],
+   "scale": 1.0,
+   "rotation": 1
+  },
+  {
+   "species": "crape-myrtle",
+   "position": [
+    6.5,
+    -19.8
+   ],
+   "scale": 1.0,
+   "rotation": 2.2
+  }
+ ],
+ "paths": [],
+ "fences": [],
+ "buildings": [
+  {
+   "id": "house",
+   "name": "House",
+   "style": "custom",
+   "origin": [
+    0,
+    0.45,
+    0
+   ],
+   "rotation": 0,
+   "foundation": {
+    "material": "concrete",
+    "color": "#a7a196"
+   },
+   "roofs": [
+    {
+     "id": "r1",
+     "type": "gable",
+     "pitch": 0.5,
+     "overhang": 0.5,
+     "ridge": "auto",
+     "finish": {
+      "material": "shingles",
+      "color": "#5a5563"
+     },
+     "trim": {
+      "material": "trim-paint",
+      "color": "#e9e5da"
+     },
+     "soffit": {
+      "material": "trim-paint",
+      "color": "#e9e5da"
+     }
+    }
+   ],
+   "levels": [
+    {
+     "id": "main",
+     "elevation": 0,
+     "wallHeight": 2.75,
+     "slabThickness": 0.3,
+     "nodes": {},
+     "walls": {},
+     "rooms": [],
+     "objects": {}
+    }
+   ]
+  }
+ ]
+}

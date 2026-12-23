@@ -1,0 +1,39 @@
+{
+  "inside": [
+    { "material": "paint", "color": "#efe9dc", "palette": "paint" },
+    { "material": "stucco", "color": "#efe6d4", "palette": "paint", "name": "Textured plaster" },
+    { "material": "oak-solid", "color": "#ffffff", "palette": "wood", "name": "Wood paneling" },
+    { "material": "brick", "color": "#a4573f", "palette": "masonry" },
+    { "material": "stone", "color": "#d6c8ab", "palette": "masonry" },
+    { "material": "subway-tile", "color": "#f0eee8", "palette": "paint" },
+    { "material": "hex-tile", "color": "#eeebe3", "palette": "paint" },
+    { "material": "marble", "color": "#eceae5", "palette": "masonry" },
+    { "material": "polished-concrete", "color": "#aaa69e", "palette": "masonry" }
+  ],
+  "outside": [
+    { "material": "siding", "color": "#e4ddcd", "palette": "paint" },
+    { "material": "stucco", "color": "#e9dcc3", "palette": "paint" },
+    { "material": "brick", "color": "#a4573f", "palette": "masonry" },
+    { "material": "stone", "color": "#d6c8ab", "palette": "masonry" },
+    { "material": "fence", "color": "#b3a58f", "palette": "wood", "name": "Cedar cladding" },
+    { "material": "polished-concrete", "color": "#aaa69e", "palette": "masonry", "name": "Board concrete" },
+    { "material": "paint", "color": "#f1eee6", "palette": "paint", "name": "Smooth render" }
+  ],
+  "floor": [
+    { "material": "oak-floor", "color": "#ffffff", "palette": "wood" },
+    { "material": "ash-floor", "color": "#e8dcc8", "palette": "wood" },
+    { "material": "walnut-floor", "color": "#8a6248", "palette": "wood" },
+    { "material": "floor-tile", "color": "#d8d2c5", "palette": "masonry" },
+    { "material": "terracotta", "color": "#b8663f", "palette": "masonry" },
+    { "material": "marble", "color": "#eceae5", "palette": "masonry" },
+    { "material": "hex-tile", "color": "#eeebe3", "palette": "paint" },
+    { "material": "brick", "color": "#a4573f", "palette": "masonry" },
+    { "material": "polished-concrete", "color": "#aaa69e", "palette": "masonry" },
+    { "material": "carpet", "color": "#cfc6b5", "palette": "fabric" }
+  ],
+  "roof": [
+    { "material": "shingles", "color": "#5a5563", "palette": "roof" },
+    { "material": "roof-tile", "color": "#b5633f", "palette": "roof" },
+    { "material": "metal-roof", "color": "#4c5458", "palette": "roof" }
+  ]
+}

@@ -71,6 +71,16 @@ export interface PlacedObject {
   state?: Record<string, number>;
 }
 
+/** A straight flight up to the next level. Climbs toward its own north (-Z). */
+export interface Stair {
+  /** Middle of its footprint on the plan. */
+  position: Vec2;
+  rotation: number;
+  width: number;
+  run: number;
+  finishes: Record<string, Finish>;
+}
+
 export interface Level {
   id: Id;
   elevation: number;
@@ -80,6 +90,7 @@ export interface Level {
   walls: Record<Id, Wall>;
   rooms: RoomFinish[];
   objects: Record<Id, PlacedObject>;
+  stairs?: Record<Id, Stair>;
 }
 
 export interface Roof {
@@ -89,7 +100,7 @@ export interface Roof {
   pitch: number;
   overhang: number;
   /** Axis the ridge runs along. */
-  ridge: 'x' | 'z';
+  ridge: 'x' | 'z' | 'auto';
   finish: Finish;
   trim: Finish;
   soffit: Finish;
@@ -104,6 +115,7 @@ export interface Building {
   levels: Level[];
   roofs: Roof[];
   foundation: Finish;
+  /** Left out: every outside door on the ground floor gets its own steps. */
   steps?: StepsDoc[];
 }
 

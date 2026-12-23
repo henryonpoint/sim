@@ -1,7 +1,7 @@
 import type { Input } from './player';
 
 export const DEFAULT_KEYS: Record<string, string> = {
-  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', crouch: 'KeyC', jump: 'Space', use: 'KeyE', fly: 'KeyF',
+  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', crouch: 'KeyC', jump: 'Space', use: 'KeyE', fly: 'KeyF', build: 'KeyB',
 };
 
 /** Keyboard, mouse and touch, turned into what the player wants to do. */
@@ -12,6 +12,8 @@ export class Controls {
   onLook: (dx: number, dy: number) => void = () => {};
   onPress: (action: string) => void = () => {};
   onLock: (locked: boolean) => void = () => {};
+  /** Off while something else owns the pointer, such as the plan. */
+  active = true;
   /** Joystick from the touch interface. */
   stick = { x: 0, y: 0 };
   private drag: { id: number; x: number; y: number; moved: number; touch: boolean } | null = null;
@@ -30,6 +32,7 @@ export class Controls {
     addEventListener('blur', () => this.keys.clear());
     document.addEventListener('pointerlockchange', () => this.onLock(this.locked));
     el.addEventListener('pointerdown', (e) => {
+      if (!this.active) return;
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, touch: e.pointerType !== 'mouse' };
       if (e.pointerType === 'mouse' && this.locked) this.onPress('use');
     });
@@ -59,7 +62,10 @@ export class Controls {
     return document.pointerLockElement === this.el;
   }
 
+  free(): void { this.active = false; this.drag = null; if (this.locked) document.exitPointerLock(); }
+
   lock(): void {
+    this.active = true;
     // Some embedded pages refuse this; dragging to look still works there.
     try { void (this.el.requestPointerLock() as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* drag to look */ }
   }

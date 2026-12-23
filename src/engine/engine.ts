@@ -8,6 +8,7 @@ import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
 import { AmbientField } from './ambient';
+import { LampRig } from './lamps';
 import { Materials } from './materials';
 import { QUALITY, type Quality, type QualityName } from './quality';
 import { Sky } from './sky';
@@ -23,7 +24,7 @@ const { Fn, Loop, builtinAOContext, float, log2, max, mix, mrt, normalView, pack
  * the house is missing, so re-lighting a room costs a handful of draws.
  */
 const BAKE_LAYER = 0;
-const VIEW_LAYER = 1;
+export const VIEW_LAYER = 1;
 export function showIn(o: Object3D, where: 'both' | 'view' | 'bake'): void {
   o.layers.disableAll();
   if (where !== 'view') o.layers.enable(BAKE_LAYER);
@@ -47,6 +48,7 @@ export class Engine {
   readonly bakeSun = new DirectionalLight(0xffffff, 1);
   sky!: Sky;
   ambient!: AmbientField;
+  lamps!: LampRig;
   quality: Quality;
   timer: GPUTimer | null = null;
 
@@ -85,6 +87,7 @@ export class Engine {
     this.sky = new Sky(r, this.quality.sky);
     this.sky.update([0.5, 0.6, 0.6]);
     this.ambient = new AmbientField(r, this.sky.environment);
+    this.lamps = new LampRig(this.scene, this.ambient, this.quality.name === 'low');
     this.scene.backgroundNode = this.sky.backgroundNode;
     this.scene.add(this.ambient, this.sun);
     showIn(this.ambient, 'both');
@@ -93,6 +96,8 @@ export class Engine {
     showIn(this.bakeSun, 'bake');
     const b = this.bakeSun.shadow;
     this.bakeSun.castShadow = true;
+    b.autoUpdate = false;
+    b.needsUpdate = true;
     Object.assign(b.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 120 });
     b.mapSize.setScalar(2048);
     b.bias = -0.0004;
@@ -101,6 +106,8 @@ export class Engine {
     const s = this.sun.shadow as N;
     this.sun.castShadow = true;
     s.camera.far = 70;
+    // Only what the player can see casts here; hidden furniture and light-only stand-ins do not.
+    for (const c of [s.camera, s.getCamera(0), s.getCamera(1)]) c.layers.mask = VIEW_MASK;
     s.normalBias = 0.012;
     s.bias = -0.0002;
     s.radius = 1.6;
@@ -214,10 +221,29 @@ export class Engine {
       this.sun.color.setRGB(soft(sun[0]), soft(sun[1]), soft(sun[2]));
       this.sun.intensity = peak;
     }
-    this.bakeSun.position.copy(d).multiplyScalar(60);
+    const total = this.sky.light.total;
+    this.ambient.guess.value.setRGB(total[0] * 0.045, total[1] * 0.043, total[2] * 0.04);
+    this.bakeSun.position.copy(this.bakeSun.target.position).addScaledVector(d, 60);
+    this.bakeSun.updateMatrixWorld();
+    this.bakeSun.shadow.needsUpdate = true;
     this.bakeSun.color.copy(this.sun.color);
     this.bakeSun.intensity = this.sun.intensity;
     return true;
+  }
+
+  /** Aims the light-capture shadows at the house, whatever its size. */
+  fitBake(center: [number, number, number], radius: number): void {
+    const move = new Vector3(...center).sub(this.bakeSun.target.position);
+    this.bakeSun.target.position.add(move);
+    this.bakeSun.position.add(move);
+    this.bakeSun.target.updateMatrixWorld();
+    this.bakeSun.updateMatrixWorld();
+    const c = this.bakeSun.shadow.camera;
+    const r = Math.max(8, Math.ceil(radius));
+    c.left = c.bottom = -r;
+    c.right = c.top = r;
+    c.updateProjectionMatrix();
+    this.bakeSun.shadow.needsUpdate = true;
   }
 
   /** Indoors, shadow detail is spent close by, so window bars stay crisp on the floor. */

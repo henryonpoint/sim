@@ -1,15 +1,16 @@
 import {
-  BufferAttribute, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshPhysicalNodeMaterial, Vector3, type Texture,
+  BufferAttribute, DataTexture, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshPhysicalNodeMaterial, RedFormat, UnsignedByteType, Vector3, type Texture,
 } from 'three/webgpu';
 import t, { type N } from '../engine/tsl';
 import { showIn } from '../engine/engine';
-import type { Bare } from './site';
+import type { Vec2 } from '../model/types';
 
 const {
-  Fn, abs, attribute, cameraPosition, cos, distance, float, fract, max, mix, sin, smoothstep, texture, time, transformNormalToView, varying, vec2, vec3,
+  Fn, attribute, cameraPosition, cos, distance, fract, mix, sin, smoothstep, texture, time, transformNormalToView, varying, vec2, vec3,
 } = t;
 
 const TILE = 1;
+const MASK = 1024;
 /** Tips and roots, shared by the blades and the ground under them so the two meet without a line. */
 const TIP = vec3(0.100, 0.205, 0.036);
 const ROOT = vec3(0.034, 0.080, 0.018);
@@ -70,7 +71,17 @@ export class Lawn {
   private cell = '';
   readonly meshes: Mesh[] = [];
 
-  constructor(noise: Texture, private readonly bare: Bare[], private readonly limit: { x: number; z0: number; z1: number }, density: number, radius: number) {
+  private readonly picture = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+  private readonly mask: DataTexture;
+  /** Square meters where at least one blade can stand. */
+  private green = new Uint8Array(0);
+
+  constructor(noise: Texture, private readonly limit: { x: number; z0: number; z1: number }, density: number, radius: number) {
+    const m = new DataTexture(new Uint8Array(MASK * MASK), MASK, MASK, RedFormat, UnsignedByteType);
+    m.minFilter = m.magFilter = LinearFilter;
+    m.unpackAlignment = 1;
+    this.mask = m;
+    this.picture.canvas.width = this.picture.canvas.height = MASK;
     if (density <= 0) return;
     const near = radius * 0.38;
     this.rings.push(this.ring(noise, tuft(2600 * density, 2, 11), 0, near, 1.4));
@@ -91,13 +102,9 @@ export class Lawn {
     const tile = attribute('tile', 'vec2');
     const root = tile.add(info.zw).toVar();
     // Keep off walks, steps and the house, blade by blade.
-    let clear: N = float(1);
-    for (const b of this.bare) {
-      const [c, s] = [Math.cos(b.angle), Math.sin(b.angle)];
-      const d = root.sub(vec2(...b.center));
-      const q = abs(vec2(d.x.mul(c).sub(d.y.mul(s)), d.x.mul(s).add(d.y.mul(c)))).sub(vec2(...b.half));
-      clear = clear.mul(smoothstep(0.005, 0.035, max(q.x, q.y)));
-    }
+    const { x, z0, z1 } = this.limit;
+    const spot = root.sub(vec2(-x, z0)).div(vec2(x * 2, z1 - z0));
+    const clear = smoothstep(0.55, 0.9, texture(this.mask, spot).level(0).x);
     const range = distance(root, cameraPosition.xz);
     // Blades drop out one at a time with distance, so there is no visible ring.
     const keep = smoothstep(outer, outer - fade, range.add(info.y.mul(fade * 0.8))).mul(inner > 0 ? smoothstep(inner - 1.4, inner - 0.2, range.add(info.y.mul(0.4))) : 1);
@@ -143,8 +150,8 @@ export class Lawn {
         if (d > r.outer + 0.8 || d < r.inner - 2.2) continue;
         // Nothing behind the player's back is drawn.
         if (d > 2.2 && dx * fx + dz * fz < d * 0.38 - 0.8) continue;
-        if (Math.abs(cx) > this.limit.x || cz < this.limit.z0 || cz > this.limit.z1) continue;
-        if (this.bare.some((b) => this.covered(b, cx, cz))) continue;
+        if (Math.abs(cx) > this.limit.x - 1 || cz < this.limit.z0 + 1 || cz > this.limit.z1 - 1) continue;
+        if (!this.green[(z + j - this.z0) * this.wide + (x + i - this.x0)]) continue;
         a[n * 2] = (x + i) * TILE;
         a[n * 2 + 1] = (z + j) * TILE;
         n++;
@@ -155,9 +162,37 @@ export class Lawn {
     }
   }
 
-  private covered(b: Bare, x: number, z: number): boolean {
-    const [c, s] = [Math.cos(b.angle), Math.sin(b.angle)];
-    const [dx, dz] = [x - b.center[0], z - b.center[1]];
-    return Math.abs(dx * c - dz * s) < b.half[0] - 0.75 && Math.abs(dx * s + dz * c) < b.half[1] - 0.75;
+  private x0 = 0;
+  private z0 = 0;
+  private wide = 0;
+
+  /** Marks where the house, steps and walks stand, so nothing grows there. */
+  setBare(bare: Vec2[][]): void {
+    const { x, z0, z1 } = this.limit;
+    const c = this.picture;
+    c.fillStyle = '#fff';
+    c.fillRect(0, 0, MASK, MASK);
+    c.fillStyle = '#000';
+    for (const p of bare) {
+      c.beginPath();
+      for (const [px, pz] of p) c.lineTo(((px + x) / (2 * x)) * MASK, ((pz - z0) / (z1 - z0)) * MASK);
+      c.fill();
+    }
+    const px = c.getImageData(0, 0, MASK, MASK).data;
+    const to = this.mask.image.data as Uint8Array;
+    this.x0 = Math.floor(-x);
+    this.z0 = Math.floor(z0);
+    this.wide = Math.ceil(2 * x) + 2;
+    this.green = new Uint8Array(this.wide * (Math.ceil(z1 - z0) + 2));
+    for (let j = 0; j < MASK; j++) {
+      const row = (Math.floor(z0 + ((j + 0.5) / MASK) * (z1 - z0)) - this.z0) * this.wide;
+      for (let i = 0; i < MASK; i++) {
+        const v = px[(j * MASK + i) * 4]!;
+        to[j * MASK + i] = v;
+        if (v > 140) this.green[row + Math.floor(-x + ((i + 0.5) / MASK) * 2 * x) - this.x0] = 1;
+      }
+    }
+    this.mask.needsUpdate = true;
+    this.cell = '';
   }
 }

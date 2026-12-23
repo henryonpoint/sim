@@ -64,6 +64,39 @@ function corner(node: Vec2, p: Spoke, q: Spoke): [Vec2, Vec2] {
   return [hit, hit];
 }
 
+/** An upright strip that closes a wall's end, or the step where walls of different thickness meet. */
+export interface WallCap { from: Vec2; to: Vec2; wall: Id; side: 'left' | 'right' }
+
+export interface Joints { caps: WallCap[]; fills: Vec2[][] }
+
+/** Everything the walls themselves leave open where they meet: exposed ends and the middle of junctions. */
+export function wallJoints(level: Pick<Level, 'nodes' | 'walls'>, outlines: Record<Id, WallOutline>): Joints {
+  const out: Joints = { caps: [], fills: [] };
+  const at = new Map<Id, { id: Id; start: boolean; angle: number }[]>();
+  for (const [id, o] of Object.entries(outlines)) {
+    for (const start of [true, false]) {
+      const d = start ? o.dir : ([-o.dir[0], -o.dir[1]] as Vec2);
+      const key = start ? o.wall.a : o.wall.b;
+      at.set(key, [...(at.get(key) ?? []), { id, start, angle: Math.atan2(d[1], d[0]) }]);
+    }
+  }
+  for (const list of at.values()) {
+    list.sort((p, q) => p.angle - q.angle);
+    const ring: Vec2[] = [];
+    list.forEach((p, i) => {
+      const q = list[(i + 1) % list.length]!;
+      const op = outlines[p.id]!;
+      const oq = outlines[q.id]!;
+      const from = p.start ? op.ra : op.lb;
+      const to = q.start ? oq.la : oq.rb;
+      ring.push(from);
+      if (dist(from, to) > 1e-3) { ring.push(to); out.caps.push({ from, to, wall: p.id, side: p.start ? 'right' : 'left' }); }
+    });
+    if (ring.length > 2) out.fills.push(ring);
+  }
+  return out;
+}
+
 /** Resolves every wall's four corners so any number of walls can meet without gaps or overlaps. */
 export function outlineWalls(level: Pick<Level, 'nodes' | 'walls'>): Record<Id, WallOutline> {
   const spokes = new Map<Id, Spoke[]>();

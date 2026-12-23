@@ -26,10 +26,11 @@ interface UiState {
   locked: boolean;
   hidden: boolean;
   overlay: boolean;
-  panel: 'none' | 'settings' | 'keys';
+  panel: 'none' | 'settings' | 'keys' | 'homes';
   hour: number;
   speed: number;
   room: string;
+  home: string;
   touch: boolean;
   stats: Stats | null;
   settings: Settings;
@@ -39,7 +40,7 @@ interface UiState {
 
 export const useUi = create<UiState>((set, get) => ({
   phase: 'loading', progress: 0, step: 'Getting ready', error: '', prompt: '', locked: false, hidden: false, overlay: false,
-  panel: 'none', hour: 9, speed: 0, room: '', touch: matchMedia('(pointer: coarse)').matches, stats: null, settings: loadSettings(),
+  panel: 'none', hour: 9, speed: 0, room: '', home: '', touch: matchMedia('(pointer: coarse)').matches, stats: null, settings: loadSettings(),
   set: (p) => set(p),
   setting: (p) => {
     const settings = { ...get().settings, ...p };

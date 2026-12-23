@@ -1,0 +1,17 @@
+{
+  "paint": [
+    { "name": "Warm whites", "colors": ["#f4f1e9", "#efe9dc", "#e8e1d3", "#e6dbc6", "#ddd0ba", "#d3c4ab"] },
+    { "name": "Cool whites", "colors": ["#f3f4f3", "#e9ecec", "#dde2e3", "#cfd6d9", "#bcc6cb", "#a6b3ba"] },
+    { "name": "Clay", "colors": ["#e7cdbb", "#d9ad92", "#c98b6b", "#b56d4d", "#964f36", "#6e3828"] },
+    { "name": "Olive grove", "colors": ["#dfe0cb", "#c3c8a4", "#a2aa7d", "#7f8a5c", "#5c6843", "#3c4730"] },
+    { "name": "Coast", "colors": ["#d6e6e6", "#aacfd1", "#6fa3a6", "#4a7f8c", "#2f5d70", "#1f3f52"] },
+    { "name": "Golden hour", "colors": ["#f3e2b6", "#ecca82", "#dcab55", "#c1883a", "#9c6728", "#6f481d"] },
+    { "name": "Rose garden", "colors": ["#f0dcd8", "#e2bcb8", "#cb9490", "#a96b6b", "#81494e", "#572f37"] },
+    { "name": "Ink", "colors": ["#c9c7c2", "#97958f", "#686661", "#474642", "#2f2f2e", "#1d1e20"] },
+    { "name": "Deep tones", "colors": ["#2f4a46", "#27394f", "#4a2f3f", "#c9582f", "#8a2f2b", "#5b4a2c"] }
+  ],
+  "wood": ["#ffffff", "#e8dcc8", "#d9b98f", "#b98a5e", "#8a6248", "#5b4031", "#3a2c25", "#a7a29a"],
+  "masonry": ["#a4573f", "#8c4534", "#c0795a", "#d9c7a8", "#e9e3d6", "#b7ada0", "#8a857d", "#55524e"],
+  "fabric": ["#d8cfbf", "#efe9dc", "#b9a88d", "#8d8a80", "#6f7f74", "#4f6b78", "#33475b", "#a5573d", "#c79a4b", "#7a4650", "#3b3a38"],
+  "roof": ["#5a5563", "#5d5a55", "#3f4145", "#6e5647", "#8a4a36", "#b5633f", "#6b7466", "#a39a8a"]
+}

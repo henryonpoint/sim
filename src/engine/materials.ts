@@ -13,7 +13,7 @@ const {
 
 export interface MaterialSpec {
   name: string;
-  kind: 'paint' | 'siding' | 'shingles' | 'tint' | 'map' | 'planks' | 'wood' | 'fabric' | 'metal' | 'plain';
+  kind: 'paint' | 'siding' | 'shingles' | 'tint' | 'map' | 'planks' | 'wood' | 'fabric' | 'metal' | 'plain' | 'tiles';
   color: string;
   roughness: number;
   maps?: string;
@@ -24,6 +24,13 @@ export interface MaterialSpec {
   /** Share of light that passes through thin cloth. */
   through?: number;
   plank?: number[];
+  /** Width, height, joint, and how far every other row shifts (0 to 1). */
+  tile?: number[];
+  /** How different neighbors are in color. */
+  vary?: number;
+  grout?: string;
+  /** Strength of marble veins. */
+  vein?: number;
   /** 0..1: how far sun and rain have bleached the wood's own color to gray. */
   fade?: number;
   /** The grain of the source runs across instead of up. */
@@ -225,6 +232,43 @@ export class Materials {
         .mul(c.sub(0.12).mul(1.6).add(0.95).clamp(0.6, 1.5)).mul(w.x.sub(0.5).mul(0.25).add(1)).mul(slit.oneMinus()).mul(smoothstep(0.82, 1.0, rise).mul(0.45).oneMinus());
       m.normalNode = asNormal(slope(s));
       m.roughnessNode = float(rough);
+      return;
+    }
+
+    if (spec.kind === 'tiles') {
+      const [W, H, J, shift] = spec.tile as [number, number, number, number];
+      const k = f.scale ?? 1;
+      const p = place().toVar();
+      const row = floor(p.y.div(H * k)).toVar();
+      const x = p.x.div(W * k).add(row.mod(2).abs().mul(shift)).toVar();
+      const col = floor(x).toVar();
+      const id = row.mul(211).add(col).add(30000).toVar();
+      const inX = min(fract(x), fract(x).oneMinus()).mul(W * k).toVar();
+      const inY = min(fract(p.y.div(H * k)), fract(p.y.div(H * k)).oneMinus()).mul(H * k).toVar();
+      const gap = min(inX, inY);
+      const fw = max(fwidth(p.x), fwidth(p.y)).toVar();
+      // Joints fade to their true share of the surface with distance, so walls never shimmer.
+      const share = min(J / (W * k) + J / (H * k), 1);
+      const line = mix(smoothstep(float(J / 2).add(fw.mul(0.7)), float(J / 2).sub(fw.mul(0.7)), gap), float(share), smoothstep(H * k * 0.18, H * k * 0.6, fw)).toVar();
+      const jump = vec2(hash(id), hash(id.add(77))).mul(7);
+      const q = p.div(size);
+      const c = texture(cMap!, q.add(jump)).grad(dFdx(q), dFdy(q)).rgb.mul(2);
+      const s = texture(nMap, q.add(jump)).grad(dFdx(q), dFdy(q));
+      const w = this.wear(3.3);
+      let face: N = base.mul(mix(float(1), c.x.mul(0.5).add(c.y.mul(0.5)), spec.vein ? 0.15 : 0.8)).mul(hash(id.add(5)).sub(0.5).mul(2 * spec.vary!).add(1)).mul(mix(vec3(1), mix(vec3(1.06, 1, 0.92), vec3(0.95, 1, 1.05), hash(id.add(9))), spec.vary! * 2));
+      if (spec.vein) {
+        const u = p.mul(0.42).add(jump).toVar();
+        const warp = texture(this.textures.noise, u.mul(0.33)).xy.sub(0.5).mul(0.9);
+        const v = texture(this.textures.noise, u.mul(vec2(0.7, 0.35)).add(warp)).x;
+        const vein = smoothstep(0.055, 0.0, abs(v.sub(0.5))).mul(texture(this.textures.noise, u.mul(0.6)).y);
+        face = mix(face, vec3(0.32, 0.33, 0.34), vein.mul(spec.vein));
+      }
+      m.colorNode = mix(face, color(new Color(spec.grout!)), line).mul(w.x.sub(0.5).mul(0.14).add(1));
+      // Rounded edges catch the light on both sides of every joint.
+      const soft = J * 0.9 + 0.0015;
+      const lean = (d: N, at: N): N => smoothstep(float(J / 2 + soft), float(J / 2), d).mul(select(fract(at).lessThan(0.5), -1, 1)).mul(0.35).mul(smoothstep(0.006, 0.0015, fw));
+      m.normalNode = asNormal(slope(s, line.mul(-0.5).add(1)).add(vec2(lean(inX, x), lean(inY, p.y.div(H * k)))));
+      m.roughnessNode = mix(float(rough).add(relief(s).sub(0.5).mul(0.12)).add(w.y.sub(0.5).mul(0.1)), float(0.92), line);
       return;
     }
 

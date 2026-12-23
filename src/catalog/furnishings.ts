@@ -1,12 +1,13 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, Euler, Group, Matrix4, Mesh, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, PointLight, Quaternion, Vector3,
+  BoxGeometry, BufferAttribute, BufferGeometry, Color, Euler, Group, Matrix4, Mesh, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, Quaternion, Vector3,
   type Material, type Object3D,
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { VIEW_MASK, showIn, type Engine } from '../engine/engine';
+import { VIEW_LAYER, showIn, type Engine } from '../engine/engine';
 import t from '../engine/tsl';
+import type { Glow } from '../engine/lamps';
 import { Eased, type Usable } from '../live/things';
 import type { Player } from '../live/player';
 import type { Building, Finish, Level, LotDoc, PlacedObject } from '../model/types';
@@ -16,7 +17,9 @@ import { BUILDERS } from './parametric';
 
 const { positionWorld, uniform, vec3 } = t;
 
-interface Lamp { id: string; light: PointLight; level: Eased; power: { value: number }; full: number }
+interface Rough { material: string; color: [number, number, number]; position: number[]; index: number[] }
+
+interface Lamp { id: string; glow: Glow; level: Eased; power: { value: number }; full: number }
 
 /** Warm-to-cool color of a lamp, linear and scaled so its brightest part is 1. */
 function kelvin(k: number): Color {
@@ -27,40 +30,140 @@ function kelvin(k: number): Color {
   return new Color().setRGB(...([r, g, b].map((x) => Math.max(0, Math.min(1, x / 255))) as [number, number, number]), 'srgb');
 }
 
-/** Everything placed in a building: models, made-to-measure parts, lamps and seats. */
+/** One placed thing and everything that belongs to it. */
+interface Piece {
+  key: string;
+  level: number;
+  group: Group;
+  usables: Usable[];
+  solids: BufferGeometry[];
+  proxies: BufferGeometry[];
+  lamp: Lamp | null;
+  center: Vector3;
+  /** Largest side, meters. */
+  size: number;
+  casts: boolean;
+}
+
+/** Everything placed in the buildings: models, made-to-measure parts, lamps and seats. */
 export class Furnishings {
-  readonly usables: Usable[] = [];
-  private readonly solids: BufferGeometry[] = [];
-  private readonly lamps: Lamp[] = [];
-  private readonly proxies: BufferGeometry[] = [];
+  private readonly pieces = new Map<string, Piece>();
+  private readonly loading = new Map<string, string>();
   private readonly loader: GLTFLoader;
   private readonly models = new Map<string, Promise<Object3D>>();
+  private readonly rough = new Map<string, Promise<Rough[]>>();
+  private readonly stand = new Mesh(new BufferGeometry(), new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 }));
+  private cut: number | null = null;
+  /** Goes up whenever pieces come or go. */
+  version = 0;
 
   constructor(readonly engine: Engine, readonly bus: Bus, readonly player: Player) {
     this.loader = new GLTFLoader().setKTX2Loader(engine.materials.textures.ktx2).setMeshoptDecoder(MeshoptDecoder);
+    this.stand.castShadow = this.stand.receiveShadow = true;
+    this.stand.visible = false;
+    showIn(this.stand, 'bake');
+    engine.scene.add(this.stand);
   }
 
-  async load(lot: LotDoc, progress: (f: number) => void): Promise<void> {
-    const jobs: Promise<void>[] = [];
+  private get lamps(): Lamp[] { return [...this.pieces.values()].flatMap((p) => p.lamp ?? []); }
+  get usables(): Usable[] { return [...this.pieces.values()].flatMap((p) => p.usables); }
+
+  /** Brings the furniture in line with the document. Only pieces that changed are touched. */
+  async sync(lot: LotDoc, progress: (f: number) => void = () => {}): Promise<boolean> {
+    const want = new Map<string, { key: string; b: Building; level: Level; id: string; o: PlacedObject; index: number }>();
+    for (const b of lot.buildings) b.levels.forEach((level, index) => {
+      for (const [id, o] of Object.entries(level.objects)) want.set(`${level.id}/${id}`, { key: JSON.stringify([b.origin, b.rotation, level.elevation, index, o]), b, level, id, o, index });
+    });
+    let changed = false;
+    for (const [at, p] of this.pieces) if (!want.has(at)) { this.drop(at, p); changed = true; }
+    for (const at of this.loading.keys()) if (!want.has(at)) this.loading.delete(at);
     let done = 0;
-    let total = 0;
-    for (const b of lot.buildings) for (const level of b.levels) for (const [id, o] of Object.entries(level.objects)) {
-      total++;
-      jobs.push(this.add(b, level, id, o).then(() => progress(++done / total)));
-    }
+    const jobs = [...want].filter(([at, w]) => this.pieces.get(at)?.key !== w.key && this.loading.get(at) !== w.key).map(async ([at, w]) => {
+      this.loading.set(at, w.key);
+      const piece = await this.make(w.b, w.level, w.id, w.o);
+      piece.key = w.key;
+      piece.level = w.index;
+      // A newer edit may have replaced or removed this one while its model loaded.
+      if (this.loading.get(at) !== w.key) { this.discard(piece); return; }
+      this.loading.delete(at);
+      const old = this.pieces.get(at);
+      if (old) { if (old.lamp && piece.lamp) { piece.lamp.level.value = old.lamp.level.value; piece.lamp.level.target = old.lamp.level.target; this.apply(piece.lamp); } this.discard(old); }
+      this.pieces.set(at, piece);
+      piece.group.visible = this.cut === null || piece.level <= this.cut;
+      changed = true;
+      progress(++done / jobs.length);
+    });
     await Promise.all(jobs);
-    if (this.proxies.length) {
-      const m = new Mesh(mergeGeometries(this.proxies), new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 }));
-      m.castShadow = m.receiveShadow = true;
-      showIn(m, 'bake');
-      this.engine.scene.add(m);
+    if (changed) {
+      this.version++;
+      const all = [...this.pieces.values()].flatMap((p) => p.proxies);
+      this.stand.geometry.dispose();
+      this.stand.geometry = all.length ? mergeGeometries(all) : new BufferGeometry();
+      this.stand.visible = all.length > 0;
+      this.engine.lamps.refreshShadows();
+      this.engine.bakeSun.shadow.needsUpdate = true;
+    }
+    return changed;
+  }
+
+  private discard(p: Piece): void {
+    p.group.removeFromParent();
+    p.solids.forEach((g) => g.dispose());
+    if (p.lamp) this.engine.lamps.glows.delete(p.lamp.glow);
+  }
+  private drop(at: string, p: Piece): void { this.discard(p); this.pieces.delete(at); }
+
+  setCut(level: number | null): void {
+    this.cut = level;
+    for (const p of this.pieces.values()) p.group.visible = level === null || p.level <= level;
+  }
+
+  /**
+   * Draws only what is in a visible room and big enough to notice. `eye` null shows everything.
+   * Layers rather than visibility, so lit shades still light rooms you cannot see.
+   */
+  show(eye: Vector3 | null, inSight: (p: Vector3) => boolean, indoors: boolean): void {
+    for (const p of this.pieces.values()) {
+      const d = eye ? p.center.distanceTo(eye) : 0;
+      const on = !eye || (p.size / d > (indoors ? 0.006 : 0.045) && inSight(p.center));
+      const casts = !eye || indoors || d < 9;
+      if (on === p.group.layers.isEnabled(VIEW_LAYER) && casts === p.casts) continue;
+      p.casts = casts;
+      p.group.traverse((o) => {
+        if (on) o.layers.enable(VIEW_LAYER); else o.layers.disable(VIEW_LAYER);
+        if (o.userData.casts) o.castShadow = casts;
+      });
     }
   }
 
-  /** Adds this piece's rough stand-in to the one mesh used for bouncing light. */
-  private async addProxy(name: string, place: Matrix4, o: PlacedObject): Promise<void> {
-    const parts = (await (await fetch(`${import.meta.env.BASE_URL}assets/models/proxies/${name}.json`)).json()) as { material: string; color: [number, number, number]; position: number[]; index: number[] }[];
-    for (const p of parts) {
+  /** Moves a piece on screen while it is being dragged. The document changes only when it is put down. */
+  preview(at: string, place: Matrix4 | null): void {
+    const p = this.pieces.get(at);
+    if (!p) return;
+    p.group.visible = !!place;
+    if (!place) return;
+    p.group.matrix.copy(place);
+    p.group.updateMatrixWorld(true);
+  }
+
+  static placeOf(b: Building, elevation: number, o: Pick<PlacedObject, 'position' | 'rotation' | 'params'>): Matrix4 {
+    return new Matrix4().makeRotationY(b.rotation).setPosition(b.origin[0], b.origin[1] + elevation, b.origin[2])
+      .multiply(new Matrix4().compose(new Vector3(...o.position), new Quaternion().setFromEuler(new Euler(o.params?.tilt ?? 0, o.rotation, 0, 'YXZ')), new Vector3(1, 1, 1)));
+  }
+
+  /** A loose copy of an item to carry around before it is placed. */
+  async ghost(o: PlacedObject): Promise<Group> {
+    const b = { origin: [0, 0, 0], rotation: 0 } as unknown as Building;
+    const p = await this.make(b, { elevation: 0 } as Level, 'ghost', { ...o, position: [0, 0, 0], rotation: 0 });
+    if (p.lamp) this.engine.lamps.glows.delete(p.lamp.glow);
+    return p.group;
+  }
+
+  /** This piece's rough stand-in, used only for bouncing light. */
+  private async proxy(name: string, place: Matrix4, o: PlacedObject): Promise<BufferGeometry[]> {
+    let job = this.rough.get(name);
+    if (!job) this.rough.set(name, (job = fetch(`${import.meta.env.BASE_URL}assets/models/proxies/${name}.json`).then((r) => r.json() as Promise<Rough[]>)));
+    return (await job).map((p) => {
       const [id, tint] = p.material.split('@') as [string, string | undefined];
       const chosen = o.finishes?.[id]?.color ?? tint;
       const c = chosen && chosen !== '#ffffff' ? new Color(chosen) : new Color().setRGB(...(tint ? [0.35, 0.33, 0.3] as [number, number, number] : p.color));
@@ -72,8 +175,8 @@ export class Furnishings {
       g.computeVertexNormals();
       const n = g.getAttribute('position').count;
       g.setAttribute('color', new BufferAttribute(new Float32Array(n * 3).map((_, i) => c.toArray()[i % 3]!), 3));
-      this.proxies.push(g);
-    }
+      return g;
+    });
   }
 
   private model(name: string): Promise<Object3D> {
@@ -82,19 +185,20 @@ export class Furnishings {
     return p;
   }
 
-  private async add(b: Building, level: Level, id: string, o: PlacedObject): Promise<void> {
+  private async make(b: Building, level: Level, id: string, o: PlacedObject): Promise<Piece> {
     const spec = ITEMS[o.item];
     if (!spec) throw new Error(`Unknown item: ${o.item}`);
     const { engine } = this;
-    const place = new Matrix4().makeRotationY(b.rotation).setPosition(b.origin[0], b.origin[1] + level.elevation, b.origin[2])
-      .multiply(new Matrix4().compose(new Vector3(...o.position), new Quaternion().setFromEuler(new Euler(o.params?.tilt ?? 0, o.rotation, 0, 'YXZ')), new Vector3(1, 1, 1)));
-    const group = new Group();
+    const place = Furnishings.placeOf(b, level.elevation, o);
+    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], lamp: null, center: new Vector3(0, spec.size[1]! / 2, 0).applyMatrix4(place), size: Math.max(...spec.size), casts: true };
+    const { group } = piece;
     const lamp = spec.light ? this.makeLamp(id, o, spec, place) : null;
+    piece.lamp = lamp;
     const art = spec.art ? await engine.materials.textures.load(`${spec.art}-c`) : null;
 
     const addMesh = (geometry: BufferGeometry, material: Material, name: string) => {
       const m = new Mesh(geometry, material);
-      m.castShadow = name !== 'bulb' && name !== 'art';
+      m.castShadow = m.userData.casts = name !== 'bulb' && name !== 'art';
       m.receiveShadow = name !== 'bulb';
       // Lit shades are light sources, so the bake needs the real ones.
       showIn(m, name === 'shade' ? 'both' : 'view');
@@ -106,7 +210,7 @@ export class Furnishings {
       for (const { finish, geometry } of BUILDERS[spec.build]!(o.params ?? {}, o.finishes ?? {}).build()) addMesh(geometry, engine.materials.get(finish), finish.material);
     } else {
       const scene = await this.model(spec.model!);
-      await this.addProxy(spec.model!, place, o);
+      piece.proxies = await this.proxy(spec.model!, place, o);
       scene.updateMatrixWorld(true);
       scene.traverse((n) => {
         const src = n as Mesh;
@@ -125,6 +229,7 @@ export class Furnishings {
       });
     }
     group.applyMatrix4(place);
+    group.layers.enable(VIEW_LAYER);
     group.updateMatrixWorld(true);
     group.traverse((n) => { n.matrixAutoUpdate = false; });
     engine.scene.add(group);
@@ -134,12 +239,12 @@ export class Furnishings {
     const box = { matrix: group.matrixWorld, center: [ox, h / 2, oz] as [number, number, number], size: [w, h, d] as [number, number, number] };
     if (spec.solid) {
       // Seats are walked around at knee height; backs and arms do not need their own shape for that.
-      this.solids.push(new BoxGeometry(w * 0.94, h, d * 0.94).translate(ox, h / 2, oz).applyMatrix4(place));
+      piece.solids.push(new BoxGeometry(w * 0.94, h, d * 0.94).translate(ox, h / 2, oz).applyMatrix4(place));
     }
     if (spec.seats) {
       const seats = spec.seats.map((s) => new Vector3(...(s as [number, number, number])).applyMatrix4(place));
       const yaw = b.rotation + o.rotation + Math.PI;
-      this.usables.push({
+      piece.usables.push({
         id, reach: 2.4, box, prompt: () => 'Sit down',
         use: (actor) => {
           const near = seats.reduce((a, c) => (c.distanceTo(this.engine.camera.position) < a.distanceTo(this.engine.camera.position) ? c : a));
@@ -149,7 +254,7 @@ export class Furnishings {
       });
     }
     if (lamp) {
-      this.usables.push({
+      piece.usables.push({
         id, reach: 2.4, box, prompt: () => (lamp.level.target > 0.5 ? 'Turn off lamp' : 'Turn on lamp'),
         use: (actor) => {
           lamp.level.target = lamp.level.target > 0.5 ? 0 : 1;
@@ -157,6 +262,7 @@ export class Furnishings {
         },
       });
     }
+    return piece;
   }
 
   private makeLamp(id: string, o: PlacedObject, spec: ItemSpec, place: Matrix4): Lamp {
@@ -164,29 +270,19 @@ export class Furnishings {
     // Lumens to thousands of candela, spread over a full sphere.
     const full = l.lumens / (4 * Math.PI) / 1000;
     // Eyes settle on lamp light until it looks only gently warm; the full physical orange would read as wrong.
-    const light = new PointLight(kelvin(l.kelvin).lerp(new Color(1, 1, 1), 0.52), 0, 0, 2);
-    light.position.set(...(l.at as [number, number, number])).applyMatrix4(place);
-    light.castShadow = true;
-    light.shadow.mapSize.setScalar(this.engine.quality.name === 'low' ? 256 : 512);
-    light.shadow.camera.near = 0.03;
-    light.shadow.camera.far = 9;
-    light.shadow.bias = -0.002;
-    light.shadow.normalBias = 0.012;
-    light.shadow.radius = 3;
-    light.shadow.camera.layers.mask = VIEW_MASK;
-    light.shadow.autoUpdate = false;
-    light.shadow.needsUpdate = true;
-    showIn(light, 'both');
-    this.engine.scene.add(light);
-    const lamp: Lamp = { id, light, level: new Eased(o.state?.on ?? 0, 0.3), power: uniform(o.state?.on ?? 0), full };
-    this.lamps.push(lamp);
+    const glow: Glow = {
+      color: kelvin(l.kelvin).lerp(new Color(1, 1, 1), 0.52), full, value: 0,
+      position: new Vector3(...(l.at as [number, number, number])).applyMatrix4(place),
+    };
+    this.engine.lamps.glows.add(glow);
+    const lamp: Lamp = { id, glow, level: new Eased(o.state?.on ?? 0, 0.3), power: uniform(o.state?.on ?? 0), full };
     this.apply(lamp);
     return lamp;
   }
 
   private bulb(lamp: Lamp, spec: ItemSpec): Material {
     const m = new MeshBasicNodeMaterial();
-    const c = lamp.light.color;
+    const c = lamp.glow.color;
     // A frosted bulb: its light divided by its own surface.
     const glow = (spec.light!.lumens / 1000) / (Math.PI * 4 * Math.PI * 0.028 ** 2);
     m.colorNode = vec3(c.r, c.g, c.b).mul(lamp.power).mul(glow).add(vec3(0.35).mul(0.02));
@@ -195,7 +291,7 @@ export class Furnishings {
 
   private shade(lamp: Lamp, spec: ItemSpec, finish: Finish, place: Matrix4): Material {
     const m = this.engine.materials.fresh(finish, true) as MeshPhysicalNodeMaterial;
-    const c = lamp.light.color;
+    const c = lamp.glow.color;
     const at = new Vector3(...(spec.light!.at as [number, number, number])).applyMatrix4(place);
     // Cloth is brightest beside the bulb and falls off toward the rims.
     const y = positionWorld.y.sub(at.y - 0.02).div(spec.light!.shade);
@@ -206,12 +302,12 @@ export class Furnishings {
 
   private apply(l: Lamp): void {
     const v = l.level.smooth;
-    l.light.intensity = l.full * v;
+    l.glow.value = v;
     l.power.value = v;
   }
 
   colliders(): BufferGeometry[] {
-    return this.solids;
+    return [...this.pieces.values()].flatMap((p) => p.solids);
   }
 
   setLamps(on: boolean): void {
@@ -223,7 +319,7 @@ export class Furnishings {
 
   /** A door or a piece of furniture moved: lamp shadows need redrawing. */
   refreshShadows(): void {
-    for (const l of this.lamps) l.light.shadow.needsUpdate = true;
+    this.engine.lamps.refreshShadows();
   }
 
   /** Returns true when a lamp has just finished changing. */

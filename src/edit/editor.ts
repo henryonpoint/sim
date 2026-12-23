@@ -1,0 +1,728 @@
+import type { Group } from 'three/webgpu';
+import openings from '../content/openings.json';
+import { Furnishings } from '../catalog/furnishings';
+import { ITEMS } from '../catalog/items';
+import type { Engine } from '../engine/engine';
+import { contains, detectRooms, footprints, type DetectedRoom } from '../model/rooms';
+import type { Building, Finish, Level, LotDoc, Opening, PlacedObject, Stair, Vec2 } from '../model/types';
+import { add, dist, dot, leftOf, sub, unit } from '../model/walls';
+import { History } from './history';
+import { addLevel, addOpening, addRoom, addWall, editLevel, findOpening, fitOpening, moveNode, moveWall, project, removeWall, restack, uid, wallLength } from './plan';
+import { useEdit, type OpeningKind, type Pick, type Tool } from './state';
+import { gridStep, length, readLength } from './units';
+import { PlanCamera } from './view';
+
+export const DOORS = openings.doors as OpeningKind[];
+export const WINDOWS = openings.windows as OpeningKind[];
+/** Pixels within which the pointer catches a corner or a wall. */
+const CATCH = 11;
+
+export interface Snap { point: Vec2; guides: [Vec2, Vec2][]; on: 'corner' | 'wall' | 'line' | 'free' }
+
+type Drag =
+  | { kind: 'pan'; x: number; y: number }
+  | { kind: 'orbit'; x: number; y: number }
+  | { kind: 'node'; id: string; to: Vec2 }
+  | { kind: 'wall'; id: string; from: Vec2; by: number }
+  | { kind: 'opening'; id: string; grab: number; at: number | null }
+  | { kind: 'object'; id: string; grab: Vec2; at: { position: PlacedObject['position']; rotation: number } | null }
+  | { kind: 'stair'; id: string; grab: Vec2; at: Stair }
+  | { kind: 'room'; from: Vec2 }
+  | { kind: 'wait'; pick: Pick | null; x: number; y: number };
+
+
+/** Clear floor at each end of a flight. */
+const LANDING = 0.75;
+
+/** Everything the player does to a building. Works on the document only; the world is redrawn from it. */
+export class Editor {
+  readonly history: History<LotDoc>;
+  readonly cam = new PlanCamera();
+  hover: Pick | null = null;
+  /** Where the pointer is on the plan, and what it caught on. */
+  snapped: Snap | null = null;
+  pointer: Vec2 | null = null;
+  chain: Vec2[] = [];
+  drag: Drag | null = null;
+  ghostOpening: { wall: string; offset: number; spec: OpeningKind } | null = null;
+  ghostStair: Stair | null = null;
+  ghostItem: { item: string; group: Group | null; position: PlacedObject['position']; rotation: number; ok: boolean } | null = null;
+  private turn = 0;
+  private loose = false;
+  private roomsCache: { key: Level; rooms: DetectedRoom[] } | null = null;
+  private touches = new Map<number, Vec2>();
+  private pinch: { d: number; mid: Vec2 } | null = null;
+  onExit: () => void = () => {};
+
+  constructor(readonly engine: Engine, private readonly canvas: HTMLCanvasElement, doc: LotDoc, private readonly furnishings: Furnishings, private readonly metric: () => boolean) {
+    this.history = new History(doc);
+    canvas.addEventListener('pointerdown', (e) => this.on && this.down(e));
+    addEventListener('pointermove', (e) => this.on && this.move(e));
+    addEventListener('pointerup', (e) => this.on && this.up(e));
+    addEventListener('pointercancel', (e) => { this.touches.delete(e.pointerId); this.cancel(); });
+    canvas.addEventListener('wheel', (e) => { if (!this.on) return; e.preventDefault(); this.cam.zoom(Math.exp(Math.max(-80, Math.min(80, e.deltaY)) * 0.0022), this.at(e.clientX, e.clientY, this.floor)); }, { passive: false });
+    canvas.addEventListener('contextmenu', (e) => this.on && e.preventDefault());
+    canvas.addEventListener('dblclick', () => { if (this.on && this.state.tool === 'wall') this.endChain(); });
+    addEventListener('keydown', (e) => this.on && this.key(e));
+    addEventListener('keyup', (e) => { if (e.key === 'Alt') this.loose = false; });
+    this.history.onChange(() => {
+      const s = this.state;
+      const levels = this.building.levels.length;
+      s.set({ version: s.version + 1, canUndo: this.history.canUndo, canRedo: this.history.canRedo, level: Math.min(s.level, levels - 1) });
+      if (s.picked && !this.exists(s.picked)) s.set({ picked: null });
+      this.hover = null;
+    });
+  }
+
+  get state() { return useEdit.getState(); }
+  get on(): boolean { return this.state.on; }
+  get doc(): LotDoc { return this.history.doc; }
+  get building(): Building { return this.doc.buildings[0]!; }
+  get index(): number { return this.state.level; }
+  get level(): Level { return this.building.levels[this.index] ?? this.building.levels[0]!; }
+  /** World height of this floor and of its wall tops. */
+  get floor(): number { return this.building.origin[1] + this.level.elevation; }
+  get top(): number { return this.floor + this.level.wallHeight; }
+  get rooms(): DetectedRoom[] {
+    if (this.roomsCache?.key !== this.level) this.roomsCache = { key: this.level, rooms: detectRooms(this.level) };
+    return this.roomsCache.rooms;
+  }
+
+  /* Plan coordinates belong to the building; world coordinates to the lot. */
+  toWorld(p: Vec2): Vec2 { const b = this.building; const [c, s] = [Math.cos(b.rotation), Math.sin(b.rotation)]; return [b.origin[0] + p[0] * c + p[1] * s, b.origin[2] - p[0] * s + p[1] * c]; }
+  toPlan(w: Vec2): Vec2 { const b = this.building; const [c, s] = [Math.cos(b.rotation), Math.sin(b.rotation)]; const [x, z] = [w[0] - b.origin[0], w[1] - b.origin[2]]; return [x * c - z * s, x * s + z * c]; }
+  private at(x: number, y: number, height: number): Vec2 | null { const r = this.canvas.getBoundingClientRect(); return this.cam.ground(this.engine.camera, r.width, r.height, x - r.left, y - r.top, height); }
+  /** Screen position of a plan point, for drawing over the picture. */
+  screen(p: Vec2, height = this.top): Vec2 { const r = this.canvas; return this.cam.screen(this.engine.camera, r.clientWidth, r.clientHeight, this.toWorld(p), height); }
+  get meterPx(): number { return this.canvas.clientHeight / this.cam.span; }
+
+  setTool(tool: Tool): void {
+    this.cancel();
+    this.dropGhost();
+    this.state.set({ tool, picked: null, ...(tool === 'furnish' ? {} : { item: null }) });
+  }
+  setLevel(i: number): void { this.cancel(); this.state.set({ level: i, picked: null }); }
+  setItem(id: string | null): void {
+    this.dropGhost();
+    this.state.set({ item: id, tool: 'furnish', picked: null });
+    if (!id) return;
+    const ghost = { item: id, group: null as Group | null, position: [0, 0, 0] as PlacedObject['position'], rotation: 0, ok: false };
+    this.ghostItem = ghost;
+    void this.furnishings.ghost({ item: id, position: [0, 0, 0], rotation: 0 }).then((g) => {
+      if (this.ghostItem !== ghost) return g.removeFromParent();
+      ghost.group = g;
+      g.visible = false;
+    });
+  }
+  private dropGhost(): void { this.ghostItem?.group?.removeFromParent(); this.ghostItem = null; this.ghostOpening = null; this.ghostStair = null; }
+
+  frame(): void {
+    // Opens on the whole house, not on wherever the last one was.
+    const pts = this.building.levels.flatMap((l) => Object.values(l.nodes)).map((p) => this.toWorld(p));
+    if (!pts.length) { this.cam.target.set(0, 0, 0); this.cam.span = 16; return; }
+    const [xs, zs] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
+    const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)];
+    const aspect = this.canvas.clientWidth / this.canvas.clientHeight;
+    this.cam.target.set((Math.max(...xs) + Math.min(...xs)) / 2, 0, (Math.max(...zs) + Math.min(...zs)) / 2 + h * 0.06);
+    this.cam.span = Math.max(6, h * 1.65, (w * 1.9) / aspect);
+  }
+
+  /* ——— Changing the document ——— */
+  edit(label: string, fn: (l: Level, b: Building) => void | boolean): boolean {
+    const i = this.index;
+    return this.history.edit(label, (d) => { const b = d.buildings[0]!; return editLevel(b, i, (l) => fn(l, b)) ? undefined : false; });
+  }
+  editBuilding(label: string, fn: (b: Building) => void | false): boolean { return this.history.edit(label, (d) => fn(d.buildings[0]!)); }
+  undo(): void { this.cancel(); const l = this.history.undo(); if (l) this.say(`Undid: ${l}`); }
+  redo(): void { this.cancel(); const l = this.history.redo(); if (l) this.say(`Redid: ${l}`); }
+
+  private hush = 0;
+  say(note: string): void { this.state.set({ note }); clearTimeout(this.hush); this.hush = window.setTimeout(() => this.state.set({ note: '' }), 2600); }
+
+  addFloor(): void {
+    if (!this.rooms.length && this.building.levels.length === 1) return this.say('Draw some rooms first, then add a floor on top');
+    this.editBuilding('add a floor', (b) => { addLevel(b); });
+    this.state.set({ level: this.building.levels.length - 1, picked: null });
+  }
+  removeFloor(): void {
+    if (this.building.levels.length < 2) return;
+    const i = this.index;
+    this.editBuilding('remove a floor', (b) => { b.levels.splice(i, 1); restack(b); });
+  }
+  setWallHeight(h: number): void {
+    const i = this.index;
+    this.editBuilding('ceiling height', (b) => {
+      const l = b.levels[i]!;
+      const tallest = Math.max(0, ...Object.values(l.walls).flatMap((w) => w.openings.map((o) => o.sill + o.height + 0.06)));
+      l.wallHeight = Math.max(h, tallest);
+      restack(b);
+    });
+  }
+
+  remove(p: Pick | null = this.state.picked): void {
+    if (!p) return;
+    if (p.kind === 'wall') this.edit('delete a wall', (l) => removeWall(l, p.id));
+    if (p.kind === 'opening') this.edit('delete an opening', (l) => { const w = l.walls[p.wall]; if (w) w.openings = w.openings.filter((o) => o.id !== p.id); });
+    if (p.kind === 'object') this.edit('remove furniture', (l) => { delete l.objects[p.id]; });
+    if (p.kind === 'stair') this.edit('remove stairs', (l) => { delete l.stairs?.[p.id]; });
+    if (p.kind === 'room') this.edit('delete a room', (l) => {
+      const r = detectRooms(l)[p.id];
+      if (!r) return false;
+      // Only walls no other room needs.
+      const others = new Set(detectRooms(l).filter((_, i) => i !== p.id).flatMap((o) => o.edges.map((e) => e.wall)));
+      for (const e of r.edges) if (!others.has(e.wall) && l.walls[e.wall]) removeWallOnly(l, e.wall);
+      for (const [id, o] of Object.entries(l.objects)) if (contains(r.polygon, [o.position[0], o.position[2]])) delete l.objects[id];
+      return true;
+    });
+    this.state.set({ picked: null });
+  }
+
+  rotate(by = Math.PI / 4): void {
+    const p = this.state.picked;
+    if (this.ghostItem || this.ghostStair || this.state.tool === 'stairs') { this.turn += this.state.tool === 'stairs' ? Math.PI / 2 : by; this.refresh(); return; }
+    if (p?.kind === 'object') this.edit('turn furniture', (l) => { const o = l.objects[p.id]; if (o) o.rotation = wrap(o.rotation + by); });
+    if (p?.kind === 'stair') this.edit('turn stairs', (l) => { const s = l.stairs?.[p.id]; if (!s) return false; const f = this.fitStair({ ...s, rotation: s.rotation + Math.PI / 2 }); if (!this.stairFits) return false; l.stairs![p.id] = Math.abs(Math.sin(f.rotation - s.rotation)) < 0.5 ? this.fitStair({ ...s, rotation: s.rotation + Math.PI }) : f; return true; });
+    if (p?.kind === 'opening') this.edit('flip the door', (l) => {
+      const f = findOpening(l, p.id)?.opening;
+      if (!f || f.kind !== 'door') return false;
+      // Steps through all four ways a door can hang.
+      if (f.hinge === 'end') { f.hinge = 'start'; f.swing = f.swing === 'left' ? 'right' : 'left'; } else f.hinge = 'end';
+      return true;
+    });
+  }
+
+  duplicate(): void {
+    const p = this.state.picked;
+    if (p?.kind !== 'object') return;
+    const id = uid('i');
+    this.edit('copy furniture', (l) => { const o = structuredClone(l.objects[p.id]!); o.position[0] += 0.4; o.position[2] += 0.4; l.objects[id] = o; });
+    this.state.set({ picked: { kind: 'object', id } });
+  }
+
+  /** Lays the chosen finish on whatever was clicked. */
+  paint(p: Pick | null): boolean {
+    const { where, finish: f, whole } = this.state;
+    if (where === 'roof') return this.editBuilding('roof color', (b) => { for (const r of b.roofs) r.finish = { ...f }; });
+    if (where === 'trim') return this.editBuilding('trim color', (b) => {
+      for (const r of b.roofs) { r.trim = { ...f }; r.soffit = { ...f }; }
+      for (const l of b.levels) {
+        for (const r of l.rooms) { if (r.baseboard) r.baseboard = { ...f }; if (r.crown) r.crown = { ...f }; }
+        for (const w of Object.values(l.walls)) for (const o of w.openings) o.finishes.frame = { ...f };
+      }
+    });
+    if (!p) return false;
+    if (where === 'floor' || where === 'ceiling') return p.kind === 'room' && this.edit(`${where} finish`, (l) => { const r = this.roomDoc(l, p.id); if (r) r[where] = { ...f }; });
+    if (where === 'outside') {
+      const sides = this.outsideSides();
+      if (!whole && p.kind === 'wall') { const s = sides.find((x) => x.wall === p.id); return !!s && this.edit('paint a wall outside', (l) => { l.walls[s.wall]![s.side] = { ...f }; }); }
+      return this.editBuilding('outside finish', (b) => { b.levels.forEach((l) => { for (const s of outsideOf(l)) l.walls[s.wall]![s.side] = { ...f }; }); });
+    }
+    const room = p.kind === 'room' ? this.rooms[p.id] : p.kind === 'wall' ? this.rooms.find((r) => this.edgesOf(r).some((e) => e.wall === p.id && e.side === p.side)) : null;
+    if (!room) return false;
+    if (whole || p.kind === 'room') return this.edit('paint a room', (l) => { for (const e of this.edgesOf(room)) l.walls[e.wall]![e.side] = { ...f }; });
+    return p.kind === 'wall' && this.edit('paint a wall', (l) => { l.walls[p.id]![p.side] = { ...f }; });
+  }
+  edgesOf(r: DetectedRoom) { return [...r.edges, ...r.holeEdges.flat()]; }
+  roomDoc(l: Level, i: number) { const r = this.rooms[i]; return r && l.rooms.find((x) => contains(r.polygon, x.anchor)); }
+  outsideSides() { return outsideOf(this.level); }
+
+  /* ——— Finding things under the pointer ——— */
+  private exists(p: Pick): boolean {
+    const l = this.level;
+    if (p.kind === 'wall') return !!l.walls[p.id];
+    if (p.kind === 'node') return !!l.nodes[p.id];
+    if (p.kind === 'opening') return !!findOpening(l, p.id);
+    if (p.kind === 'object') return !!l.objects[p.id];
+    if (p.kind === 'stair') return !!l.stairs?.[p.id];
+    return p.id < this.rooms.length;
+  }
+
+  objectAt(p: Vec2): string | null {
+    let best: { id: string; y: number } | null = null;
+    for (const [id, o] of Object.entries(this.level.objects)) {
+      const spec = ITEMS[o.item];
+      if (!spec) continue;
+      const [x, z] = inFrame(p, [o.position[0], o.position[2]], o.rotation);
+      const [ox, oz] = (spec.offset ?? [0, 0]) as [number, number];
+      const pad = Math.max(0, 5 / this.meterPx);
+      const w = o.params?.width ?? spec.size[0]!;
+      if (Math.abs(x - ox) > w / 2 + pad || Math.abs(z - oz) > Math.max(spec.size[2]!, 0.06) / 2 + pad) continue;
+      const y = o.position[1] + spec.size[1]!;
+      if (!best || y > best.y) best = { id, y };
+    }
+    return best?.id ?? null;
+  }
+
+  pick(top: Vec2, low: Vec2): Pick | null {
+    const l = this.level;
+    const near = CATCH / this.meterPx;
+    const tool = this.state.tool;
+    const walls = Object.entries(l.walls).map(([id, w]) => ({ id, w, ...project(l, w, top) })).filter((w) => w.off < Math.max(w.w.thickness / 2 + 0.02, near * 0.8)).sort((a, b) => a.off - b.off);
+    if (tool === 'select') {
+      for (const [id, n] of Object.entries(l.nodes)) if (dist(n, top) < near) return { kind: 'node', id };
+      for (const w of walls) for (const o of w.w.openings) if (w.along > o.offset && w.along < o.offset + o.width) return { kind: 'opening', id: o.id, wall: w.id };
+      const object = this.objectAt(low);
+      if (object) return { kind: 'object', id: object };
+      for (const [id, s] of Object.entries(l.stairs ?? {})) { const [x, z] = inFrame(low, s.position, s.rotation); if (Math.abs(x) < s.width / 2 && Math.abs(z) < s.run / 2) return { kind: 'stair', id }; }
+    }
+    if (tool === 'select' || (tool === 'paint' && ['inside', 'outside'].includes(this.state.where))) {
+      const w = walls[0];
+      if (w) {
+        const a = l.nodes[w.w.a]!;
+        const side = dot(sub(top, a), leftOf(unit(sub(l.nodes[w.w.b]!, a)))) > 0 ? 'left' : 'right';
+        return { kind: 'wall', id: w.id, side };
+      }
+    }
+    const i = this.rooms.findIndex((r) => contains(r.polygon, low) && !r.holes.some((h) => contains(h, low)));
+    return i >= 0 && (tool === 'select' || tool === 'paint') ? { kind: 'room', id: i } : null;
+  }
+
+  /** Pulls a point onto corners, walls, lines through other corners, straight angles, and finally the grid. */
+  snap(p: Vec2, from: Vec2 | null = null, ignore: string | null = null): Snap {
+    if (this.loose) return { point: p, guides: [], on: 'free' };
+    const l = this.level;
+    const near = CATCH / this.meterPx;
+    const step = gridStep(this.metric());
+    const nodes = Object.entries(l.nodes).filter(([id]) => id !== ignore).map(([, n]) => n);
+    // Corners of the floor below matter too, so floors stack.
+    const under = this.index ? Object.values(this.building.levels[this.index - 1]!.nodes) : [];
+    const all = [...nodes, ...under, ...this.chain];
+    const corner = all.map((n) => ({ n, d: dist(n, p) })).sort((a, b) => a.d - b.d)[0];
+    if (corner && corner.d < near) return { point: [...corner.n], guides: [], on: 'corner' };
+    const guides: [Vec2, Vec2][] = [];
+    let [x, y] = p;
+    let [fx, fy] = [false, false];
+    if (from) {
+      const d = sub(p, from);
+      const r = Math.hypot(...d);
+      const a = Math.atan2(d[1], d[0]);
+      const eighth = Math.round(a / (Math.PI / 4)) * (Math.PI / 4);
+      if (r > 0.05 && Math.abs(a - eighth) < 0.16) {
+        const diagonal = Math.abs(Math.sin(2 * eighth)) > 0.5;
+        const along = Math.round(dot(d, [Math.cos(eighth), Math.sin(eighth)]) / step) * step;
+        [x, y] = [from[0] + Math.cos(eighth) * along, from[1] + Math.sin(eighth) * along];
+        if (diagonal) return { point: [x, y], guides: [], on: 'line' };
+        if (Math.abs(Math.cos(eighth)) < 0.5) { x = from[0]; fx = true; } else { y = from[1]; fy = true; }
+      }
+    }
+    const lineX = !fx && all.map((n) => ({ n, d: Math.abs(n[0] - p[0]) })).sort((a, b) => a.d - b.d)[0];
+    const lineY = !fy && all.map((n) => ({ n, d: Math.abs(n[1] - p[1]) })).sort((a, b) => a.d - b.d)[0];
+    if (lineX && lineX.d < near) { x = lineX.n[0]; fx = true; guides.push([lineX.n, [x, y]]); }
+    if (lineY && lineY.d < near) { y = lineY.n[1]; fy = true; guides.push([lineY.n, [x, y]]); }
+    // Distances from the last corner come out in whole steps; otherwise the grid decides.
+    if (!fx) x = from && fy ? from[0] + Math.round((x - from[0]) / step) * step : Math.round(x / step) * step;
+    if (!fy) y = from && fx ? from[1] + Math.round((y - from[1]) / step) * step : Math.round(y / step) * step;
+    let q: Vec2 = [x, y];
+    let on: Snap['on'] = fx || fy ? 'line' : 'free';
+    for (const w of Object.values(l.walls)) {
+      if (ignore && (w.a === ignore || w.b === ignore)) continue;
+      const r = project(l, w, q);
+      if (project(l, w, p).off > near || r.off > near * 1.5) continue;
+      const a = l.nodes[w.a]!;
+      const d = unit(sub(l.nodes[w.b]!, a));
+      if (from && (fx || fy)) {
+        // Keep the straight line and stop where it meets the wall.
+        const e = unit(sub(q, from));
+        const den = e[0] * d[1] - e[1] * d[0];
+        if (Math.abs(den) < 0.05) continue;
+        const t = ((a[0] - from[0]) * d[1] - (a[1] - from[1]) * d[0]) / den;
+        if (t < 0.05) continue;
+        q = add(from, e, t);
+      } else q = add(a, d, Math.max(0, Math.min(r.length, r.along)));
+      on = 'wall';
+      break;
+    }
+    for (const g of guides) g[1] = q;
+    return { point: q, guides, on };
+  }
+
+  /* ——— Pointer ——— */
+  private low: Vec2 = [0, 0];
+  private lastXY: Vec2 = [0, 0];
+  private locate(e: { clientX: number; clientY: number }): void {
+    this.lastXY = [e.clientX, e.clientY];
+    const t = this.at(e.clientX, e.clientY, this.top);
+    const f = this.at(e.clientX, e.clientY, this.floor);
+    if (t) this.pointer = this.toPlan(t);
+    if (f) this.low = this.toPlan(f);
+  }
+  /** Looks again at what is under a pointer that has not moved, after a key press. */
+  private refresh(): void { this.locate({ clientX: this.lastXY[0], clientY: this.lastXY[1] }); this.follow(); }
+
+  private down(e: PointerEvent): void {
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    this.loose = e.altKey;
+    if (e.pointerType === 'touch') {
+      this.touches.set(e.pointerId, [e.clientX, e.clientY]);
+      if (this.touches.size === 2) { this.drag = null; this.pinch = this.spread(); return; }
+    }
+    this.canvas.setPointerCapture(e.pointerId);
+    this.locate(e);
+    this.follow();
+    if (e.button === 2 && this.cam.tilted) { this.drag = { kind: 'orbit', x: e.clientX, y: e.clientY }; return; }
+    if (e.button !== 0) { if (e.button === 2 && this.chain.length) return this.endChain(); this.drag = { kind: 'pan', x: e.clientX, y: e.clientY }; return; }
+    const { tool } = this.state;
+    if (tool === 'select') this.drag = { kind: 'wait', pick: this.hover, x: e.clientX, y: e.clientY };
+    else if (tool === 'room') this.drag = { kind: 'room', from: this.snapped!.point };
+    else if (tool === 'wall') this.wallPoint();
+    else if (tool === 'door' || tool === 'window') this.placeOpening();
+    else if (tool === 'stairs') this.placeStair();
+    else if (tool === 'paint') { if (!this.paint(this.hover) && !this.hover) this.drag = { kind: 'pan', x: e.clientX, y: e.clientY }; }
+    else if (tool === 'furnish') { if (this.ghostItem) this.placeItem(e.shiftKey); else this.drag = { kind: 'wait', pick: this.objectAt(this.low) ? { kind: 'object', id: this.objectAt(this.low)! } : null, x: e.clientX, y: e.clientY }; }
+  }
+
+  private spread() { const [a, b] = [...this.touches.values()] as [Vec2, Vec2]; return { d: dist(a, b), mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as Vec2 }; }
+
+  private pan(dx: number, dy: number): void {
+    const k = this.cam.span / this.canvas.clientHeight;
+    const [c, s] = [Math.cos(this.cam.yaw), Math.sin(this.cam.yaw)];
+    const v = dy / Math.max(0.35, Math.cos(this.cam.lean));
+    this.cam.target.x -= (dx * c + v * s) * k;
+    this.cam.target.z -= (-dx * s + v * c) * k;
+  }
+
+  private move(e: PointerEvent): void {
+    if (this.touches.has(e.pointerId)) {
+      this.touches.set(e.pointerId, [e.clientX, e.clientY]);
+      if (this.pinch && this.touches.size === 2) {
+        const n = this.spread();
+        this.cam.zoom(this.pinch.d / n.d, this.at(...n.mid, this.floor));
+        this.pan(n.mid[0] - this.pinch.mid[0], n.mid[1] - this.pinch.mid[1]);
+        this.pinch = n;
+        return;
+      }
+    }
+    if (e.target !== this.canvas && !this.drag) return;
+    this.loose = e.altKey;
+    const d = this.drag;
+    if (d?.kind === 'pan') { this.pan(e.clientX - d.x, e.clientY - d.y); d.x = e.clientX; d.y = e.clientY; return; }
+    if (d?.kind === 'orbit') { this.cam.wantYaw = this.cam.yaw -= (e.clientX - d.x) * 0.006; this.cam.wantLean = this.cam.lean = Math.max(0.35, Math.min(1.45, this.cam.lean - (e.clientY - d.y) * 0.005)); d.x = e.clientX; d.y = e.clientY; return; }
+    this.locate(e);
+    if (d?.kind === 'wait' && Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) this.begin(d);
+    this.follow();
+  }
+
+  /** A press turned into a drag: what it moves depends on what was pressed. */
+  private begin(d: Extract<Drag, { kind: 'wait' }>): void {
+    const p = d.pick;
+    if (!p || p.kind === 'room') { this.drag = { kind: 'pan', x: d.x, y: d.y }; return; }
+    this.state.set({ picked: p.kind === 'node' ? null : p });
+    const l = this.level;
+    if (p.kind === 'node') this.drag = { kind: 'node', id: p.id, to: l.nodes[p.id]! };
+    if (p.kind === 'wall') this.drag = { kind: 'wall', id: p.id, from: this.pointer!, by: 0 };
+    if (p.kind === 'opening') { const f = findOpening(l, p.id)!; this.drag = { kind: 'opening', id: p.id, grab: project(l, l.walls[f.wall]!, this.pointer!).along - f.opening.offset - f.opening.width / 2, at: f.opening.offset }; }
+    if (p.kind === 'object') { const o = l.objects[p.id]!; this.turn = o.rotation; this.drag = { kind: 'object', id: p.id, grab: sub(this.low, [o.position[0], o.position[2]]), at: null }; }
+    if (p.kind === 'stair') { const s = l.stairs![p.id]!; this.drag = { kind: 'stair', id: p.id, grab: sub(this.low, s.position), at: s }; }
+  }
+
+  /** Updates hover, snapping, ghosts and drags for the pointer's place. */
+  private follow(): void {
+    const p = this.pointer;
+    if (!p) return;
+    const { tool } = this.state;
+    const l = this.level;
+    const d = this.drag;
+    this.snapped = null;
+    if (d?.kind === 'node') { const s = this.snap(p, null, d.id); d.to = s.point; this.snapped = s; return; }
+    if (d?.kind === 'wall') {
+      const w = l.walls[d.id]!;
+      const n = leftOf(unit(sub(l.nodes[w.b]!, l.nodes[w.a]!)));
+      const step = gridStep(this.metric());
+      let by = dot(sub(p, d.from), n);
+      if (!this.loose) {
+        by = Math.round(by / step) * step;
+        // Lines up with other corners when close.
+        const base = dot(l.nodes[w.a]!, n);
+        const line = Object.entries(l.nodes).filter(([id]) => id !== w.a && id !== w.b).map(([, q]) => dot(q, n) - base).sort((a, b) => Math.abs(a - by) - Math.abs(b - by))[0];
+        if (line !== undefined && Math.abs(line - by) < CATCH / this.meterPx && Math.abs(line) > 0.02) by = line;
+      }
+      d.by = by;
+      return;
+    }
+    if (d?.kind === 'opening') { const f = findOpening(l, d.id)!; const w = l.walls[f.wall]!; d.at = fitOpening(l, w, this.even(w, project(l, w, p).along - d.grab), f.opening.width, d.id); return; }
+    if (d?.kind === 'object') { const o = l.objects[d.id]!; d.at = this.settle(o.item, sub(this.low, d.grab), o.position[1], d.id); this.furnishings.preview(`${l.id}/${d.id}`, Furnishings.placeOf(this.building, l.elevation, { ...o, ...d.at })); return; }
+    if (d?.kind === 'stair') { const s = l.stairs![d.id]!; const f = this.fitStair({ ...s, position: sub(this.low, d.grab) }); if (this.stairFits) d.at = f; return; }
+    if (d?.kind === 'room') { this.snapped = this.snap(p); return; }
+    if (tool === 'wall' || tool === 'room') { this.snapped = this.snap(p, this.chain[this.chain.length - 1] ?? null); this.applyTyped(); return; }
+    if (tool === 'door' || tool === 'window') { this.aimOpening(); return; }
+    if (tool === 'stairs') { this.ghostStair = this.fitStair(this.newStair(this.low)); return; }
+    if (tool === 'furnish' && this.ghostItem) {
+      const g = this.ghostItem;
+      const s = this.settle(g.item, this.low, null, null);
+      g.position = s.position;
+      g.rotation = s.rotation;
+      g.ok = true;
+      if (g.group) { g.group.visible = true; g.group.matrix.copy(Furnishings.placeOf(this.building, l.elevation, s)); g.group.updateMatrixWorld(true); }
+      return;
+    }
+    this.hover = tool === 'furnish' ? (this.objectAt(this.low) ? { kind: 'object', id: this.objectAt(this.low)! } : null) : this.pick(p, this.low);
+  }
+
+  private up(e: PointerEvent): void {
+    this.touches.delete(e.pointerId);
+    if (this.pinch) { if (!this.touches.size) this.pinch = null; return; }
+    const d = this.drag;
+    this.drag = null;
+    if (!d) return;
+    if (d.kind === 'wait') { this.state.set({ picked: d.pick?.kind === 'node' ? null : d.pick }); return; }
+    if (d.kind === 'node') this.edit('move a corner', (l) => moveNode(l, d.id, d.to));
+    if (d.kind === 'wall' && d.by) this.edit('move a wall', (l) => moveWall(l, d.id, d.by));
+    if (d.kind === 'opening' && d.at !== null) this.edit('move an opening', (l) => { const f = findOpening(l, d.id)!; f.opening.offset = d.at!; l.walls[f.wall]!.openings.sort((a, b) => a.offset - b.offset); });
+    if (d.kind === 'object') { if (d.at) this.edit('move furniture', (l) => { Object.assign(l.objects[d.id]!, d.at); }); }
+    if (d.kind === 'stair') this.edit('move stairs', (l) => { l.stairs![d.id] = d.at; });
+    if (d.kind === 'room') { const s = this.snapped?.point; if (s && !this.edit('draw a room', (l) => addRoom(l, d.from, s))) this.say('Press and drag to draw a room'); }
+    this.follow();
+  }
+
+  cancel(): void {
+    const d = this.drag;
+    if (d?.kind === 'object') { const o = this.level.objects[d.id]; if (o) this.furnishings.preview(`${this.level.id}/${d.id}`, Furnishings.placeOf(this.building, this.level.elevation, o)); }
+    this.drag = null;
+    this.chain = [];
+    this.state.set({ typed: '' });
+  }
+
+  /* ——— Walls ——— */
+  private wallPoint(): void {
+    const s = this.snapped;
+    if (!s) return;
+    const from = this.chain[this.chain.length - 1];
+    if (!from) { this.chain = [s.point]; return; }
+    if (dist(from, s.point) < 0.1) return this.endChain();
+    const before = this.rooms.length;
+    // Meeting anything already built finishes the run; open ground keeps it going.
+    const meets = s.on === 'wall' || Object.values(this.level.nodes).some((n) => dist(n, s.point) < 0.02);
+    this.edit('draw a wall', (l) => addWall(l, from, s.point));
+    this.state.set({ typed: '' });
+    if (meets || this.rooms.length > before) this.endChain(); else this.chain.push(s.point);
+    this.follow();
+  }
+  endChain(): void { this.chain = []; this.state.set({ typed: '' }); }
+  /** A length typed while drawing wins over the pointer; the pointer still gives the direction. */
+  private applyTyped(): void {
+    const from = this.chain[this.chain.length - 1];
+    const len = this.state.typed && readLength(this.state.typed, this.metric());
+    if (!from || !len || !this.snapped) return;
+    const d = unit(sub(this.snapped.point, from));
+    this.snapped = { point: add(from, d, len), guides: [], on: 'line' };
+  }
+
+  /* ——— Doors and windows ——— */
+  specFor(tool: Tool): OpeningKind { return tool === 'door' ? DOORS.find((d) => d.id === this.state.door)! : WINDOWS.find((d) => d.id === this.state.window)!; }
+  /** Centers of walls and even steps are easier to hit. */
+  private even(w: Level['walls'][string], along: number): number {
+    if (this.loose) return along;
+    const len = wallLength(this.level, w);
+    if (Math.abs(along - len / 2) < CATCH / this.meterPx) return len / 2;
+    const step = gridStep(this.metric());
+    return Math.round(along / step) * step;
+  }
+  private aimOpening(): void {
+    this.ghostOpening = null;
+    const l = this.level;
+    const spec = this.specFor(this.state.tool);
+    const near = Math.max(0.5, 26 / this.meterPx);
+    const hit = Object.entries(l.walls).map(([id, w]) => ({ id, w, ...project(l, w, this.pointer!) })).filter((w) => w.off < near).sort((a, b) => a.off - b.off)[0];
+    if (!hit) return;
+    const at = this.even(hit.w, hit.along);
+    if (spec.kind !== 'window') {
+      // A door slides into a gap close by, and otherwise takes the place of any window in its way.
+      const beside = fitOpening(l, hit.w, at, spec.width);
+      const offset = beside !== null && Math.abs(beside + spec.width / 2 - at) < 0.4 ? beside : fitOpening({ ...l }, { ...hit.w, openings: hit.w.openings.filter((o) => o.kind !== 'window') }, at, spec.width) ?? beside;
+      if (offset !== null) this.ghostOpening = { wall: hit.id, offset, spec };
+      return;
+    }
+    // Windows narrow to suit a short wall.
+    for (let width = spec.width; width >= Math.min(0.5, spec.width); width -= 0.1) {
+      const offset = fitOpening(l, hit.w, at, width);
+      if (offset !== null) { this.ghostOpening = { wall: hit.id, offset, spec: { ...spec, width } }; return; }
+    }
+  }
+  private placeOpening(): void {
+    const g = this.ghostOpening;
+    if (!g) return this.say('Point at a wall with enough room');
+    const s = g.spec;
+    const l = this.level;
+    const trim = this.building.roofs[0]?.trim ?? { material: 'trim-paint', color: '#efece4' };
+    const existing = Object.values(l.walls).flatMap((w) => w.openings).find((o) => o.kind === 'window')?.finishes.frame;
+    const frame: Finish = s.frame ? { material: 'trim-paint', color: s.frame } : existing ?? trim;
+    const height = Math.min(s.height, l.wallHeight - 0.08 - s.sill);
+    const o: Omit<Opening, 'id' | 'offset'> = {
+      kind: s.kind, style: s.style, width: s.width, height, sill: s.sill, finishes: { frame: { ...frame }, ...(s.leaf ? { leaf: { material: 'door-paint', color: s.leaf } } : {}) },
+      ...(s.grid ? { grid: [...s.grid] as [number, number] } : {}), ...(s.kind === 'door' ? { hinge: 'start' as const, swing: 'right' as const } : {}),
+    };
+    this.edit(s.kind === 'window' ? 'add a window' : 'add a door', (x) => { addOpening(x, g.wall, g.offset + s.width / 2, o); });
+    this.follow();
+  }
+
+  /* ——— Stairs ——— */
+  private newStair(p: Vec2): Stair {
+    const l = this.level;
+    const rise = l.wallHeight + l.slabThickness;
+    const n = Math.round(rise / 0.18);
+    return { position: p, rotation: this.turn, width: 0.95, run: (n - 1) * 0.25, finishes: {} };
+  }
+  /** Slides stairs up against a wall when they are near one, and turns or tightens them to suit the room. */
+  private fitStair(s: Stair): Stair {
+    const room = this.rooms.find((r) => contains(r.polygon, s.position));
+    this.stairFits = !!room;
+    if (!room) return s;
+    const l = this.level;
+    const treads = Math.max(3, Math.round((l.wallHeight + l.slabThickness) / 0.18)) - 1;
+    const step = gridStep(this.metric());
+    const attempt = (rotation: number): Stair | null => {
+      const quarter = Math.abs(Math.sin(rotation)) > 0.5;
+      // Room to spare along the flight, measured down both of its sides.
+      const p: Vec2 = this.loose ? [...s.position] : [Math.round(s.position[0] / step) * step, Math.round(s.position[1] / step) * step];
+      const [across, along] = quarter ? ([1, 0] as const) : ([0, 1] as const);
+      const side = crossings(room.polygon, s.position, across);
+      const hw = s.width / 2;
+      if (side[1] - side[0] < s.width + 0.01) return null;
+      if (p[across] - hw < side[0] + (this.loose ? 0.005 : 0.35)) p[across] = side[0] + hw + 0.005;
+      else if (p[across] + hw > side[1] - (this.loose ? 0.005 : 0.35)) p[across] = side[1] - hw - 0.005;
+      const ends = [-0.95, 0, 0.95].map((k) => { const q: Vec2 = [...s.position]; q[across] = p[across] + hw * k; return crossings(room.polygon, q, along); });
+      let [lo, hi] = [Math.max(...ends.map((e) => e[0])), Math.min(...ends.map((e) => e[1]))];
+      // Room to step on at the foot, and off at the top, where the floor above may reach further.
+      const foot = Math.sign(quarter ? Math.sin(rotation) : Math.cos(rotation));
+      const over = this.above?.find((r) => contains(r.polygon, p));
+      const upper = over ? crossings(over.polygon, p, along) : [lo, hi];
+      if (foot > 0) { hi -= LANDING; lo = Math.max(lo, upper[0]! + LANDING); } else { lo += LANDING; hi = Math.min(hi, upper[1]! - LANDING); }
+      const run = Math.min(treads * 0.25, hi - lo - 0.01);
+      if (run < treads * 0.2) return null;
+      p[along] = Math.max(lo + run / 2 + 0.005, Math.min(hi - run / 2 - 0.005, p[along]));
+      return { ...s, rotation: wrap(rotation), run, position: p };
+    };
+    const fit = attempt(s.rotation) ?? attempt(s.rotation + Math.PI / 2);
+    this.stairFits = !!fit;
+    return fit ?? s;
+  }
+  stairFits = true;
+  private get above(): DetectedRoom[] | undefined { const l = this.building.levels[this.index + 1]; return l && detectRooms(l); }
+  private placeStair(): void {
+    const s = this.ghostStair;
+    if (!s) return;
+    if (!this.rooms.some((r) => contains(r.polygon, s.position))) return this.say('Stairs go inside a room');
+    if (!this.stairFits) return this.say(`This room is too small for stairs. They need about ${length(Math.round((this.level.wallHeight + this.level.slabThickness) / 0.18 - 1) * 0.2 + 2 * LANDING, this.metric())} in one direction`);
+    const id = uid('s');
+    const i = this.index;
+    const top = i === this.building.levels.length - 1;
+    this.history.edit('add stairs', (d) => { const b = d.buildings[0]!; (b.levels[i]!.stairs ??= {})[id] = s; if (top) addLevel(b); });
+    this.say(top ? 'Added a floor above for the stairs to reach' : 'Stairs added');
+    this.setTool('select');
+    this.state.set({ picked: { kind: 'stair', id } });
+  }
+
+  /* ——— Furniture ——— */
+  /** Finds the natural resting place for an item: on a table, against a wall, or free on the floor. */
+  private settle(item: string, p: Vec2, keepY: number | null, self: string | null): { position: PlacedObject['position']; rotation: number } {
+    const spec = ITEMS[item]!;
+    const l = this.level;
+    const [w, , d] = spec.size as [number, number, number];
+    const [ox, oz] = (spec.offset ?? [0, 0]) as [number, number];
+    let rotation = this.turn;
+    let q: Vec2 = [...p];
+    const mount = spec.mount ?? 'floor';
+    if (mount === 'wall' || (!this.loose && mount === 'floor' && spec.back)) {
+      // Turn the back to the nearest wall face and rest against it.
+      let best: { off: number; at: Vec2; n: Vec2 } | null = null;
+      for (const r of this.rooms) { if (!contains(r.polygon, p) && mount !== 'wall') continue; for (const e of this.edgesOf(r)) {
+        const len = dist(e.from, e.to);
+        if (len < Math.min(w, 0.3)) continue;
+        const dir = unit(sub(e.to, e.from));
+        const n: Vec2 = [-dir[1], dir[0]];
+        const t = Math.max(Math.min(w / 2, len / 2), Math.min(len - Math.min(w / 2, len / 2), dot(sub(p, e.from), dir)));
+        const at = add(e.from, dir, t);
+        const off = dist(p, at);
+        if (!best || off < best.off) best = { off, at, n };
+      } }
+      const gap = mount === 'wall' ? 0.004 : (spec.skirting === false ? 0.004 : 0.03);
+      if (best && (mount === 'wall' || best.off < d / 2 + 0.3)) {
+        rotation = Math.atan2(best.n[0], best.n[1]);
+        q = add(best.at, best.n, mount === 'wall' ? gap : d / 2 - oz + gap);
+        if (mount === 'floor' && Math.abs(ox) > 0) q = add(q, [Math.cos(rotation), -Math.sin(rotation)], -ox);
+        return { position: [q[0], mount === 'wall' ? keepY ?? spec.height ?? 1.5 : 0, q[1]], rotation: wrap(rotation) };
+      }
+    }
+    if (mount === 'ceiling') return { position: [q[0], l.wallHeight, q[1]], rotation };
+    if (!this.loose && mount === 'floor') { const step = gridStep(this.metric()) / 2; q = [Math.round(q[0] / step) * step, Math.round(q[1] / step) * step]; }
+    let y = 0;
+    if (mount === 'table') {
+      // Small things sit on whatever is under them.
+      for (const [id, o] of Object.entries(l.objects)) {
+        const s = ITEMS[o.item];
+        if (!s || id === self || !s.top) continue;
+        const [x, z] = inFrame(p, [o.position[0], o.position[2]], o.rotation);
+        const [sx, sz] = (s.offset ?? [0, 0]) as [number, number];
+        if (Math.abs(x - sx) < s.size[0]! / 2 && Math.abs(z - sz) < s.size[2]! / 2) y = Math.max(y, o.position[1] + s.top);
+      }
+    }
+
+    return { position: [q[0], y, q[1]], rotation: wrap(rotation) };
+  }
+  private placeItem(again: boolean): void {
+    const g = this.ghostItem;
+    if (!g?.ok) return;
+    const id = uid('i');
+    this.edit('place furniture', (l) => { l.objects[id] = { item: g.item, position: [...g.position], rotation: g.rotation }; });
+    if (again) return;
+    this.dropGhost();
+    this.state.set({ item: null, picked: { kind: 'object', id } });
+  }
+
+  /* ——— Keys ——— */
+  private key(e: KeyboardEvent): void {
+    if ((e.target as HTMLElement).closest?.('input,select,textarea')) return;
+    if (e.key === 'Alt') { this.loose = true; e.preventDefault(); }
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? this.redo() : this.undo(); }
+    if (mod && e.code === 'KeyY') { e.preventDefault(); return this.redo(); }
+    if (mod && e.code === 'KeyD') { e.preventDefault(); return this.duplicate(); }
+    if (mod) return;
+    if (this.chain.length) {
+      const t = this.state.typed;
+      if (/^[0-9.'"]$/.test(e.key) || (e.key === ' ' && t)) { e.preventDefault(); this.state.set({ typed: t + e.key }); return this.refresh(); }
+      if (e.key === 'Backspace') { this.state.set({ typed: t.slice(0, -1) }); return this.refresh(); }
+      if (e.key === 'Enter') { if (t) this.wallPoint(); else this.endChain(); return; }
+    }
+    if (e.key === 'Escape') {
+      if (this.chain.length || this.drag) return this.cancel();
+      if (this.ghostItem) { this.dropGhost(); return this.state.set({ item: null }); }
+      if (this.state.tool !== 'select') return this.setTool('select');
+      return this.state.set({ picked: null });
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') return this.remove();
+    const tools: Record<string, Tool> = { KeyV: 'select', KeyW: 'wall', KeyB: 'room', KeyD: 'door', KeyN: 'window', KeyT: 'stairs', KeyP: 'paint', KeyF: 'furnish' };
+    if (e.code === 'KeyR') return this.rotate(e.shiftKey ? -Math.PI / 4 : Math.PI / 4);
+    const tool = tools[e.code];
+    if (tool) return this.setTool(tool);
+    if (e.code === 'PageUp') this.setLevel(Math.min(this.building.levels.length - 1, this.index + 1));
+    if (e.code === 'PageDown') this.setLevel(Math.max(0, this.index - 1));
+  }
+
+  setTilt(on: boolean): void { this.cam.wantLean = on ? 0.85 : 0; this.cam.wantYaw = on ? 0.6 : Math.round(this.cam.yaw / (Math.PI * 2)) * Math.PI * 2; this.state.set({ tilted: on }); }
+
+  footprint(): Vec2[][] { return footprints(this.level); }
+}
+
+function removeWallOnly(l: Level, id: string): void { removeWall(l, id); }
+
+function outsideOf(l: Level): { wall: string; side: 'left' | 'right' }[] {
+  const inside = new Set(detectRooms(l).flatMap((r) => [...r.edges, ...r.holeEdges.flat()]).map((e) => e.wall + e.side));
+  return Object.keys(l.walls).flatMap((wall) => (['left', 'right'] as const).filter((side) => !inside.has(wall + side)).map((side) => ({ wall, side })));
+}
+
+/** A point in the frame of something placed with this rotation. */
+export function inFrame(p: Vec2, at: Vec2, rotation: number): Vec2 {
+  const [c, s] = [Math.cos(rotation), Math.sin(rotation)];
+  const [x, z] = sub(p, at);
+  return [x * c - z * s, x * s + z * c];
+}
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Nearest room edges on either side of a point along one axis. */
+function crossings(poly: Vec2[], p: Vec2, axis: 0 | 1): [number, number] {
+  const o = axis === 0 ? 1 : 0;
+  const hits: number[] = [];
+  poly.forEach((a, i) => { const b = poly[(i + 1) % poly.length]!; if (a[o] > p[o] !== b[o] > p[o]) hits.push(a[axis] + ((b[axis] - a[axis]) * (p[o] - a[o])) / (b[o] - a[o])); });
+  return [Math.max(-1e9, ...hits.filter((h) => h <= p[axis])), Math.min(1e9, ...hits.filter((h) => h > p[axis]))];
+}

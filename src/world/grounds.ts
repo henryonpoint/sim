@@ -1,12 +1,13 @@
 import {
-  Color, CylinderGeometry, DoubleSide, Euler, InstancedMesh, Matrix4, Mesh, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material,
+  Color, CylinderGeometry, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material,
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import species from '../content/plants.json';
 import { showIn, type Engine } from '../engine/engine';
 import t, { type N } from '../engine/tsl';
-import type { LotDoc } from '../model/types';
+import { contains, segmentDistance } from '../model/rooms';
+import type { LotDoc, Vec2 } from '../model/types';
 import { Lawn, lawnGround } from './lawn';
 import { buildSite } from './site';
 
@@ -17,12 +18,18 @@ const SPECIES = species as Record<string, Species>;
 
 /** The lot around the buildings: ground, lawn, planting, walks and fences. */
 export class Grounds {
-  private readonly solid: BufferGeometry[] = [];
+  private readonly far = new PlaneGeometry(240, 240).rotateX(-Math.PI / 2);
+  private siteKey = '';
+  private readonly siteGroup = new Group();
+  private siteSolid: BufferGeometry[] = [];
+  private houses: Vec2[][] = [];
+  private bare: Vec2[][] = [];
+  private readonly planted: { mesh: InstancedMesh; at: Matrix4[]; tall: boolean; own: boolean }[] = [];
   private lawn!: Lawn;
   private readonly loader: GLTFLoader;
   private readonly forward = new Vector3();
 
-  constructor(readonly engine: Engine, readonly lot: LotDoc) {
+  constructor(readonly engine: Engine, public lot: LotDoc) {
     this.loader = new GLTFLoader().setKTX2Loader(engine.materials.textures.ktx2).setMeshoptDecoder(MeshoptDecoder);
   }
 
@@ -34,14 +41,7 @@ export class Grounds {
     await Promise.all(['lawn-c', 'lawn-n'].map((n) => tex.load(n)));
     await Promise.all(leafKinds.flatMap((k) => [tex.load(`leaves-${k}-c`), tex.load(`leaves-${k}-n`)]));
 
-    const site = buildSite(lot);
-    for (const { finish, geometry } of site.sink.build()) {
-      const m = new Mesh(geometry, materials.get(finish));
-      m.castShadow = m.receiveShadow = true;
-      showIn(m, 'view');
-      engine.scene.add(m);
-    }
-    this.solid.push(...site.collider.build().map((g) => g.geometry), new PlaneGeometry(240, 240).rotateX(-Math.PI / 2));
+    engine.scene.add(this.siteGroup);
 
     const ground = new Mesh(new PlaneGeometry(700, 700).rotateX(-Math.PI / 2), this.groundMaterial());
     ground.receiveShadow = true;
@@ -57,11 +57,53 @@ export class Grounds {
     engine.scene.add(ground, bounce, horizon);
 
     const q = engine.quality.name;
-    this.lawn = new Lawn(tex.noise, site.bare, { x: lot.size[0] / 2 + 14, z0: -lot.size[1] / 2 - 8, z1: lot.size[1] / 2 + 6 },
+    this.lawn = new Lawn(tex.noise, { x: lot.size[0] / 2 + 14, z0: -lot.size[1] / 2 - 8, z1: lot.size[1] / 2 + 6 },
       q === 'low' ? 0.35 : q === 'medium' ? 0.65 : 1, q === 'low' ? 9 : q === 'medium' ? 14 : 20);
     engine.scene.add(...this.lawn.meshes);
     await this.plant();
+    this.sync(lot);
   }
+
+  /** Rebuilds steps, walks and fences after an edit, and clears the lawn and shrubs from under the house. */
+  sync(lot: LotDoc): void {
+    this.lot = lot;
+    const key = JSON.stringify([lot.paths, lot.fences, lot.buildings.map((b) => [b.origin, b.rotation, b.steps, b.levels[0]?.elevation, b.levels[0]?.nodes, b.levels[0]?.walls])]);
+    if (key === this.siteKey) return;
+    this.siteKey = key;
+    for (const m of this.siteGroup.children) (m as Mesh).geometry.dispose();
+    this.siteGroup.clear();
+    this.siteSolid.forEach((g) => g.dispose());
+    const site = buildSite(lot);
+    for (const { finish, geometry } of site.sink.build()) {
+      const m = new Mesh(geometry, this.engine.materials.get(finish));
+      m.castShadow = m.receiveShadow = true;
+      showIn(m, 'view');
+      this.siteGroup.add(m);
+    }
+    this.siteSolid = site.collider.build().map((g) => g.geometry);
+    this.houses = site.houses;
+    this.bare = site.bare;
+    this.lawn.setBare(site.bare);
+    const gone = new Matrix4().makeScale(0, 0, 0);
+    for (const p of this.planted) {
+      if (!p.own) continue;
+      p.at.forEach((m, i) => p.mesh.setMatrixAt(i, this.blocked(m.elements[12]!, m.elements[14]!, p.tall ? 0.6 : 0.35) ? gone : m));
+      p.mesh.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private blocked(x: number, z: number, gap: number): boolean {
+    const hit = (o: Vec2[], g: number) => contains(o, [x, z]) || o.some((a, i) => segmentDistance([x, z], a, o[(i + 1) % o.length]!) < g);
+    return this.houses.some((h) => hit(h, gap)) || this.bare.some((b) => contains(b, [x, z]));
+  }
+
+  /** From above, grass blades and tree crowns only hide the plan. */
+  setPlanView(on: boolean): void {
+    this.off = on;
+    if (on) for (const m of this.lawn.meshes) m.visible = false;
+    for (const p of this.planted) if (p.tall) p.mesh.visible = !on;
+  }
+  private off = false;
 
   private groundMaterial(): Material {
     const { textures } = this.engine.materials;
@@ -100,19 +142,17 @@ export class Grounds {
 
   private async plant(): Promise<void> {
     const { engine } = this;
-    const groups = new Map<string, { model: string; leaves: string; at: Matrix4[]; far: boolean }>();
-    const put = (model: string, leaves: string, x: number, z: number, scale: number, turn: number, far = false) => {
+    const groups = new Map<string, { model: string; leaves: string; at: Matrix4[]; far: boolean; tall: boolean }>();
+    const put = (model: string, leaves: string, x: number, z: number, scale: number, turn: number, far = false, tall = false) => {
       const key = far ? `${model}|far` : model;
-      const g = groups.get(key) ?? { model, leaves, at: [], far };
+      const g = groups.get(key) ?? { model, leaves, at: [], far, tall };
       g.at.push(new Matrix4().compose(new Vector3(x, 0, z), new Quaternion().setFromEuler(new Euler(0, turn, 0)), new Vector3(scale, scale, scale)));
       groups.set(key, g);
     };
     for (const p of this.lot.plants) {
       const s = SPECIES[p.species];
       if (!s) throw new Error(`Unknown plant: ${p.species}`);
-      put(s.models[(p.variant ?? 0) % s.models.length]!, s.leaves, ...p.position, p.scale, p.rotation);
-      const r = s.trunk ?? s.solid;
-      if (r) this.solid.push(new CylinderGeometry(r * p.scale, r * p.scale, 2, 8).translate(p.position[0], 1, p.position[1]));
+      put(s.models[(p.variant ?? 0) % s.models.length]!, s.leaves, ...p.position, p.scale, p.rotation, false, !!s.trunk);
     }
     // The neighborhood's own trees, far enough out to close the horizon.
     let seed = 41;
@@ -144,7 +184,9 @@ export class Grounds {
         const isLeaf = (src.material as Material).name.startsWith('leaves');
         if (isLeaf && !leaf.has(g.leaves)) leaf.set(g.leaves, this.leafMaterial(g.leaves));
         const m = new InstancedMesh(src.geometry, isLeaf ? leaf.get(g.leaves)! : bark, g.at.length);
-        g.at.forEach((x, i) => m.setMatrixAt(i, x.clone().multiply(src.matrixWorld)));
+        const at = g.at.map((x) => x.clone().multiply(src.matrixWorld));
+        at.forEach((x, i) => m.setMatrixAt(i, x));
+        this.planted.push({ mesh: m, at, tall: g.tall, own: !g.far });
         m.castShadow = !g.far;
         m.receiveShadow = true;
         m.computeBoundingSphere();
@@ -155,10 +197,16 @@ export class Grounds {
   }
 
   colliders(): BufferGeometry[] {
-    return this.solid;
+    const trunks = this.lot.plants.flatMap((p) => {
+      const s = SPECIES[p.species]!;
+      const r = s.trunk ?? s.solid;
+      return r && !this.blocked(...p.position, s.trunk ? 0.6 : 0.35) ? [new CylinderGeometry(r * p.scale, r * p.scale, 2, 8).translate(p.position[0], 1, p.position[1])] : [];
+    });
+    return [this.far, ...this.siteSolid, ...trunks];
   }
 
   tick(_dt: number, eye: Vector3): void {
+    if (this.off) return;
     this.lawn.update(eye, this.engine.camera.getWorldDirection(this.forward));
   }
 }
