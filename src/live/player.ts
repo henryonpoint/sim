@@ -1,5 +1,6 @@
 import { Box3, Line3, Matrix4, PerspectiveCamera, Ray, Vector3, type BufferGeometry } from 'three/webgpu';
 import { MeshBVH } from 'three-mesh-bvh';
+import { hitBox } from './things';
 
 export interface Input {
   forward: number;
@@ -15,8 +16,13 @@ export interface MovingBox {
   matrix: Matrix4;
   center: [number, number, number];
   size: [number, number, number];
+  /** False while it can be passed, such as an open door. */
+  solid?: () => boolean;
 }
 
+/** Meters per second. Brisk, like a game: real walking pace feels like wading. */
+const WALK = 3.1;
+const RUN = 6.2;
 const RADIUS = 0.23;
 /** Anything lower than this is a step, not a wall. */
 const STEP = 0.34;
@@ -42,6 +48,15 @@ export class Player {
   private bobPhase = 0;
   private bobSize = 0;
   headBob = true;
+  /** Which way the body points, apart from where the camera looks. */
+  facing = 0;
+  /** How far the camera hangs behind, meters. 0 looks through the player's own eyes. */
+  boom = 0;
+  private reach = 0;
+  /** Height of the ground underfoot, smoothed over steps. */
+  get ground(): number { return this.smoothY; }
+  /** The body shows only when the camera is far enough back to see it. */
+  get outside(): boolean { return this.reach > 0.55; }
   /** Set by seats and beds; the camera eases here instead of standing. */
   rest: { position: Vector3; yaw: number; pitch: number } | null = null;
   private restBlend = 0;
@@ -54,7 +69,7 @@ export class Player {
 
   place(x: number, z: number, yaw: number, y = 2): void {
     this.feet.set(x, y, z);
-    this.yaw = yaw;
+    this.yaw = this.facing = yaw;
     this.pitch = 0;
     this.velocity.set(0, 0, 0);
     this.feet.y = this.groundBelow(y + 0.5) ?? 0;
@@ -103,6 +118,7 @@ export class Player {
       });
       const moved = seg.start.clone().sub(start);
       for (const b of this.boxes) {
+        if (b.solid && !b.solid()) continue;
         // In the box's own frame the capsule is a circle against a rectangle.
         const p = new Vector3(this.feet.x + moved.x, this.feet.y + 1, this.feet.z + moved.z).applyMatrix4(_inv.copy(b.matrix).invert());
         p.sub(new Vector3(...b.center));
@@ -132,7 +148,7 @@ export class Player {
     }
     if (this.restBlend > 0) this.restBlend = Math.max(0, this.restBlend - dt / 0.6);
 
-    const speed = (this.flying ? 6 : input.crouch ? 0.9 : 1.55) * (input.run ? 2.5 : 1);
+    const speed = this.flying ? (input.run ? 16 : 7) : input.crouch ? 1.4 : input.run ? RUN : WALK;
     const len = Math.max(1, Math.hypot(input.forward, input.right));
     const f = input.forward / len;
     const r = input.right / len;
@@ -150,7 +166,7 @@ export class Player {
       this.velocity.y += (lift * speed - this.velocity.y) * grip;
     } else {
       this.velocity.y -= 9.81 * dt;
-      if (input.jump && this.grounded) this.velocity.y = 3.1;
+      if (input.jump && this.grounded) this.velocity.y = 3.9;
     }
     // Small moves, so running never passes through a thin wall.
     const steps = Math.max(1, Math.ceil((this.velocity.length() * dt) / 0.12));
@@ -174,13 +190,17 @@ export class Player {
     const eye = input.crouch && !this.flying ? 1.0 : this.eyeHeight;
     this.eye += (eye - this.eye) * (1 - Math.exp(-dt * 10));
     const moving = this.grounded ? Math.hypot(this.velocity.x, this.velocity.z) : 0;
-    this.bobPhase += moving * dt * 4.1;
+    this.bobPhase += moving * dt * 2.7;
+    if (Math.hypot(tx, tz) > 0.1) {
+      const d = Math.atan2(-tx, -tz) - this.facing;
+      this.facing += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-dt * 12));
+    }
     this.bobSize += ((this.headBob ? Math.min(1, moving / 1.5) : 0) - this.bobSize) * (1 - Math.exp(-dt * 6));
   }
 
   sit(position: Vector3, yaw: number, pitch = 0): void {
     this.rest = { position, yaw, pitch };
-    this.yaw = yaw;
+    this.yaw = this.facing = yaw;
     this.pitch = pitch;
     this.velocity.set(0, 0, 0);
   }
@@ -199,15 +219,34 @@ export class Player {
     );
   }
 
-  apply(camera: PerspectiveCamera): void {
+  /** Where the player's eyes are, whatever the camera does. */
+  readonly eyes = new Vector3();
+
+  apply(camera: PerspectiveCamera, dt = 1): void {
     const p = this.eyePosition();
     if (this.rest) this.lastRest.copy(this.rest.position);
     if (this.restBlend > 0) {
       const k = this.restBlend * this.restBlend * (3 - 2 * this.restBlend);
       p.lerp(this.lastRest, k);
     }
-    camera.position.copy(p);
+    this.eyes.copy(p);
     camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+    if (this.boom <= 0 && this.reach < 0.02) { this.reach = 0; camera.position.copy(p); return; }
+    // Behind and a touch to the right, pulled in where a wall or ceiling is in the way.
+    const back = new Vector3(0.12, 0.06, 1).normalize().applyEuler(camera.rotation);
+    let free = this.boom;
+    if (free > 0) {
+      const ray = new Ray(p, back);
+      const hit = this.bvh?.raycastFirst(ray, 2, 0, free + 0.25);
+      if (hit) free = Math.max(0, hit.distance - 0.22);
+      for (const b of this.boxes) {
+        if (b.solid && !b.solid()) continue;
+        const d = hitBox(ray, b);
+        if (d !== null) free = Math.min(free, Math.max(0, d - 0.2));
+      }
+    }
+    // In at once, so the camera never sits inside a wall; back out gently.
+    this.reach = free < this.reach ? (this.boom > 0 ? free : this.reach + (free - this.reach) * (1 - Math.exp(-dt * 14))) : this.reach + (free - this.reach) * (1 - Math.exp(-dt * 5));
+    camera.position.copy(p).addScaledVector(back, this.reach);
   }
 }
-

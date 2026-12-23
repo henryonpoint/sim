@@ -7,13 +7,16 @@ export interface Settings {
   brightness: number;
   sensitivity: number;
   headBob: boolean;
+  /** Seen from behind rather than through the eyes. */
+  third: boolean;
+  autoDoors: boolean;
   metric: boolean;
   theme: 'light' | 'dark' | 'auto';
   textScale: number;
 }
 
 export const DEFAULTS: Settings = {
-  quality: 'auto', eyeHeight: 1.68, fov: 62, brightness: 0, sensitivity: 1, headBob: true, metric: false, theme: 'auto', textScale: 1,
+  quality: 'auto', eyeHeight: 1.68, fov: 62, brightness: 0, sensitivity: 1, headBob: true, third: true, autoDoors: true, metric: false, theme: 'auto', textScale: 1,
 };
 
 const KEY = 'simulation.settings.v1';

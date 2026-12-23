@@ -1,7 +1,7 @@
 import type { Input } from './player';
 
 export const DEFAULT_KEYS: Record<string, string> = {
-  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', crouch: 'KeyC', jump: 'Space', use: 'KeyE', fly: 'KeyF', build: 'KeyB',
+  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', crouch: 'KeyC', jump: 'Space', use: 'KeyE', fly: 'KeyF', build: 'KeyB', view: 'KeyV',
 };
 
 /** Keyboard, mouse and touch, turned into what the player wants to do. */
@@ -11,6 +11,7 @@ export class Controls {
   sensitivity = 1;
   onLook: (dx: number, dy: number) => void = () => {};
   onPress: (action: string) => void = () => {};
+  onZoom: (steps: number) => void = () => {};
   onLock: (locked: boolean) => void = () => {};
   /** Off while something else owns the pointer, such as the plan. */
   active = true;
@@ -55,6 +56,7 @@ export class Controls {
       this.drag = null;
       if (tap && !touch && !this.locked) this.lock();
     });
+    el.addEventListener('wheel', (e) => { if (this.active) { e.preventDefault(); this.onZoom(Math.sign(e.deltaY)); } }, { passive: false });
     addEventListener('pointercancel', () => (this.drag = null));
   }
 

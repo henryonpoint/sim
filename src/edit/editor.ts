@@ -10,7 +10,7 @@ import { contains, detectRooms, footprints, type DetectedRoom } from '../model/r
 import type { Building, Finish, Level, LotDoc, Opening, PlacedObject, Stair, Vec2 } from '../model/types';
 import { add, dist, dot, leftOf, sub, unit } from '../model/walls';
 import { History } from './history';
-import { addLevel, addOpening, addRoom, addWall, editLevel, findOpening, fitOpening, moveNode, moveWall, project, removeWall, restack, roomFinish, BATH_FLOOR, BATH_PAINT, PAINT, uid, wallLength } from './plan';
+import { addLevel, addOpening, addRoom, addWall, editLevel, findOpening, fitOpening, moveNode, moveWall, project, removeWall, restack, roomFinish, BATH_FLOOR, BATH_PAINT, PAINT, uid, wallLength, joinAcross, nestle, wallUnder } from './plan';
 import { useEdit, type OpeningKind, type Pick, type Tool } from './state';
 import { gridStep, length, readLength } from './units';
 import { PlanCamera } from './view';
@@ -514,7 +514,7 @@ export class Editor {
       for (const k of [d.id, ...with_]) this.furnishings.preview(`${l.id}/${k}`, Furnishings.placeOf(this.building, l.elevation, moved.objects[k]!));
       return; }
     if (d?.kind === 'stair') { const s = l.stairs![d.id]!; const f = this.fitStair({ ...s, position: sub(this.low, d.grab) }); if (this.stairFits) d.at = f; return; }
-    if (d?.kind === 'room') { this.snapped = this.snap(p); return; }
+    if (d?.kind === 'room') { this.snapped = this.snap(p); if (!this.loose) this.snapped = { ...this.snapped, point: nestle(this.level, d.from, this.snapped.point)[1] }; return; }
     if (tool === 'wall' || tool === 'room') { this.snapped = this.snap(p, this.chain[this.chain.length - 1] ?? null); this.applyTyped(); return; }
     if (tool === 'door' || tool === 'window') { this.aimOpening(); return; }
     if (tool === 'stairs') { this.ghostStair = this.fitStair(this.newStair(this.low)); return; }
@@ -553,7 +553,7 @@ export class Editor {
       if (why) { this.drag = d; this.cancel(); this.say(why); } else this.edit('move furniture', (l) => carry(l, d.id, at));
     }
     if (d.kind === 'stair') this.edit('move stairs', (l) => { l.stairs![d.id] = d.at; });
-    if (d.kind === 'room') { const s = this.snapped?.point; if (s && !this.edit('draw a room', (l) => addRoom(l, d.from, s))) this.say('Press and drag to draw a room'); }
+    if (d.kind === 'room') { const s = this.snapped?.point; if (s && !this.edit('draw a room', (l) => addRoom(l, ...(this.loose ? [d.from, s] as [Vec2, Vec2] : nestle(l, d.from, s))))) this.say('Press and drag to draw a room'); }
     this.follow();
   }
 
@@ -641,7 +641,12 @@ export class Editor {
       kind: s.kind, style: s.style, width: s.width, height, sill: s.sill, finishes: { frame: { ...frame }, ...(leaf ? { leaf: { material: 'door-paint', color: leaf } } : {}) },
       ...(s.grid ? { grid: [...s.grid] as [number, number] } : {}), ...(s.kind === 'door' ? { hinge: 'start' as const, swing: 'right' as const } : {}),
     };
-    this.edit(s.kind === 'window' ? 'add a window' : 'add a door', (x) => (addOpening(x, g.wall, g.offset + s.width / 2, o) ? this.wayClear(l, x) : false));
+    this.edit(s.kind === 'window' ? 'add a window' : 'add a door', (x) => {
+      let on: { id: string; along: number } | null = { id: g.wall, along: g.offset + s.width / 2 };
+      // A door between two rooms that stand a hand apart joins them into neighbors.
+      if (s.kind === 'door' && joinAcross(x, g.wall, mid, s.width / 2)) on = wallUnder(x, mid);
+      return on && addOpening(x, on.id, on.along, o) ? this.wayClear(l, x) : false;
+    });
     this.follow();
   }
 

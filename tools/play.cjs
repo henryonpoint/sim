@@ -13,7 +13,7 @@ const { chromium } = require('playwright');
   await page.evaluate(() => {
     const g = window.game; g.engine.renderer.setAnimationLoop(null); g.engine.render = () => {}; g.engine.ambient.step = () => {};
     let t = 1e6; window.run = (s) => { for (let i = 0; i < s * 60; i++) g.frame((t += 1000 / 60)); }; window.at = () => g.player.feet.toArray().map((v) => +v.toFixed(2));
-    window.face = (x, y, z) => { const p = g.engine.camera.position; const d = [x - p.x, y - p.y, z - p.z]; g.player.yaw = Math.atan2(-d[0], -d[2]); g.player.pitch = Math.atan2(d[1], Math.hypot(d[0], d[2])); window.run(0.05); };
+    window.face = (x, y, z) => { const p = g.player.eyes; const d = [x - p.x, y - p.y, z - p.z]; g.player.yaw = Math.atan2(-d[0], -d[2]); g.player.pitch = Math.atan2(d[1], Math.hypot(d[0], d[2])); window.run(0.05); };
     window.go = (x, z, s = 8) => { const p = g.player; for (let i = 0; i < s * 60; i++) { const dx = x - p.feet.x, dz = z - p.feet.z; if (Math.hypot(dx, dz) < 0.12) return true; p.yaw = Math.atan2(-dx, -dz); g.controls.keys.add('KeyW'); window.run(1 / 60); g.controls.keys.delete('KeyW'); } return false; };
   });
   const ev = (f, a) => page.evaluate(f, a);
@@ -22,6 +22,11 @@ const { chromium } = require('playwright');
   const start = await ev(() => { run(0.1); return at(); });
   await page.keyboard.down('w'); const w = await ev(() => { run(0.5); return at(); }); await page.keyboard.up('w');
   say(Math.hypot(w[0] - start[0], w[2] - start[2]) > 0.2, `W walks: ${start} to ${w}`);
+  const seen = await ev(() => { game.player.place(0.9, 1.2, 0, 1); run(1); const c = game.engine.camera.position, e = game.player.eyes; const back = c.distanceTo(e); game.toggleView(); run(1); const first = c.distanceTo(e); const hid = !game.me.group.visible; game.toggleView(); run(1); return { back, first, hid, body: game.me.group.visible, c: c.toArray() }; });
+  say(seen.back > 0.8 && seen.body && Math.abs(seen.c[2]) < 2.6, `third person: camera ${seen.back.toFixed(2)} m behind, inside the room`); say(seen.first < 0.02 && seen.hid, 'first person: through the eyes, body hidden');
+  const auto = await ev(() => { game.player.place(-1.93, 0.2, 3.14, 1); const a = go(-1.93, 6); const open = at(); run(1.5); const shut = game.house.doors[0].swing.value; const b = go(-1.93, 1); run(1); return { a, open, shut, b, back: at() }; });
+  say(auto.a && auto.b && auto.shut === 0, `the front door opens by itself both ways and closes behind: ${auto.open} and ${auto.back}`);
+  await ev(() => game.set({ autoDoors: false }));
   const out = await ev(() => { const r = []; for (let k = 0; k < 24; k++) { game.player.place(0.9, 1.2, k * Math.PI / 12, 1); game.controls.keys.add('KeyW'); game.controls.keys.add('ShiftLeft'); run(3); game.controls.keys.clear(); const p = at(); if (Math.abs(p[0]) > 2.95 || Math.abs(p[2]) > 2.35 || p[1] < 0.3 || p[1] > 0.7) r.push(p); } return r; });
   say(!out.length, `running at walls in 24 directions stays inside ${JSON.stringify(out)}`);
   const d = await ev(() => { const u = game.house.doors[0].leaves[0].usable; game.player.place(-1.9, 1.0, 3.14, 1); run(0.3); const c = new (game.player.feet.constructor)(...u.box.center).applyMatrix4(u.box.matrix); face(c.x, c.y, c.z); return game.aimed?.prompt() ?? 'none'; });
@@ -34,10 +39,11 @@ const { chromium } = require('playwright');
   say(fence.fence[2] > 0.9, `fence is solid: ${fence.fence}`); say(true, `walking at the oak ends at ${fence.tree}`);
   const uses = await ev(() => game.furnishings.usables.map((u) => { const m = new (game.player.feet.constructor)(...u.box.center).applyMatrix4(u.box.matrix); let hit = false; const before = u.prompt();
     for (let k = 0; k < 24 && !hit; k++) { const a = k * Math.PI / 12; for (const r of [0.9, 1.3, 1.7]) { const x = m.x + Math.sin(a) * r, z = m.z + Math.cos(a) * r; if (Math.abs(x) > 2.6 || Math.abs(z) > 2) continue; game.player.place(x, z, 0, 1); run(0.2); face(m.x, m.y, m.z); if (game.aimed === u) { hit = true; break; } } }
-    if (hit) { game.use(); run(1.5); } const after = game.player.rest ? 'seated, eye at ' + game.engine.camera.position.toArray().map((v) => v.toFixed(2)) : u.prompt(); if (game.player.rest) { game.use(); run(1); } return { id: u.id, hit, before, after }; }));
+    if (hit) { game.use(); run(1.5); } const after = game.player.rest ? 'seated, eye at ' + game.player.eyes.toArray().map((v) => v.toFixed(2)) : u.prompt(); if (game.player.rest) { game.use(); run(1); } return { id: u.id, hit, before, after }; }));
   for (const u of uses) say(u.hit && u.before !== u.after, `${u.id}: ${u.before} → ${u.after}`);
   await ev(() => { document.exitPointerLock?.(); });
   for (const label of await ev(() => [...document.querySelectorAll('button.icon')].map((b) => b.ariaLabel))) { await ev((l) => { [...document.querySelectorAll('button.icon')].find((b) => b.ariaLabel === l).click(); }, label); await page.waitForTimeout(80); say(true, `button "${label}" opens: ${await ev(() => [...document.querySelectorAll('aside h3')].map((h) => h.textContent).join() || 'no panel')}`); }
+  await ev(() => game.set({ autoDoors: true, third: true }));
   await ev(() => { game.setHour(22); run(0.1); }); say(await ev(() => game.clock.hour) >= 22, 'time of day can be set');
 
   // Building, with a real mouse.
@@ -65,7 +71,7 @@ const { chromium } = require('playwright');
   await page.keyboard.press('v');
   await page.waitForTimeout(900); await page.locator('button', { hasText: 'Live' }).first().click(); await ev(() => { document.exitPointerLock?.(); run(0.2); });
   await page.waitForFunction(() => game.furnishings.usables.some((u) => u.prompt() === 'Lie down'), null, { timeout: 20000 });
-  const lie = await ev(() => { const u = game.furnishings.usables.find((u) => u.prompt() === 'Lie down'); u.use('player'); run(1.5); const eye = game.engine.camera.position.toArray(); const rest = !!game.player.rest; return { eye, rest }; });
+  const lie = await ev(() => { const u = game.furnishings.usables.find((u) => u.prompt() === 'Lie down'); u.use('player'); run(1.5); const eye = game.player.eyes.toArray(); const rest = !!game.player.rest; return { eye, rest }; });
   say(lie.rest && lie.eye[1] < 1.6, `lies down in the bed, eyes at ${lie.eye.map((v) => v.toFixed(2))}`);
   const address = page.url(); await page.close(); page = await context.newPage(); await page.goto(address); await page.waitForFunction(() => window.__frames >= 1 || window.__failed, null, { timeout: 280000 });
   say((await plan()).rooms === 2 && (await plan()).levels === 2, 'the changed house is still there after closing and coming back');

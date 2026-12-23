@@ -25,6 +25,8 @@ const { Fn, Loop, builtinAOContext, float, log2, max, mix, mrt, normalView, pack
  */
 const BAKE_LAYER = 0;
 export const VIEW_LAYER = 1;
+/** People move, so they are left out of the lamp shadows, which are drawn once and kept. */
+export const PEOPLE_LAYER = 3;
 export function showIn(o: Object3D, where: 'both' | 'view' | 'bake'): void {
   o.layers.disableAll();
   if (where !== 'view') o.layers.enable(BAKE_LAYER);
@@ -108,11 +110,13 @@ export class Engine {
     b.bias = -0.0004;
     b.normalBias = 0.02;
     this.camera.layers.set(VIEW_LAYER);
+    this.camera.layers.enable(PEOPLE_LAYER);
     const s = this.sun.shadow as N;
     this.sun.castShadow = true;
+    s.autoUpdate = false;
     s.camera.far = 70;
     // Only what the player can see casts here; hidden furniture and light-only stand-ins do not.
-    for (const c of [s.camera, s.getCamera(0), s.getCamera(1)]) c.layers.mask = VIEW_MASK;
+    for (const c of [s.camera, s.getCamera(0), s.getCamera(1)]) c.layers.mask = VIEW_MASK | (1 << PEOPLE_LAYER);
     s.normalBias = 0.012;
     s.bias = -0.0002;
     s.radius = 1.6;
@@ -195,13 +199,15 @@ export class Engine {
     this.meterQuad.material = m;
   }
 
+  /** Share of full resolution in use; lowered when the computer cannot keep up. */
+  detail = 1;
   resize(): void {
     const c = this.renderer.domElement;
     const w = c.clientWidth || innerWidth;
     const h = c.clientHeight || innerHeight;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.quality.maxPixelRatio) * this.quality.scale);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.quality.maxPixelRatio) * this.quality.scale * this.detail);
     this.renderer.setSize(w, h, false);
   }
 
@@ -259,6 +265,8 @@ export class Engine {
     const reach = (this.sun.shadow as N).camera;
     const want = this.indoors ? 20 : this.quality.name === 'low' ? 45 : 75;
     if (Math.abs(reach.far - want) > 0.05) reach.far += (want - reach.far) * Math.min(1, dt * 5);
+    // Sun shadows are a second and third drawing of the whole scene; every other frame is enough.
+    if (this.frame % (this.quality.name === 'low' ? 3 : 2) === 0 || this.frame < 4) (this.sun.shadow as N).needsUpdate = true;
     this.adapt(dt);
     this.pipeline.render();
     if (this.frame % 6 === 0 && !this.metering) void this.measure();

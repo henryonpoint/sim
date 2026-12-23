@@ -269,6 +269,86 @@ export function moveWall(l: Level, id: Id, by: number): boolean {
   return true;
 }
 
+/** How far apart two rooms' walls may stand and still be meant as one. */
+export const GAP = 0.8;
+
+/**
+ * Two rooms drawn a little apart have a wall each. Before a door joins them the
+ * far room is stretched to share this wall, so the door leads somewhere.
+ */
+export function joinAcross(l: Level, id: Id, at: Vec2, half = 0.4): boolean {
+  const w = l.walls[id];
+  if (!w) return false;
+  const a = l.nodes[w.a]!;
+  const d = unit(sub(l.nodes[w.b]!, a));
+  const n = leftOf(d);
+  const rooms = detectRooms(l);
+  const inRoom = (p: Vec2) => rooms.some((r) => contains(r.polygon, p));
+  const here = dot(sub(at, a), d);
+  const spot = add(a, d, here);
+  let best: { id: Id; by: number; far: number } | null = null;
+  for (const [other, v] of Object.entries(l.walls)) {
+    if (other === id) continue;
+    const [p, q] = [l.nodes[v.a]!, l.nodes[v.b]!];
+    const e = unit(sub(q, p));
+    if (Math.abs(cross(d, e)) > 0.02) continue;
+    const s = dot(sub(p, a), n);
+    if (Math.abs(s) < SAME || Math.abs(s) > GAP) continue;
+    const [t0, t1] = [dot(sub(p, a), d), dot(sub(q, a), d)].sort((x, y) => x - y) as [number, number];
+    if (here - half < t0 || here + half > t1) continue;
+    const k = Math.sign(s);
+    if (inRoom(add(spot, n, s / 2)) || !inRoom(add(spot, n, s + 0.12 * k)) || !inRoom(add(spot, n, -0.12 * k))) continue;
+    if (!best || Math.abs(s) < best.far) best = { id: other, by: -s * Math.sign(dot(leftOf(e), n)), far: Math.abs(s) };
+  }
+  if (!best) return false;
+  l.walls[best.id]!.openings = [];
+  return moveWall(l, best.id, best.by);
+}
+
+/** The wall standing at a point, and how far along it the point is. */
+export function wallUnder(l: Level, p: Vec2): { id: Id; along: number } | null {
+  let best: { id: Id; along: number; off: number } | null = null;
+  for (const [id, w] of Object.entries(l.walls)) {
+    const { along, off } = project(l, w, p);
+    if (off < 0.05 && (!best || off < best.off)) best = { id, along, off };
+  }
+  return best;
+}
+
+/** Joins rooms whose door opens onto a sliver of space instead of the room beyond. Returns whether anything moved. */
+export function joinDoors(b: Building): boolean {
+  let any = false;
+  b.levels.forEach((level, i) => {
+    const spots = Object.values(level.walls).flatMap((w) => { const a = level.nodes[w.a]!; const d = unit(sub(level.nodes[w.b]!, a)); return w.openings.filter((o) => o.sill < 0.1).map((o) => add(a, d, o.offset + o.width / 2)); });
+    for (const p of spots) {
+      const at = wallUnder(level, p);
+      const probe = structuredClone(level);
+      if (!at || !joinAcross(probe, at.id, p)) continue;
+      if (editLevel(b, i, (l) => joinAcross(l, at.id, p))) { any = true; level = b.levels[i]!; }
+    }
+  });
+  return any;
+}
+
+/** Pulls a new room's sides onto walls they nearly touch, so neighbors share one wall. */
+export function nestle(l: Level, p: Vec2, q: Vec2, reach = 0.45): [Vec2, Vec2] {
+  const out: [Vec2, Vec2] = [[...p], [...q]];
+  for (const k of [0, 1] as const) for (const c of out) {
+    let best = reach;
+    let to = c[k];
+    const [lo, hi] = [Math.min(p[1 - k]!, q[1 - k]!), Math.max(p[1 - k]!, q[1 - k]!)];
+    for (const w of Object.values(l.walls)) {
+      const [a, b] = [l.nodes[w.a]!, l.nodes[w.b]!];
+      if (Math.abs(a[k] - b[k]) > SAME) continue;
+      if (Math.max(a[1 - k]!, b[1 - k]!) < lo - 0.5 || Math.min(a[1 - k]!, b[1 - k]!) > hi + 0.5) continue;
+      const far = Math.abs(a[k] - c[k]);
+      if (far < best) { best = far; to = a[k]; }
+    }
+    c[k] = to;
+  }
+  return out;
+}
+
 /** Nearest free spot for an opening of this width, or null when the wall has none. */
 export function fitOpening(l: Level, w: Wall, center: number, width: number, ignore?: Id): number | null {
   const len = wallLength(l, w);

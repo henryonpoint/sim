@@ -11,7 +11,7 @@ import type { Vec2 } from '../model/types';
 import { drawRoomMap } from './roommap';
 
 const {
-  Fn, If, array, cameraWorldMatrix, clearcoatNormalView, clearcoatRoughness, float, floor, getParallaxCorrectNormal, getShIrradianceAt, int, ivec2, mix,
+  Fn, If, cameraWorldMatrix, clearcoatNormalView, clearcoatRoughness, float, floor, getParallaxCorrectNormal, int, ivec2, mix,
   normalView, normalWorld, pmremTexture, positionViewDirection, positionWorld, pow4, renderGroup, roughness, smoothstep,
   texture, texture3D, uniform, uniformArray, vec3,
 } = t;
@@ -335,9 +335,10 @@ export class AmbientField extends Light {
       const at = vec3(x, y, z.add(deep.mul(i)).div(ATLAS[2]));
       return mix(this.atlasNode[0].sample(at).level(0), this.atlasNode[1].sample(at).level(0), blend).toVar();
     };
-    const [s0, s1, s2, s3, s4, s5, s6] = [0, 1, 2, 3, 4, 5, 6].map(slice) as [N, N, N, N, N, N, N];
-    const sh = array([s0.xyz, vec3(s0.w, s1.xy), vec3(s1.zw, s2.x), s2.yzw, s3.xyz, vec3(s3.w, s4.xy), vec3(s4.zw, s5.x), s5.yzw, s6.xyz]);
-    return calm(mix(vec3(this.guess), getShIrradianceAt(n, sh).max(vec3(0)), a.w)).mul(this.indoorGain);
+    // The soft part of the light only: which side is brighter. Finer detail is invisible on matte walls and costs twice as much.
+    const [s0, s1, s2] = [0, 1, 2].map(slice) as [N, N, N];
+    const soft = s0.xyz.mul(0.886227).add(vec3(s0.w, s1.xy).mul(n.y).add(vec3(s1.zw, s2.x).mul(n.z)).add(s2.yzw.mul(n.x)).mul(1.023328));
+    return calm(mix(vec3(this.guess), soft.max(vec3(0)), a.w)).mul(this.indoorGain);
   }
 
   irradianceAt(p: N, n: N): N {
@@ -399,6 +400,7 @@ class AmbientFieldNode extends AnalyticLightNode<AmbientField> {
 
   override setup(builder: N): null {
     const field = this.light as AmbientField;
+    if (builder.material.isMeshLambertNodeMaterial) { builder.context.irradiance.addAssign(field.irradianceAt(positionWorld, normalWorld)); return null; }
     const reflectAt = (n: N, rough: N) => {
       const r = positionViewDirection.negate().reflect(n);
       return pow4(rough).mix(r, n).normalize().transformDirection(cameraWorldMatrix);

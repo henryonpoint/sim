@@ -10,7 +10,9 @@ import type { LotDoc } from '../model/types';
 import { OUTDOORS, Sight } from './sight';
 import type { Bus } from '../sim/bus';
 
-export interface Door { id: string; key: string; leaves: { group: Group; at: Vector3; closed: Matrix4; angle: number; usable: Usable }[]; swing: Eased }
+export interface Door { id: string; key: string; leaves: { group: Group; at: Vector3; closed: Matrix4; angle: number; usable: Usable }[]; swing: Eased;
+  /** Opened by someone walking up to it, so it closes behind them. */
+  auto: boolean; mid: Vector3 }
 
 interface LevelView {
   key: string;
@@ -163,7 +165,7 @@ export class HouseView {
   private addDoor(part: MovingPart, doors: Door[], to: Group): void {
     const [key] = part.id.split('~') as [string];
     let door = doors.find((d) => d.key === key);
-    if (!door) doors.push((door = { id: part.id, key, leaves: [], swing: new Eased(0, 0.75) }));
+    if (!door) doors.push((door = { id: part.id, key, leaves: [], swing: new Eased(0, 0.45), auto: false, mid: new Vector3() }));
     const own = door;
     const g = new Group();
     this.dress(g, part.sink, 'both', true);
@@ -175,11 +177,14 @@ export class HouseView {
         id: part.id, reach: 2.1, box: { matrix: g.matrixWorld, center: part.center, size: part.size },
         prompt: () => (own.swing.target > 0.5 ? 'Close door' : 'Open door'),
         use: (actor) => {
+          own.auto = false;
           own.swing.target = own.swing.target > 0.5 ? 0 : 1;
           this.bus.emit('thing:used', { id: own.key, actor, state: { open: own.swing.target } });
         },
       },
     });
+    own.mid.set(0, 0, 0);
+    for (const l of own.leaves) own.mid.add(new Vector3(...l.usable.box.center).applyMatrix4(l.closed).divideScalar(own.leaves.length));
     this.hang(own);
     to.add(g);
   }

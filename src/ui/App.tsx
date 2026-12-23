@@ -22,6 +22,7 @@ const Icon = ({ d, fill }: { d: string; fill?: boolean }) => (
 const PLAY = 'M8 5.5v13l10.5-6.5z';
 const PAUSE = 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z';
 const SLIDERS = 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4';
+const PERSON = 'M12 4.2a3 3 0 1 0 0 6 3 3 0 0 0 0-6M5.5 20c0-4 2.8-6.5 6.5-6.5s6.5 2.5 6.5 6.5';
 const KEYS = 'M3.5 7h17v10h-17zM7 10.5h.01M10.3 10.5h.01M13.6 10.5h.01M17 10.5h.01M8 14h8';
 
 export function App({ game }: { game: Game }) {
@@ -50,14 +51,15 @@ export function App({ game }: { game: Game }) {
           {building && <BuildMode game={game} />}
           <TopBar game={game} />
           {s.panel === 'homes' && <Homes game={game} />}
-          {!building && <div className={`dot ${s.prompt ? 'dot-on' : ''}`} />}
+          {!building && !s.settings.third && <div className={`dot ${s.prompt ? 'dot-on' : ''}`} />}
           {!building && s.prompt && (
-            <button className="prompt" onPointerDown={(e) => { e.stopPropagation(); game.use(); }}>
+            <button className={`prompt ${s.settings.third ? "low" : ""}`} onPointerDown={(e) => { e.stopPropagation(); game.use(); }}>
               {!s.touch && <kbd>E</kbd>}{s.prompt}
             </button>
           )}
           {!building && <Time game={game} />}
           <nav className="corner">
+            {!building && <IconButton label={s.settings.third ? 'Look through your own eyes' : 'See yourself from behind'} on={s.settings.third} onClick={() => game.toggleView()}><Icon d={PERSON} /></IconButton>}
             <IconButton label="Controls" on={s.panel === 'keys'} onClick={() => s.set({ panel: s.panel === 'keys' ? 'none' : 'keys' })}><Icon d={KEYS} /></IconButton>
             <IconButton label="Settings" on={s.panel === 'settings'} onClick={() => s.set({ panel: s.panel === 'settings' ? 'none' : 'settings' })}><Icon d={SLIDERS} /></IconButton>
           </nav>
@@ -91,7 +93,7 @@ function Welcome({ game }: { game: Game }) {
       <p>Draw your own house from above, then step inside and walk through it. Start with this cottage, or open My homes for an empty lot.</p>
       <div className="pair"><button className="primary" autoFocus onClick={() => game.play()}>Step inside</button>
         <button className="quiet" onClick={() => { useUi.getState().set({ phase: 'playing' }); game.build(); }}>Start building</button></div>
-      <p className="faint">{touch ? 'Left thumb to walk, right thumb to look' : 'W A S D to walk, mouse to look, E to use things, Esc to free the mouse'}</p>
+      <p className="faint">{touch ? 'Left thumb to walk, right thumb to look' : 'W A S D to walk, Shift to run, mouse to look, V to change the view, E to use things'}</p>
     </div>
   );
 }
@@ -138,6 +140,8 @@ function SettingsPanel() {
       <Row label="Appearance">
         <select value={v.theme} onChange={(e) => setting({ theme: e.target.value as never })}><option value="auto">Match my device</option><option value="light">Light</option><option value="dark">Dark</option></select>
       </Row>
+      <label className="check"><input type="checkbox" checked={v.third} onChange={(e) => setting({ third: e.target.checked })} />See yourself from behind</label>
+      <label className="check"><input type="checkbox" checked={v.autoDoors} onChange={(e) => setting({ autoDoors: e.target.checked })} />Doors open as you walk up</label>
       <label className="check"><input type="checkbox" checked={v.headBob} onChange={(e) => setting({ headBob: e.target.checked })} />Walking motion</label>
       <label className="check"><input type="checkbox" checked={v.metric} onChange={(e) => setting({ metric: e.target.checked })} />Metric units</label>
       <button className="text" onClick={() => setting(DEFAULTS)}>Reset to defaults</button>
@@ -148,7 +152,7 @@ function SettingsPanel() {
 const BUILD_KEYS: [string, string][] = [['V', 'Select and move'], ['B', 'Draw a room'], ['W', 'Draw walls'], ['D', 'Doors'], ['N', 'Windows'], ['T', 'Stairs'], ['F', 'Furniture'], ['P', 'Finishes'], ['R', 'Turn or flip'], ['Alt', 'Hold to place freely'], ['Delete', 'Remove'], ['Ctrl Z', 'Undo'], ['Page Up', 'Floor above'], ['Page Down', 'Floor below'], ['Wheel', 'Zoom'], ['Right drag', 'Move the view'], ['Esc', 'Stop or let go']];
 const BuildKeys = () => <Keys keys={BUILD_KEYS} />;
 const KeysPanel = () => <Keys keys={LIVE_KEYS} />;
-const LIVE_KEYS: [string, string][] = [['W A S D', 'Walk'], ['Mouse', 'Look around'], ['E or click', 'Use what you are looking at'], ['Shift', 'Walk faster'], ['C', 'Crouch, or go down when flying'], ['Space', 'Jump, or go up when flying'], ['F', 'Fly or walk'], ['B', 'Build'], ['H', 'Hide everything but the world'], ['`', 'Performance readout'], ['Esc', 'Free the mouse']];
+const LIVE_KEYS: [string, string][] = [['W A S D', 'Walk'], ['Mouse', 'Look around'], ['E or click', 'Use what you are looking at'], ['Shift', 'Run'], ['V', 'Switch between first and third person'], ['Wheel', 'Move the camera closer or back'], ['C', 'Crouch, or go down when flying'], ['Space', 'Jump, or go up when flying'], ['F', 'Fly or walk'], ['B', 'Build'], ['H', 'Hide everything but the world'], ['`', 'Performance readout'], ['Esc', 'Free the mouse']];
 
 function Keys({ keys }: { keys: [string, string][] }) {
   const { set } = useUi();

@@ -58,8 +58,28 @@ What this means for the editor:
 
 Measuring light adds calls while it runs; it is paced by the time it takes. One edit takes 0.2 to 0.3 s on the build machine, which is slower than a normal computer.
 
+## Done (Phase 2, in progress): a game you can play
+Asked for by the owner: faster, more cartoony, third person, doors that connect rooms, more than a building tool, natural people.
+- Third person by default, camera behind the player, kept out of walls. V or the person button switches, the wheel moves it closer or back.
+- A person with real proportions, a natural walk and run, sitting and lying (`src/live/body.ts`). Bodies, faces, clothes and hair are separate parts that can be mixed and recolored; only the player wears one so far.
+- Walking is twice as fast (3.1 m/s, running 6.2).
+- Doors open as you walk up and close behind you. An open door never blocks.
+- A door between two rooms that stand up to 80 cm apart pulls the far room onto the shared wall and joins them. Rooms drawn within 45 cm of a wall share it. Homes saved with a door onto such a gap are mended when opened.
+- Flat, matte surfaces with clean color instead of photographed relief.
+- Automatic quality now really measures the frame rate. It gives up sharpness first, then effects, and remembers.
+- `tools/play.cjs` and `tools/play-rooms.cjs` play all of this.
+
+### Speed, same view and same sharpness, drawn in software on the build machine
+| | before (high, the old automatic choice) | now (medium, the new one) |
+| --- | --- | --- |
+| Living room | 2917 ms, 324 draws, 6.9 M triangles | 1132 ms, 206 draws, 1.1 M |
+| Front yard | 3437 ms, 235 draws, 6.8 M triangles | 1214 ms, 124 draws, 0.8 M |
+
+Measured before the new person was added (about 14,000 triangles close up). The old choice also drew up to 2.25 times as many pixels on a sharp screen, the new one up to 1.56.
+
 ## Next
-1. Owner's feedback on the wall editor and the catalog.
+0. The world, from the owner's pictures: a map with a river, streets and lots, homes that can each be opened and edited, a small main street, and people who live there.
+1. Choosing and changing your own person. Things to do with a bed, fridge, shower, television.
 2. More styles (villa, modern): arches, columns, balconies, curved walls. Taller buildings.
 3. Streets, driveways, street lamps, landscaping, generated neighborhoods.
 4. Buildings from a description, elevators.
@@ -75,9 +95,8 @@ Measuring light adds calls while it runs; it is paced by the time it takes. One 
 - An addition placed right against the cottage has one roof over everything; separate roofs for parts of a house are not there yet.
 - In a very big house, light in far rooms takes a while to settle after an edit. The room you are in goes first.
 - Frame rate has never been measured on a real graphics card. The build machine draws in software.
-- WebGPU was checked at low quality only. High was looked at on WebGL 2 only. Medium and ultra are unchecked.
-- Trees and shrubs have no lighter versions for distance beyond the far oak model.
-- Unused textures (soil) are still shipped.
+- WebGPU was checked at low quality only. High was looked at on WebGL 2 only. Medium was looked at on WebGL 2. Ultra is unchecked.
+- Clothes are fitted to one build per body. Hems can open slightly in extreme poses.
 
 ## Decisions
 - Light bouncing indoors keeps only part of its color (`STYLE.bounceColor`), as eyes do. With all of it, wood floors turned every white wall orange.

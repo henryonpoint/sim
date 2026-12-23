@@ -4,13 +4,14 @@ import { Furnishings } from './catalog/furnishings';
 import cottage from './content/cottage.json';
 import emptyLot from './content/empty-lot.json';
 import { inFrame, Editor } from './edit/editor';
-import { uid } from './edit/plan';
+import { joinDoors, uid } from './edit/plan';
 import { useEdit } from './edit/state';
 import { Engine } from './engine/engine';
 import { glassMaterial } from './engine/glass';
 import type { QualityName } from './engine/quality';
 import { Controls } from './live/controls';
 import { Player } from './live/player';
+import { Body, loadPeople } from './live/body';
 import { hitBox, type Usable } from './live/things';
 import { ITEMS } from './catalog/items';
 import { loadLot } from './model/lot';
@@ -29,6 +30,8 @@ export const TEMPLATES: Record<string, { name: string; note: string; doc: unknow
   empty: { name: 'Empty lot', note: 'Open grass, ready for your first wall', doc: emptyLot },
 };
 const START_BUILDING = 'simulation.build';
+/** Set when this computer needed the lightest picture. */
+const SLOW = 'simulation.slow';
 
 const breathe = () => new Promise<void>((r) => setTimeout(r));
 
@@ -39,6 +42,7 @@ export class Game {
   readonly bus = new Bus();
   readonly player = new Player();
   readonly controls: Controls;
+  me!: Body;
   lot!: LotDoc;
   house!: HouseView;
   editor!: Editor;
@@ -67,8 +71,29 @@ export class Game {
   private pickQuality(choice: Settings['quality']): QualityName {
     if (choice !== 'auto') return choice;
     if (matchMedia('(pointer: coarse)').matches) return 'low';
-    return 'high';
+    return localStorage.getItem(SLOW) ? 'low' : 'medium';
   }
+
+  private readonly pacing = { time: 0, frames: 0, calm: 0 };
+  /** Automatic quality: watches the real frame rate and gives up sharpness, then extras, until it is smooth. */
+  private govern(dt: number): void {
+    const p = this.pacing;
+    if (useUi.getState().settings.quality !== 'auto' || useUi.getState().phase !== 'playing' || document.hidden || this.fixedCamera || this.query.has('q')) return;
+    if (dt >= 0.1) { p.time = p.frames = 0; if (++p.calm < 12) return; }
+    p.time += dt;
+    p.frames++;
+    if (p.time < 2) return;
+    const fps = p.frames / p.time;
+    p.time = p.frames = p.calm = 0;
+    const { engine } = this;
+    const was = engine.detail;
+    if (fps < 50) {
+      if (engine.detail > 0.62) engine.detail = Math.max(0.6, engine.detail * (fps < 30 ? 0.75 : 0.88));
+      else if (engine.quality.name !== 'low') { try { localStorage.setItem(SLOW, '1'); } catch { /* only for this visit then */ } engine.detail = 0.8; engine.setQuality('low'); return; }
+    } else if (fps > 58.5 && engine.detail < 1 && this.engine.ambient.settled && ++this.steady > 5) { this.steady = 0; engine.detail = Math.min(1, engine.detail * 1.08); }
+    if (engine.detail !== was) engine.resize();
+  }
+  private steady = 0;
 
   async start(): Promise<void> {
     const ui = useUi.getState();
@@ -81,6 +106,10 @@ export class Game {
 
     await step(0.12, 'Raising the walls');
     this.lot = await this.openHome();
+    this.lot.buildings.forEach(joinDoors);
+    await loadPeople();
+    this.me = new Body({ body: 'man', skin: '#d6a07c', hair: '#4b3022', hairdo: 'swept', eyes: '#5a7d6a', top: '#3f7f8c', wears: 'tee', legs: '#3b4d6b', below: 'jeans', shoes: '#e9e4da' });
+    engine.scene.add(this.me.group);
     // The first capture after a change also draws the sun's shadows, which need the whole house.
     engine.ambient.isolate = (room) => (engine.bakeSun.shadow.needsUpdate ? () => {} : this.house.isolate(room));
     engine.materials.ambient = engine.ambient;
@@ -330,7 +359,7 @@ export class Game {
       .map((g) => { const c = (g.index ? g.toNonIndexed() : g.clone()) as BufferGeometry; for (const k of Object.keys(c.attributes)) if (k !== 'position') c.deleteAttribute(k); return c; });
     this.player.setWorld(mergeGeometries(parts));
     parts.forEach((p) => p.dispose());
-    this.player.boxes = this.house.doors.flatMap((d) => d.leaves.map((l) => ({ matrix: l.group.matrixWorld, center: l.usable.box.center, size: l.usable.box.size })));
+    this.player.boxes = this.house.doors.flatMap((d) => d.leaves.map((l) => ({ matrix: l.group.matrixWorld, center: l.usable.box.center, size: l.usable.box.size, solid: () => d.swing.value < 0.04 && d.swing.target === 0 })));
   }
 
   /** Stands the player somewhere sensible: the chosen room, the middle of the view, or the front lawn. */
@@ -376,6 +405,13 @@ export class Game {
     const { controls, player } = this;
     const ui = useUi.getState();
     controls.onLook = (dx, dy) => player.look(dx, dy);
+    controls.onZoom = (steps) => {
+      if (this.building || useUi.getState().phase !== 'playing') return;
+      const { settings, setting } = useUi.getState();
+      if (!settings.third) { if (steps > 0) { this.back = 1.2; setting({ third: true }); } return; }
+      this.back = Math.min(7, this.back * (steps > 0 ? 1.18 : 0.85));
+      if (this.back < 1) { this.back = 2.7; setting({ third: false }); }
+    };
     controls.onLock = (locked) => ui.set({ locked });
     controls.onPress = (a) => {
       if (useUi.getState().phase !== 'playing') return;
@@ -383,6 +419,7 @@ export class Game {
       // After this key press is over, or the editor would take it as its own shortcut too.
       if (a === 'build') setTimeout(() => this.build());
       if (a === 'use') this.use();
+      if (a === 'view') this.toggleView();
       if (a === 'fly') player.flying = !player.flying;
       if (a === 'overlay') ui.set({ overlay: !useUi.getState().overlay });
       if (a === 'hide') ui.set({ hidden: !useUi.getState().hidden });
@@ -420,13 +457,50 @@ export class Game {
     else this.aimed?.use('player');
   }
 
+  /** How far the camera hangs back in third person. */
+  private back = 2.7;
+  /** Doors open for whoever walks up, and close behind them. */
+  private greet(): void {
+    const p = this.player;
+    const on = useUi.getState().settings.autoDoors && !this.building && !p.flying;
+    for (const d of this.house.doors) {
+      const [dx, dz] = [d.mid.x - p.feet.x, d.mid.z - p.feet.z];
+      const gap = Math.abs(d.mid.y - 1 - p.feet.y) > 1.3 ? Infinity : Math.hypot(dx, dz);
+      if (on && !d.swing.target && gap < 1.5 && dx * p.velocity.x + dz * p.velocity.z > gap * 0.9) { d.auto = true; d.swing.target = 1; }
+      else if (d.auto && d.swing.target && (gap > 2.1 || !on)) d.swing.target = 0;
+    }
+  }
+  /** Settings from outside the panels, such as the play-through. */
+  set(change: Partial<Settings>): void { useUi.getState().setting(change); }
+  toggleView(): void { const { settings, setting } = useUi.getState(); setting({ third: !settings.third }); }
+
+  private wearBody(dt: number): void {
+    const { me, player } = this;
+    me.visible = !this.building && player.outside;
+    me.act = player.rest ? (player.rest.pitch > 0.2 ? 'lie' : 'sit') : 'none';
+    const at = player.rest ? player.rest.position : player.feet;
+    me.update(dt, player.rest ? 0 : Math.hypot(player.velocity.x, player.velocity.z), !player.grounded);
+    me.stand(at.x, player.rest ? at.y : player.ground, at.z, player.rest ? player.rest.yaw : player.facing);
+  }
+
   private aim(): void {
     const { camera } = this.engine;
-    const ray = new Ray(camera.position.clone(), camera.getWorldDirection(new Vector3()));
+    const ray = new Ray(this.player.eyes.clone(), camera.getWorldDirection(new Vector3()));
     let best: { u: Usable; d: number } | null = null;
     for (const u of [...this.house.doors.flatMap((d) => d.leaves.map((l) => l.usable)), ...this.furnishings.usables]) {
       const d = hitBox(ray, u.box, 0.03);
       if (d !== null && d < u.reach && (!best || d < best.d)) best = { u, d };
+    }
+    if (!best && this.player.outside) {
+      // Seen from behind there is no aiming with the eyes: whatever stands in front of the body counts.
+      const { feet, facing } = this.player;
+      for (const u of this.furnishings.usables) {
+        const c = new Vector3(...u.box.center).applyMatrix4(u.box.matrix);
+        const [dx, dz] = [c.x - feet.x, c.z - feet.z];
+        const gap = Math.hypot(dx, dz);
+        if (gap > u.reach * 0.85 || Math.abs(c.y - feet.y - 0.8) > 1.3 || (gap > 0.4 && (-Math.sin(facing) * dx - Math.cos(facing) * dz) / gap < 0.35)) continue;
+        if (!best || gap < best.d) best = { u, d: gap };
+      }
     }
     this.aimed = best?.u ?? null;
     const prompt = this.player.rest ? 'Get up' : this.aimed?.prompt() ?? '';
@@ -475,8 +549,9 @@ export class Game {
       ui.set({ hour: clock.hour });
       if (Math.floor(clock.hour) !== this.lastHour) { this.lastHour = Math.floor(clock.hour); this.bus.emit('time:hour', { hour: this.lastHour, day: clock.day }); }
     }
+    this.greet();
     if (engine.setSun(clock.sun())) engine.ambient.invalidate(clock.speed ? 1 : 3);
-    for (const d of this.house.doors) if (d.swing.tick(dt)) { this.house.hang(d); if (!d.swing.moving) { engine.ambient.invalidate(2); engine.bakeSun.shadow.needsUpdate = true; engine.lamps.refreshShadows(); } }
+    for (const d of this.house.doors) if (d.swing.tick(dt)) { this.house.hang(d); if (!d.swing.moving) { if (!d.auto && d.swing.target) { engine.ambient.invalidate(2); engine.bakeSun.shadow.needsUpdate = true; } engine.lamps.refreshShadows(); if (!d.swing.target) d.auto = false; } }
     if (this.furnishings.tick(dt)) engine.ambient.invalidate(3);
     this.grounds.tick(dt, engine.camera.position);
 
@@ -487,8 +562,11 @@ export class Game {
       this.editor.cam.apply(engine.camera);
     } else if (!this.fixedCamera) {
       if (ui.phase === 'playing') player.update(dt, this.controls.read());
-      player.apply(engine.camera);
+      player.boom = ui.settings.third && ui.phase === 'playing' && !player.flying ? this.back : 0;
+      player.apply(engine.camera, dt);
     }
+    this.wearBody(dt);
+    this.govern(dt);
     if (ui.phase === 'playing' && !this.building) this.aim();
     this.see();
     engine.lamps.update(this.building ? this.editor.cam.target : engine.camera.position);

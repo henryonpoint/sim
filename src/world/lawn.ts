@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, DataTexture, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshPhysicalNodeMaterial, RedFormat, UnsignedByteType, Vector3, type Texture,
+  BufferAttribute, DataTexture, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshLambertNodeMaterial, RedFormat, UnsignedByteType, Vector3, type Texture,
 } from 'three/webgpu';
 import t, { type N } from '../engine/tsl';
 import { showIn } from '../engine/engine';
@@ -12,8 +12,8 @@ const {
 const TILE = 1;
 const MASK = 1024;
 /** Tips and roots, shared by the blades and the ground under them so the two meet without a line. */
-const TIP = vec3(0.100, 0.205, 0.036);
-const ROOT = vec3(0.034, 0.080, 0.018);
+const TIP = vec3(0.105, 0.255, 0.035);
+const ROOT = vec3(0.060, 0.150, 0.024);
 
 /** Slow patches of lusher, drier and thinner lawn. */
 export function lawnTone(noise: Texture, p: N): N {
@@ -97,7 +97,7 @@ export class Lawn {
     const offsets = new InstancedBufferAttribute(new Float32Array(cap * 2), 2);
     g.setAttribute('tile', offsets);
     g.instanceCount = 0;
-    const m = new MeshPhysicalNodeMaterial({ side: DoubleSide, roughness: 0.85, specularIntensity: 0.12 });
+    const m = new MeshLambertNodeMaterial({ side: DoubleSide });
     const info = attribute('info', 'vec4');
     const tile = attribute('tile', 'vec2');
     const root = tile.add(info.zw).toVar();
