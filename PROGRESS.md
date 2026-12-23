@@ -22,7 +22,6 @@ Changed by the owner during Phase 0: a polished, stylized game look (The Sims, G
 - A bright band runs across the lower half of the walls by day, on low and high quality. It comes from how bounced light is blended between sample points. Fix this first.
 - Trees and shrubs have no lighter versions for distance beyond the far oak model.
 - Unused textures (soil) are still shipped.
-- Poly Haven licenses are not confirmed at the source.
 
 ## Decisions
 - three.js 0.188.0, pinned.
