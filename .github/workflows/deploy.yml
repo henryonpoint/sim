@@ -7,6 +7,7 @@ permissions:
   contents: read
   pages: write
   id-token: write
+  actions: read
 concurrency:
   group: pages
   cancel-in-progress: true
@@ -35,5 +36,16 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # If Pages is set to "Deploy from a branch", GitHub also publishes the raw source on every push.
+      # Wait for that to finish so the built game always lands last. Does nothing when the source is "GitHub Actions".
+      - name: Let any automatic source deployment finish first
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 30); do
+            busy=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=${{ github.sha }}" -q '[.workflow_runs[] | select(.path | startswith("dynamic/pages")) | select(.status != "completed")] | length')
+            [ "$busy" = "0" ] && break
+            sleep 6
+          done
       - id: deployment
         uses: actions/deploy-pages@v4
