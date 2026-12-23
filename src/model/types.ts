@@ -1,0 +1,133 @@
+/**
+ * The documents. Plain JSON, no three.js: meshes are only ever a picture of these.
+ * Lengths are meters, angles radians. X is east, Y is up, Z is south.
+ */
+export type Id = string;
+export type Vec2 = [number, number];
+export type Vec3 = [number, number, number];
+
+export const LOT_VERSION = 1;
+
+/** A material plus how it is laid. Any slot takes any finish that makes sense for it. */
+export interface Finish {
+  material: string;
+  color?: string;
+  /** Multiplies the true real-world size of the pattern. */
+  scale?: number;
+  rotation?: number;
+  offset?: Vec2;
+  roughness?: number;
+}
+
+export type WallType = 'exterior' | 'interior' | 'half' | 'glass' | 'railing' | 'retaining';
+
+export interface Opening {
+  id: Id;
+  kind: 'door' | 'window' | 'arch';
+  style: string;
+  /** Distance from the wall's start node to the near edge of the opening. */
+  offset: number;
+  width: number;
+  height: number;
+  sill: number;
+  /** Glass divisions per sash, columns then rows. */
+  grid?: [number, number];
+  hinge?: 'start' | 'end';
+  /** Which side of the wall the door swings toward. */
+  swing?: 'left' | 'right';
+  finishes: Record<string, Finish>;
+  state?: Record<string, number>;
+}
+
+export interface Wall {
+  a: Id;
+  b: Id;
+  thickness: number;
+  height?: number;
+  type: WallType;
+  /** Finish of each side, looking from node a to node b. */
+  left: Finish;
+  right: Finish;
+  openings: Opening[];
+}
+
+export interface RoomFinish {
+  /** Any point inside the room; survives wall edits better than a list of walls. */
+  anchor: Vec2;
+  name: string;
+  floor: Finish;
+  ceiling: Finish;
+  baseboard?: Finish;
+  crown?: Finish;
+}
+
+export interface PlacedObject {
+  item: string;
+  position: Vec3;
+  rotation: number;
+  /** Sizes for parametric items, meters. */
+  params?: Record<string, number>;
+  finishes?: Record<string, Finish>;
+  state?: Record<string, number>;
+}
+
+export interface Level {
+  id: Id;
+  elevation: number;
+  wallHeight: number;
+  slabThickness: number;
+  nodes: Record<Id, Vec2>;
+  walls: Record<Id, Wall>;
+  rooms: RoomFinish[];
+  objects: Record<Id, PlacedObject>;
+}
+
+export interface Roof {
+  id: Id;
+  type: 'gable' | 'hip' | 'shed' | 'flat';
+  /** Rise over run. */
+  pitch: number;
+  overhang: number;
+  /** Axis the ridge runs along. */
+  ridge: 'x' | 'z';
+  finish: Finish;
+  trim: Finish;
+  soffit: Finish;
+}
+
+export interface Building {
+  id: Id;
+  name: string;
+  style: string;
+  origin: Vec3;
+  rotation: number;
+  levels: Level[];
+  roofs: Roof[];
+  foundation: Finish;
+}
+
+export interface Plant {
+  species: string;
+  position: Vec2;
+  scale: number;
+  rotation: number;
+}
+
+export interface PathDoc {
+  id: Id;
+  points: Vec2[];
+  width: number;
+  finish: Finish;
+}
+
+export interface LotDoc {
+  version: number;
+  id: Id;
+  name: string;
+  /** Unused until ownership exists. */
+  owner: Id | null;
+  size: Vec2;
+  plants: Plant[];
+  paths: PathDoc[];
+  buildings: Building[];
+}

@@ -1,0 +1,253 @@
+import {
+  AgXToneMapping, GPUTimer, HalfFloatType, NearestFilter, PCFShadowMap, PerspectiveCamera, QuadMesh, NodeMaterial, RGFormat, RenderPipeline,
+  RenderTarget, Scene, UnsignedByteType, Vector3, WebGPURenderer,
+} from 'three/webgpu';
+import { ao } from 'three/addons/tsl/display/GTAONode.js';
+import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { traa } from 'three/addons/tsl/display/TRAANode.js';
+import { SunLight } from 'three/addons/lights/SunLight.js';
+import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
+import { AmbientField } from './ambient';
+import { Materials } from './materials';
+import { QUALITY, type Quality, type QualityName } from './quality';
+import { Sky } from './sky';
+import t, { type N } from './tsl';
+
+const { Fn, Loop, builtinAOContext, float, log2, max, mrt, normalView, packNormalToRGB, pass, sample, screenUV, texture, unpackRGBToNormal, uv, vec2, vec4, velocity, uniform } = t;
+
+/** Objects on this layer are seen by the player but skipped when baking bounced light. */
+export const DETAIL_LAYER = 1;
+
+export class Engine {
+  readonly scene = new Scene();
+  readonly camera = new PerspectiveCamera(62, 1, 0.06, 900);
+  readonly renderer: WebGPURenderer;
+  readonly materials = new Materials();
+  readonly sun = new SunLight(0xffffff, 1);
+  sky!: Sky;
+  ambient!: AmbientField;
+  quality: Quality;
+  timer: GPUTimer | null = null;
+
+  private pipeline!: RenderPipeline;
+  private meter = new RenderTarget(16, 10, { type: HalfFloatType, depthBuffer: false, minFilter: NearestFilter, magFilter: NearestFilter });
+  private meterQuad = new QuadMesh(undefined as never);
+  private metering = false;
+  private frame = 0;
+  /** Average scene brightness as an eye would judge it, in log2. */
+  private seen = 0;
+  private hasSeen = false;
+  private readonly exposure = uniform(1);
+  /** Player's own brightness preference, in stops. */
+  exposureBias = 0;
+  private sunKey = '';
+  private aoNode: N = null;
+  private disposables: { dispose(): void }[] = [];
+
+  constructor(canvas: HTMLCanvasElement, name: QualityName, forceWebGL: boolean) {
+    this.quality = QUALITY[name];
+    this.renderer = new WebGPURenderer({ canvas, antialias: false, forceWebGL, powerPreference: 'high-performance' });
+    (SunLight as N).registerNode(SunLightNode);
+  }
+
+  get backend(): 'WebGPU' | 'WebGL 2' {
+    return (this.renderer.backend as N).isWebGPUBackend ? 'WebGPU' : 'WebGL 2';
+  }
+
+  async init(): Promise<void> {
+    const r = this.renderer;
+    await r.init();
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = PCFShadowMap;
+    r.toneMapping = AgXToneMapping;
+    this.sky = new Sky(r, this.quality.sky);
+    this.sky.update([0.5, 0.6, 0.6]);
+    this.ambient = new AmbientField(r, this.sky.environment);
+    this.scene.backgroundNode = this.sky.backgroundNode;
+    this.scene.add(this.ambient, this.sun);
+    this.camera.layers.enable(DETAIL_LAYER);
+    const s = this.sun.shadow as N;
+    this.sun.castShadow = true;
+    s.camera.far = 70;
+    s.normalBias = 0.012;
+    s.bias = -0.0002;
+    s.radius = 1.6;
+    s.mapSize.setScalar(this.quality.shadow);
+    this.buildPipeline();
+    this.resize();
+    try { this.timer = new GPUTimer(r); } catch { this.timer = null; }
+  }
+
+  setQuality(name: QualityName): void {
+    this.quality = QUALITY[name];
+    this.disposables.forEach((d) => d.dispose());
+    this.disposables = [];
+    this.sun.shadow.mapSize.setScalar(this.quality.shadow);
+    (this.sun.shadow as N).map?.dispose();
+    (this.sun.shadow as N).map = null;
+    this.buildPipeline();
+    this.resize();
+  }
+
+  private buildPipeline(): void {
+    const q = this.quality;
+    const { scene, camera } = this;
+    this.pipeline?.dispose();
+    this.pipeline = new RenderPipeline(this.renderer);
+    const scenePass = pass(scene, camera);
+    this.disposables.push(scenePass);
+    let color: N = scenePass;
+
+    if (q.ao) {
+      const pre = pass(scene, camera, { type: UnsignedByteType });
+      pre.transparent = false;
+      pre.setMRT(mrt({ output: packNormalToRGB(normalView), velocity }));
+      const v = pre.getTexture('velocity');
+      v.type = HalfFloatType;
+      v.format = RGFormat;
+      const depth = pre.getTextureNode('depth');
+      const normal = sample((at: N) => unpackRGBToNormal(pre.getTextureNode().sample(at)));
+      const occ = ao(depth, normal, camera) as N;
+      occ.resolutionScale = q.aoScale;
+      occ.samples.value = q.aoSamples;
+      occ.radius.value = 0.55;
+      occ.scale.value = 1.25;
+      occ.thickness.value = 0.6;
+      occ.useTemporalFiltering = true;
+      this.aoNode = occ;
+      scenePass.contextNode = builtinAOContext(occ.getTextureNode().sample(screenUV).r);
+      color = traa(scenePass, depth, pre.getTextureNode('velocity'), camera) as N;
+      this.disposables.push(pre, occ, color);
+    } else {
+      scenePass.options.samples = 4;
+      this.aoNode = null;
+    }
+
+    const exposed = color.mul(this.exposure);
+    const glare = bloom(exposed, 0.22, 0.55, 1.4) as N;
+    this.disposables.push(glare);
+    this.pipeline.outputNode = q.bloom ? exposed.add(glare) : exposed;
+
+    // A tiny picture of the scene's brightness, read back a few times a second.
+    const src = scenePass.getTextureNode();
+    const m = new NodeMaterial();
+    m.depthTest = m.depthWrite = false;
+    m.outputNode = Fn(() => {
+      const sum = float(0).toVar();
+      Loop(4, 4, ({ i, j }: N) => {
+        const o = vec2(float(i).add(0.5).div(4).sub(0.5).div(16), float(j).add(0.5).div(4).sub(0.5).div(10));
+        const c = texture(src.value, uv().add(o)).level(0).rgb;
+        sum.addAssign(log2(max(c.dot(t.vec3!(0.2126, 0.7152, 0.0722)), 1e-6)));
+      });
+      return vec4(sum.div(16), 0, 0, 1);
+    })();
+    (this.meterQuad.material as NodeMaterial | null)?.dispose?.();
+    this.meterQuad.material = m;
+  }
+
+  resize(): void {
+    const c = this.renderer.domElement;
+    const w = c.clientWidth || innerWidth;
+    const h = c.clientHeight || innerHeight;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.quality.maxPixelRatio) * this.quality.scale);
+    this.renderer.setSize(w, h, false);
+  }
+
+  /** Points the sun and repaints the sky. Returns true when the light really changed. */
+  setSun(dir: [number, number, number]): boolean {
+    const key = dir.map((v) => v.toFixed(3)).join();
+    if (key === this.sunKey) return false;
+    this.sunKey = key;
+    this.sky.update(dir);
+    const { sun } = this.sky.light;
+    const peak = Math.max(...sun);
+    const moon = peak < 0.02;
+    // After dusk the same light stands in for the moon, high in the south-east.
+    const d = moon ? new Vector3(0.45, 0.75, 0.5).normalize() : new Vector3(...dir);
+    this.sun.position.copy(d);
+    if (moon) {
+      this.sun.color.setRGB(0.62, 0.75, 1);
+      this.sun.intensity = 0.0035 * (this.sky as N).night.value;
+    } else {
+      this.sun.color.setRGB(sun[0] / peak, sun[1] / peak, sun[2] / peak);
+      this.sun.intensity = peak;
+    }
+    return true;
+  }
+
+  render(dt: number): void {
+    this.frame++;
+    this.adapt(dt);
+    this.pipeline.render();
+    if (this.frame % 6 === 0 && !this.metering) void this.measure();
+  }
+
+  private async measure(): Promise<void> {
+    this.metering = true;
+    const r = this.renderer;
+    const prev = r.getRenderTarget();
+    r.setRenderTarget(this.meter);
+    this.meterQuad.render(r);
+    r.setRenderTarget(prev);
+    try {
+      const px = (await r.readRenderTargetPixelsAsync(this.meter, 0, 0, 16, 10)) as Uint16Array | Float32Array;
+      const values: [number, number][] = [];
+      const { DataUtils } = await import('three/webgpu');
+      for (let y = 0; y < 10; y++) for (let x = 0; x < 16; x++) {
+        const raw = px[(y * 16 + x) * 4]!;
+        const v = px instanceof Uint16Array ? DataUtils.fromHalfFloat(raw) : raw;
+        const dx = (x - 7.5) / 8;
+        const dy = (y - 4.5) / 5;
+        if (Number.isFinite(v)) values.push([v, Math.exp(-(dx * dx + dy * dy) * 1.1)]);
+      }
+      values.sort((a, b) => a[0] - b[0]);
+      // Ignore the darkest corners and the brightest glare, like an eye does.
+      const keep = values.slice(Math.floor(values.length * 0.12), Math.ceil(values.length * 0.94));
+      const w = keep.reduce((s, v) => s + v[1], 0);
+      if (w > 0) {
+        const target = keep.reduce((s, v) => s + v[0] * v[1], 0) / w;
+        if (!this.hasSeen) this.seen = target;
+        this.hasSeen = true;
+        this.target = target;
+      }
+    } finally {
+      this.metering = false;
+    }
+  }
+  private target = 0;
+
+  private adapt(dt: number): void {
+    // Eyes adjust to brightness faster than to darkness.
+    const rate = this.target > this.seen ? 2.6 : 1.3;
+    this.seen += (this.target - this.seen) * (1 - Math.exp(-dt * rate));
+    const avg = Math.max(-10.5, Math.min(5.5, this.seen));
+    // Night should still read as night: hold back as the scene gets darker.
+    const ease = 0.3 * Math.max(0, -3.2 - avg);
+    this.exposure.value = 2 ** (Math.log2(0.185) - avg - ease + this.exposureBias);
+  }
+
+  /** Jumps straight to the right exposure, for loading and photos. */
+  settleExposure(): void {
+    this.seen = this.target;
+  }
+
+  /** Average brightness the eye is adapted to, in the same units as light. */
+  get seenLight(): number {
+    return 2 ** this.seen;
+  }
+
+  /** Compiles every material before the first frame so nothing hitches later. */
+  async warm(): Promise<void> {
+    await this.renderer.compileAsync(this.scene, this.camera);
+  }
+
+  get exposureValue(): number {
+    return this.exposure.value as number;
+  }
+
+  get aoStrength(): N {
+    return this.aoNode;
+  }
+}

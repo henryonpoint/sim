@@ -1,0 +1,33 @@
+import type { QualityName } from '../engine/quality';
+
+export interface Settings {
+  quality: QualityName | 'auto';
+  eyeHeight: number;
+  fov: number;
+  brightness: number;
+  sensitivity: number;
+  headBob: boolean;
+  metric: boolean;
+  theme: 'light' | 'dark' | 'auto';
+  textScale: number;
+}
+
+export const DEFAULTS: Settings = {
+  quality: 'auto', eyeHeight: 1.68, fov: 62, brightness: 0, sensitivity: 1, headBob: true, metric: false, theme: 'auto', textScale: 1,
+};
+
+const KEY = 'simulation.settings.v1';
+
+export function loadSettings(): Settings {
+  try {
+    const s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches && !localStorage.getItem(KEY)) s.headBob = false;
+    return s;
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export function saveSettings(s: Settings): void {
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* private browsing: settings last for this visit */ }
+}

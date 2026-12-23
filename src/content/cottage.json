@@ -1,0 +1,61 @@
+{
+  "version": 1,
+  "id": "lot-01",
+  "name": "The Cottage",
+  "owner": null,
+  "size": [18, 30],
+  "plants": [],
+  "paths": [],
+  "buildings": [
+    {
+      "id": "cottage",
+      "name": "The Cottage",
+      "style": "craftsman",
+      "origin": [0, 0.45, 0],
+      "rotation": 0,
+      "foundation": { "material": "concrete", "color": "#a7a196" },
+      "roofs": [
+        { "id": "r1", "type": "gable", "pitch": 0.5, "overhang": 0.5, "ridge": "x",
+          "finish": { "material": "shingles", "color": "#5d5a55" },
+          "trim": { "material": "trim-paint", "color": "#e9e5da" },
+          "soffit": { "material": "trim-paint", "color": "#e9e5da" } }
+      ],
+      "levels": [
+        {
+          "id": "main", "elevation": 0, "wallHeight": 2.75, "slabThickness": 0.3,
+          "nodes": { "nw": [-3, -2.4], "ne": [3, -2.4], "se": [3, 2.4], "sw": [-3, 2.4] },
+          "walls": {
+            "north": { "a": "nw", "b": "ne", "thickness": 0.19, "type": "exterior",
+              "left": { "material": "siding", "color": "#7f8f86" }, "right": { "material": "paint", "color": "#e8e1d3" }, "openings": [] },
+            "east": { "a": "ne", "b": "se", "thickness": 0.19, "type": "exterior",
+              "left": { "material": "siding", "color": "#7f8f86" }, "right": { "material": "paint", "color": "#e8e1d3" },
+              "openings": [
+                { "id": "we", "kind": "window", "style": "double-hung", "offset": 1.35, "width": 1.0, "height": 1.55, "sill": 0.68, "grid": [2, 2],
+                  "finishes": { "frame": { "material": "trim-paint", "color": "#efece4" } } }
+              ] },
+            "south": { "a": "se", "b": "sw", "thickness": 0.19, "type": "exterior",
+              "left": { "material": "siding", "color": "#7f8f86" }, "right": { "material": "paint", "color": "#e8e1d3" },
+              "openings": [
+                { "id": "ws1", "kind": "window", "style": "double-hung", "offset": 1.0, "width": 0.98, "height": 1.65, "sill": 0.58, "grid": [2, 2],
+                  "finishes": { "frame": { "material": "trim-paint", "color": "#efece4" } } },
+                { "id": "ws2", "kind": "window", "style": "double-hung", "offset": 2.18, "width": 0.98, "height": 1.65, "sill": 0.58, "grid": [2, 2],
+                  "finishes": { "frame": { "material": "trim-paint", "color": "#efece4" } } },
+                { "id": "front", "kind": "door", "style": "craftsman", "offset": 4.45, "width": 0.96, "height": 2.1, "sill": 0, "hinge": "end", "swing": "right",
+                  "finishes": { "frame": { "material": "trim-paint", "color": "#efece4" }, "leaf": { "material": "door-paint", "color": "#2f4a46" } } }
+              ] },
+            "west": { "a": "sw", "b": "nw", "thickness": 0.19, "type": "exterior",
+              "left": { "material": "siding", "color": "#7f8f86" }, "right": { "material": "paint", "color": "#e8e1d3" }, "openings": [] }
+          },
+          "rooms": [
+            { "anchor": [0, 0], "name": "Living room",
+              "floor": { "material": "oak-floor" },
+              "ceiling": { "material": "paint", "color": "#f5f3ee" },
+              "baseboard": { "material": "trim-paint", "color": "#efece4" },
+              "crown": { "material": "trim-paint", "color": "#efece4" } }
+          ],
+          "objects": {}
+        }
+      ]
+    }
+  ]
+}

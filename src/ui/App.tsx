@@ -1,0 +1,180 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { GAME_NAME } from '../config';
+import type { Game } from '../game';
+import { DEFAULTS } from '../storage/settings';
+import { useUi } from './store';
+
+const clock = (h: number) => {
+  const m = Math.round(h * 60) % 1440;
+  const hh = Math.floor(m / 60);
+  return `${((hh + 11) % 12) + 1}:${String(m % 60).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`;
+};
+const feet = (m: number) => {
+  const inches = Math.round(m / 0.0254);
+  return `${Math.floor(inches / 12)} ft ${inches % 12} in`;
+};
+
+const Icon = ({ d, fill }: { d: string; fill?: boolean }) => (
+  <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden fill={fill ? 'currentColor' : 'none'} stroke={fill ? 'none' : 'currentColor'} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
+);
+const PLAY = 'M8 5.5v13l10.5-6.5z';
+const PAUSE = 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z';
+const SLIDERS = 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4';
+const KEYS = 'M3.5 7h17v10h-17zM7 10.5h.01M10.3 10.5h.01M13.6 10.5h.01M17 10.5h.01M8 14h8';
+
+export function App({ game }: { game: Game }) {
+  const s = useUi();
+  const { theme, textScale } = s.settings;
+  useEffect(() => {
+    const dark = theme === 'dark' || (theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.style.setProperty('--text', String(textScale));
+  }, [theme, textScale]);
+
+  if (s.phase === 'failed') return <Failed />;
+  return (
+    <>
+      <div className={`veil ${s.phase === 'loading' ? '' : 'veil-gone'}`} aria-hidden={s.phase !== 'loading'}>
+        <div className="loading">
+          <h1>{GAME_NAME}</h1>
+          <div className="bar" role="progressbar" aria-valuenow={Math.round(s.progress * 100)}><i style={{ width: `${s.progress * 100}%` }} /></div>
+          <p>{s.step}</p>
+        </div>
+      </div>
+      {s.phase === 'ready' && <Welcome game={game} />}
+      {s.phase === 'playing' && !s.hidden && (
+        <>
+          <div className={`dot ${s.prompt ? 'dot-on' : ''}`} />
+          {s.prompt && (
+            <button className="prompt" onPointerDown={(e) => { e.stopPropagation(); game.use(); }}>
+              {!s.touch && <kbd>E</kbd>}{s.prompt}
+            </button>
+          )}
+          <Time game={game} />
+          <nav className="corner">
+            <IconButton label="Controls" on={s.panel === 'keys'} onClick={() => s.set({ panel: s.panel === 'keys' ? 'none' : 'keys' })}><Icon d={KEYS} /></IconButton>
+            <IconButton label="Settings" on={s.panel === 'settings'} onClick={() => s.set({ panel: s.panel === 'settings' ? 'none' : 'settings' })}><Icon d={SLIDERS} /></IconButton>
+          </nav>
+          {s.panel === 'settings' && <SettingsPanel />}
+          {s.panel === 'keys' && <KeysPanel />}
+          {s.touch && <Stick game={game} />}
+        </>
+      )}
+      {s.overlay && s.stats && <Overlay />}
+    </>
+  );
+}
+
+function Failed() {
+  const { error } = useUi();
+  return (
+    <div className="veil"><div className="card welcome">
+      <h2>The game could not start</h2>
+      <p>This browser could not open a 3D view. A current version of Chrome, Edge, Safari or Firefox on a computer with graphics turned on should work.</p>
+      <p className="faint">{error}</p>
+      <button className="primary" onClick={() => location.reload()}>Try again</button>
+    </div></div>
+  );
+}
+
+function Welcome({ game }: { game: Game }) {
+  const { touch } = useUi();
+  return (
+    <div className="card welcome">
+      <h2>{GAME_NAME}</h2>
+      <p>A small house on a quiet lot. Walk around, open the door, turn on a lamp, and move the sun to see how the light changes the room.</p>
+      <button className="primary" autoFocus onClick={() => game.play()}>Step inside</button>
+      <p className="faint">{touch ? 'Left thumb to walk, right thumb to look' : 'W A S D to walk, mouse to look, E to use things, Esc to free the mouse'}</p>
+    </div>
+  );
+}
+
+function IconButton({ label, on, onClick, children }: { label: string; on?: boolean; onClick: () => void; children: ReactNode }) {
+  return <button className={`icon ${on ? 'icon-on' : ''}`} aria-label={label} aria-pressed={on} title={label} onClick={onClick}>{children}</button>;
+}
+
+function Time({ game }: { game: Game }) {
+  const { hour, speed, room } = useUi();
+  return (
+    <section className="card time" aria-label="Time of day">
+      <IconButton label={speed ? 'Hold the time' : 'Let time pass'} onClick={() => game.setSpeed(speed ? 0 : 0.1)}><Icon d={speed ? PAUSE : PLAY} fill /></IconButton>
+      <div className="time-main">
+        <div className="time-row"><strong>{clock(hour)}</strong><span>{room || 'Outside'}</span></div>
+        <input type="range" min={0} max={23.98} step={0.02} value={hour} aria-label="Time of day" aria-valuetext={clock(hour)} onChange={(e) => game.setHour(Number(e.target.value))} />
+      </div>
+    </section>
+  );
+}
+
+function Row({ label, value, children }: { label: string; value?: string; children: ReactNode }) {
+  return <label className="row"><span className="row-top"><span>{label}</span>{value && <span className="faint">{value}</span>}</span>{children}</label>;
+}
+
+function SettingsPanel() {
+  const { settings: v, setting, set } = useUi();
+  const range = (key: 'eyeHeight' | 'fov' | 'brightness' | 'sensitivity' | 'textScale', min: number, max: number, step: number) => (
+    <input type="range" min={min} max={max} step={step} value={v[key]} onChange={(e) => setting({ [key]: Number(e.target.value) })} />
+  );
+  return (
+    <aside className="card panel" aria-label="Settings">
+      <header><h3>Settings</h3><button className="text" onClick={() => set({ panel: 'none' })}>Done</button></header>
+      <Row label="Picture quality">
+        <select value={v.quality} onChange={(e) => setting({ quality: e.target.value as never })}>
+          <option value="auto">Automatic</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option>
+        </select>
+      </Row>
+      <Row label="Brightness" value={v.brightness === 0 ? 'Normal' : `${v.brightness > 0 ? '+' : ''}${v.brightness.toFixed(1)}`}>{range('brightness', -1.5, 1.5, 0.1)}</Row>
+      <Row label="Eye height" value={v.metric ? `${v.eyeHeight.toFixed(2)} m` : feet(v.eyeHeight)}>{range('eyeHeight', 1.2, 1.95, 0.01)}</Row>
+      <Row label="Field of view" value={`${v.fov}°`}>{range('fov', 45, 85, 1)}</Row>
+      <Row label="Look speed" value={`${v.sensitivity.toFixed(1)}×`}>{range('sensitivity', 0.3, 2.5, 0.1)}</Row>
+      <Row label="Text size" value={`${Math.round(v.textScale * 100)}%`}>{range('textScale', 0.9, 1.4, 0.05)}</Row>
+      <Row label="Appearance">
+        <select value={v.theme} onChange={(e) => setting({ theme: e.target.value as never })}><option value="auto">Match my device</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      </Row>
+      <label className="check"><input type="checkbox" checked={v.headBob} onChange={(e) => setting({ headBob: e.target.checked })} />Walking motion</label>
+      <label className="check"><input type="checkbox" checked={v.metric} onChange={(e) => setting({ metric: e.target.checked })} />Metric units</label>
+      <button className="text" onClick={() => setting(DEFAULTS)}>Reset to defaults</button>
+    </aside>
+  );
+}
+
+function KeysPanel() {
+  const { set } = useUi();
+  const keys: [string, string][] = [['W A S D', 'Walk'], ['Mouse', 'Look around'], ['E or click', 'Use what you are looking at'], ['Shift', 'Walk faster'], ['C', 'Crouch, or go down when flying'], ['Space', 'Jump, or go up when flying'], ['F', 'Fly or walk'], ['H', 'Hide everything but the world'], ['`', 'Performance readout'], ['Esc', 'Free the mouse']];
+  return (
+    <aside className="card panel" aria-label="Controls">
+      <header><h3>Controls</h3><button className="text" onClick={() => set({ panel: 'none' })}>Done</button></header>
+      <dl className="keys">{keys.map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}</dl>
+    </aside>
+  );
+}
+
+function Overlay() {
+  const s = useUi((u) => u.stats)!;
+  const rows: [string, string][] = [
+    ['Frames per second', s.fps.toFixed(0)], ['Slowest frame', `${s.ms.toFixed(1)} ms`], ['GPU time', s.gpu === null ? 'not available' : `${s.gpu.toFixed(1)} ms`],
+    ['Draw calls', String(s.calls)], ['Triangles', s.triangles.toLocaleString()], ['Geometries', String(s.geometries)], ['Textures', String(s.textures)],
+    ['GPU memory', s.memory === null ? 'unknown' : `${s.memory.toFixed(0)} MB`], ['Renderer', s.backend], ['Quality', s.quality], ['Pixels', s.pixels], ['Bounced light', s.light], ['Position', s.position],
+  ];
+  return <table className="card overlay"><tbody>{rows.map(([k, v]) => <tr key={k}><th>{k}</th><td>{v}</td></tr>)}</tbody></table>;
+}
+
+function Stick({ game }: { game: Game }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [knob, setKnob] = useState({ x: 0, y: 0 });
+  const move = (e: React.PointerEvent) => {
+    const r = ref.current!.getBoundingClientRect();
+    let x = (e.clientX - r.left - r.width / 2) / (r.width / 2);
+    let y = (e.clientY - r.top - r.height / 2) / (r.height / 2);
+    const l = Math.max(1, Math.hypot(x, y));
+    x /= l; y /= l;
+    setKnob({ x, y });
+    game.controls.stick = { x, y };
+  };
+  const end = () => { setKnob({ x: 0, y: 0 }); game.controls.stick = { x: 0, y: 0 }; };
+  return (
+    <div className="stick" ref={ref} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); move(e); }} onPointerMove={(e) => e.buttons && move(e)} onPointerUp={end} onPointerCancel={end}>
+      <i style={{ transform: `translate(${knob.x * 34}px, ${knob.y * 34}px)` }} />
+    </div>
+  );
+}

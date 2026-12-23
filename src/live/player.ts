@@ -1,0 +1,213 @@
+import { Box3, Line3, Matrix4, PerspectiveCamera, Ray, Vector3, type BufferGeometry } from 'three/webgpu';
+import { MeshBVH } from 'three-mesh-bvh';
+
+export interface Input {
+  forward: number;
+  right: number;
+  up: number;
+  run: boolean;
+  crouch: boolean;
+  jump: boolean;
+}
+
+/** A box that moves, such as a door leaf. */
+export interface MovingBox {
+  matrix: Matrix4;
+  center: [number, number, number];
+  size: [number, number, number];
+}
+
+const RADIUS = 0.23;
+/** Anything lower than this is a step, not a wall. */
+const STEP = 0.34;
+const _v = new Vector3();
+const _w = new Vector3();
+const _inv = new Matrix4();
+
+/**
+ * Walking. The body is a capsule held above step height, so thresholds and
+ * stairs never catch it; the feet follow the ground separately.
+ */
+export class Player {
+  readonly feet = new Vector3(0, 0, 0);
+  readonly velocity = new Vector3();
+  yaw = 0;
+  pitch = 0;
+  eyeHeight = 1.68;
+  flying = false;
+  grounded = true;
+  private bvh: MeshBVH | null = null;
+  private eye = 1.68;
+  private smoothY = 0;
+  private bobPhase = 0;
+  private bobSize = 0;
+  headBob = true;
+  /** Set by seats and beds; the camera eases here instead of standing. */
+  rest: { position: Vector3; yaw: number; pitch: number } | null = null;
+  private restBlend = 0;
+  boxes: MovingBox[] = [];
+  readonly bounds = new Box3(new Vector3(-60, -5, -60), new Vector3(60, 80, 60));
+
+  setWorld(geometry: BufferGeometry): void {
+    this.bvh = new MeshBVH(geometry);
+  }
+
+  place(x: number, z: number, yaw: number, y = 2): void {
+    this.feet.set(x, y, z);
+    this.yaw = yaw;
+    this.pitch = 0;
+    this.velocity.set(0, 0, 0);
+    this.feet.y = this.groundBelow(y + 0.5) ?? 0;
+    this.smoothY = this.feet.y;
+  }
+
+  look(dx: number, dy: number): void {
+    this.yaw -= dx;
+    this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - dy));
+  }
+
+  private groundBelow(fromY: number): number | null {
+    if (!this.bvh) return null;
+    let best: number | null = null;
+    // Five feelers so the edge of a step is noticed before the middle of the foot is over it.
+    for (const [ox, oz] of [[0, 0], [0.12, 0], [-0.12, 0], [0, 0.12], [0, -0.12]] as const) {
+      const hit = this.bvh.raycastFirst(new Ray(new Vector3(this.feet.x + ox, fromY, this.feet.z + oz), new Vector3(0, -1, 0)), 2);
+      if (hit && (best === null || hit.point.y > best)) best = hit.point.y;
+    }
+    return best;
+  }
+
+  private pushOut(height: number): void {
+    const seg = new Line3();
+    const box = new Box3();
+    const lo = this.flying ? RADIUS : STEP + RADIUS;
+    for (let pass = 0; pass < 3; pass++) {
+      seg.start.set(this.feet.x, this.feet.y + lo, this.feet.z);
+      seg.end.set(this.feet.x, this.feet.y + Math.max(lo + 0.05, height - RADIUS + 0.1), this.feet.z);
+      box.makeEmpty().expandByPoint(seg.start).expandByPoint(seg.end).expandByScalar(RADIUS);
+      const start = seg.start.clone();
+      this.bvh?.shapecast({
+        intersectsBounds: (b) => b.intersectsBox(box),
+        intersectsTriangle: (tri) => {
+          const d = tri.closestPointToSegment(seg, _v, _w);
+          if (d < RADIUS) {
+            const push = _w.clone().sub(_v);
+            if (d < 1e-5) return false;
+            push.multiplyScalar((RADIUS - d) / d);
+            if (!this.flying) push.y = 0;
+            seg.start.add(push);
+            seg.end.add(push);
+          }
+          return false;
+        },
+      });
+      const moved = seg.start.clone().sub(start);
+      for (const b of this.boxes) {
+        // In the box's own frame the capsule is a circle against a rectangle.
+        const p = new Vector3(this.feet.x + moved.x, this.feet.y + 1, this.feet.z + moved.z).applyMatrix4(_inv.copy(b.matrix).invert());
+        p.sub(new Vector3(...b.center));
+        if (Math.abs(p.y) > b.size[1] / 2 + 0.4) continue;
+        const q = new Vector3(Math.max(-b.size[0] / 2, Math.min(b.size[0] / 2, p.x)), p.y, Math.max(-b.size[2] / 2, Math.min(b.size[2] / 2, p.z)));
+        const gap = p.clone().sub(q);
+        const d = gap.length();
+        if (d < RADIUS && d > 1e-5) {
+          gap.multiplyScalar((RADIUS - d) / d).transformDirection(b.matrix).multiplyScalar(RADIUS - d);
+          moved.add(gap);
+        }
+      }
+      if (moved.lengthSq() < 1e-10) break;
+      this.feet.add(moved);
+    }
+  }
+
+  update(dt: number, input: Input): void {
+    dt = Math.min(dt, 0.05);
+    const wants = Math.hypot(input.forward, input.right) > 0.05 || input.jump;
+    if (this.rest) {
+      if (wants) this.stand();
+      else {
+        this.restBlend = Math.min(1, this.restBlend + dt / 0.9);
+        return;
+      }
+    }
+    if (this.restBlend > 0) this.restBlend = Math.max(0, this.restBlend - dt / 0.6);
+
+    const speed = (this.flying ? 6 : input.crouch ? 0.9 : 1.55) * (input.run ? 2.5 : 1);
+    const len = Math.max(1, Math.hypot(input.forward, input.right));
+    const f = input.forward / len;
+    const r = input.right / len;
+    const s = Math.sin(this.yaw);
+    const c = Math.cos(this.yaw);
+    const tx = (-s * f + c * r) * speed;
+    const tz = (-c * f - s * r) * speed;
+    const grip = 1 - Math.exp(-dt * (this.grounded || this.flying ? 11 : 2));
+    this.velocity.x += (tx - this.velocity.x) * grip;
+    this.velocity.z += (tz - this.velocity.z) * grip;
+
+    const height = (input.crouch && !this.flying ? 1.1 : this.eyeHeight) + 0.1;
+    if (this.flying) {
+      const lift = input.up + (f * Math.sin(this.pitch));
+      this.velocity.y += (lift * speed - this.velocity.y) * grip;
+    } else {
+      this.velocity.y -= 9.81 * dt;
+      if (input.jump && this.grounded) this.velocity.y = 3.1;
+    }
+    // Small moves, so running never passes through a thin wall.
+    const steps = Math.max(1, Math.ceil((this.velocity.length() * dt) / 0.12));
+    for (let i = 0; i < steps; i++) {
+      this.feet.addScaledVector(this.velocity, dt / steps);
+      this.pushOut(height);
+    }
+    this.feet.clamp(this.bounds.min, this.bounds.max);
+
+    if (!this.flying) {
+      const g = this.groundBelow(this.feet.y + STEP + 0.12);
+      const drop = g === null ? Infinity : this.feet.y - g;
+      if (drop <= 0.001 || (this.grounded && this.velocity.y <= 0 && drop < STEP)) {
+        this.feet.y = g!;
+        this.velocity.y = Math.max(0, this.velocity.y);
+        this.grounded = this.velocity.y <= 0;
+      } else this.grounded = false;
+    } else this.grounded = false;
+
+    this.smoothY += (this.feet.y - this.smoothY) * (this.flying || !this.grounded ? 1 : 1 - Math.exp(-dt * 14));
+    const eye = input.crouch && !this.flying ? 1.0 : this.eyeHeight;
+    this.eye += (eye - this.eye) * (1 - Math.exp(-dt * 10));
+    const moving = this.grounded ? Math.hypot(this.velocity.x, this.velocity.z) : 0;
+    this.bobPhase += moving * dt * 4.1;
+    this.bobSize += ((this.headBob ? Math.min(1, moving / 1.5) : 0) - this.bobSize) * (1 - Math.exp(-dt * 6));
+  }
+
+  sit(position: Vector3, yaw: number, pitch = 0): void {
+    this.rest = { position, yaw, pitch };
+    this.yaw = yaw;
+    this.pitch = pitch;
+    this.velocity.set(0, 0, 0);
+  }
+
+  stand(): void {
+    this.rest = null;
+  }
+
+  private lastRest = new Vector3();
+  private eyePosition(): Vector3 {
+    const side = Math.cos(this.bobPhase * 0.5) * 0.006 * this.bobSize;
+    return new Vector3(
+      this.feet.x + Math.cos(this.yaw) * side,
+      this.smoothY + this.eye + Math.sin(this.bobPhase) * 0.011 * this.bobSize,
+      this.feet.z - Math.sin(this.yaw) * side,
+    );
+  }
+
+  apply(camera: PerspectiveCamera): void {
+    const p = this.eyePosition();
+    if (this.rest) this.lastRest.copy(this.rest.position);
+    if (this.restBlend > 0) {
+      const k = this.restBlend * this.restBlend * (3 - 2 * this.restBlend);
+      p.lerp(this.lastRest, k);
+    }
+    camera.position.copy(p);
+    camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
+  }
+}
+
