@@ -82,7 +82,7 @@ export class Grounds {
     const far = smoothstep(0.002, 0.05, fwidth(uv().x));
     m.opacityNode = c.a;
     m.alphaTestNode = mix(0.42, 0.3, far);
-    m.colorNode = c.rgb.mul(v.rgb).mul(vec3(0.74, 0.76, 0.7));
+    m.colorNode = c.rgb.mul(v.rgb).mul(vec3(0.62, 0.86, 0.52));
     m.aoNode = v.a;
     // The normal set on the model describes the whole crown; both faces of a card share it.
     m.normalNode = select(frontFacing, normalView, normalView.negate());

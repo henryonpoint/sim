@@ -11,15 +11,15 @@ const {
 
 const TILE = 1;
 /** Tips and roots, shared by the blades and the ground under them so the two meet without a line. */
-const TIP = vec3(0.118, 0.172, 0.040);
-const ROOT = vec3(0.040, 0.062, 0.018);
+const TIP = vec3(0.100, 0.205, 0.036);
+const ROOT = vec3(0.034, 0.080, 0.018);
 
 /** Slow patches of lusher, drier and thinner lawn. */
 export function lawnTone(noise: Texture, p: N): N {
   const a = texture(noise, p.mul(1 / 17)).x;
   const b = texture(noise, p.mul(1 / 3.7).add(0.37)).y;
   const dry = smoothstep(0.52, 0.95, a.mul(0.6).add(b.mul(0.5)));
-  return mix(vec3(0.94, 1.0, 0.92), vec3(1.42, 1.18, 1.05), dry).mul(b.mul(0.34).add(0.83));
+  return mix(vec3(0.94, 1.0, 0.92), vec3(1.22, 1.12, 0.95), dry).mul(b.mul(0.34).add(0.83));
 }
 export const lawnGround = (noise: Texture, p: N): N => mix(ROOT, TIP, 0.52).mul(lawnTone(noise, p));
 

@@ -13,6 +13,7 @@ import { QUALITY, type Quality, type QualityName } from './quality';
 import { Sky } from './sky';
 import { Textures } from './textures';
 import t, { type N } from './tsl';
+import { STYLE } from '../config';
 
 const { Fn, Loop, builtinAOContext, float, log2, max, mix, mrt, normalView, packNormalToRGB, pass, sample, screenUV, texture, unpackRGBToNormal, uv, renderOutput, vec2, vec3, vec4, velocity, uniform } = t;
 
@@ -148,9 +149,9 @@ export class Engine {
     // Film look: tone mapping first, then a touch of contrast and color, as a photographer would.
     this.pipeline.outputColorTransform = false;
     const shown = renderOutput(q.bloom ? vec4(exposed.rgb.add(glare.rgb), 1) : exposed).toVar();
-    const curve = mix(shown.rgb, shown.rgb.mul(shown.rgb).mul(float(3).sub(shown.rgb.mul(2))), 0.42).toVar();
+    const curve = mix(shown.rgb, shown.rgb.mul(shown.rgb).mul(float(3).sub(shown.rgb.mul(2))), STYLE.contrast).toVar();
     const gray = curve.dot(vec3(0.2126, 0.7152, 0.0722));
-    this.pipeline.outputNode = vec4(mix(vec3(gray), curve, 1.14).clamp(0, 1), 1);
+    this.pipeline.outputNode = vec4(mix(vec3(gray), curve, STYLE.saturation).clamp(0, 1), 1);
 
     // A tiny picture of the scene's brightness, read back a few times a second.
     const src = scenePass.getTextureNode();
@@ -195,7 +196,9 @@ export class Engine {
       this.sun.color.setRGB(0.62, 0.75, 1);
       this.sun.intensity = 0.0035 * (this.sky as N).night.value;
     } else {
-      this.sun.color.setRGB(sun[0] / peak, sun[1] / peak, sun[2] / peak);
+      // Low sun is softened toward white, so evenings glow without turning grass to straw.
+      const soft = (v: number) => v / peak + (1 - v / peak) * STYLE.softSun;
+      this.sun.color.setRGB(soft(sun[0]), soft(sun[1]), soft(sun[2]));
       this.sun.intensity = peak;
     }
     return true;

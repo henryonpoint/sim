@@ -5,6 +5,7 @@ import type { AmbientField } from './ambient';
 import { ClothMaterial } from './cloth';
 import type { Textures } from './textures';
 import t, { type N } from './tsl';
+import { STYLE } from '../config';
 
 const {
   Fn, abs, attribute, color, float, floor, fract, fwidth, hash, max, min, mix, normalMap, positionWorld, select, sign, smoothstep, sqrt, texture, uv, vec2, vec3, dFdx, dFdy,
@@ -121,7 +122,7 @@ export class Materials {
 
   private wear(scale: number, at: N = null): N {
     const p = positionWorld;
-    return texture(this.textures.noise, at ?? vec2(p.x.add(p.z), p.y.add(p.z.mul(0.37))).mul(1 / scale));
+    return mix(float(0.5), texture(this.textures.noise, at ?? vec2(p.x.add(p.z), p.y.add(p.z.mul(0.37))).mul(1 / scale)), STYLE.wear);
   }
 
   private surface(m: MeshPhysicalNodeMaterial, spec: MaterialSpec, f: Finish, tint: Color, rough: number): void {
@@ -135,7 +136,7 @@ export class Materials {
     };
     const nMap = this.textures.get(`${spec.maps}-n`);
     const cMap = NO_COLOR.has(spec.maps!) ? null : this.textures.get(`${spec.maps}-c`);
-    const bump = spec.bump ?? 1;
+    const bump = (spec.bump ?? 1) * STYLE.relief;
     // Packed as slope x, slope y, roughness; the third direction is worked out here.
     const slope = (s: N, k: number | N = 1): N => s.xy.mul(2).sub(1).mul(bump).mul(k);
     const asNormal = (xy: N): N => normalMap(vec3(xy, sqrt(max(float(1).sub(xy.dot(xy)), 0.05))).mul(0.5).add(0.5));
@@ -199,7 +200,7 @@ export class Materials {
       const s = texture(nMap, vec2(p.y, p.x).div(size).add(vec2(hash(row.add(40)), hash(row.add(90)))));
       const w = this.wear(3.7);
       const xy = slope(s);
-      const dirt = smoothstep(0.9, 0.1, positionWorld.y).mul(w.z).mul(0.22);
+      const dirt = smoothstep(0.9, 0.1, positionWorld.y).mul(w.z).mul(0.22 * STYLE.wear);
       m.colorNode = mix(base.mul(hash(row.add(7)).sub(0.5).mul(0.05).add(1)).mul(w.x.sub(0.5).mul(0.12).add(1)), color(0x6f6553), dirt);
       m.normalNode = asNormal(vec2(xy.y, xy.x));
       m.roughnessNode = float(rough).add(w.y.sub(0.5).mul(0.2)).add(relief(s).sub(0.5).mul(0.15));
