@@ -90,7 +90,7 @@ function Welcome({ game }: { game: Game }) {
   return (
     <div className="card welcome">
       <h2>{GAME_NAME}</h2>
-      <p>Draw your own house from above, then step inside and walk through it. Start with this cottage, or open My homes for an empty lot.</p>
+      <p>Draw your own house from above, then step inside and walk through it. Start here, or open My homes for a villa, a modern home or an empty lot.</p>
       <div className="pair"><button className="primary" autoFocus onClick={() => game.play()}>Step inside</button>
         <button className="quiet" onClick={() => { useUi.getState().set({ phase: 'playing' }); game.build(); }}>Start building</button></div>
       <p className="faint">{touch ? 'Left thumb to walk, right thumb to look' : 'W A S D to walk, Shift to run, mouse to look, V to change the view, E to use things'}</p>

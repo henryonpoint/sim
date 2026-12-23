@@ -1,5 +1,6 @@
 import { Matrix4 } from 'three/webgpu';
 import type { Finish, Vec2 } from '../model/types';
+import { GARDEN } from './garden';
 import { Kit, curve } from './kit';
 
 type V3 = [number, number, number];
@@ -268,4 +269,5 @@ export const FURNITURE: Record<string, (k: Kit, f: F, p: Record<string, number>)
     k.turned(f.shade!, [[0.0485, 0.2], [0.0705, 0.05]], [0, 0, 0.1], 32);
     k.turned({ material: 'bulb' }, [[0.011, 0.07], [0.014, 0.085], [0.027, 0.115], [0.022, 0.14], [0.0001, 0.148]], [0, 0, 0.1], 18);
   },
+  ...GARDEN,
 };

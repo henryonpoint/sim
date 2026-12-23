@@ -1,5 +1,6 @@
 import { ITEMS, middle } from '../catalog/items';
-import { contains, detectRooms, type DetectedRoom } from '../model/rooms';
+import { covered, isOpen, spaces } from '../model/outdoors';
+import { contains, detectRooms, type DetectedRoom, roomHas } from '../model/rooms';
 import type { Level, PlacedObject, Vec2, Wall } from '../model/types';
 
 type Spot = Pick<PlacedObject, 'position' | 'rotation'>;
@@ -134,6 +135,8 @@ function faceOf(l: Level, o: PlacedObject): Face | null {
   const n = turn([0, 1], o.rotation);
   let best: Face | null = null;
   for (const [id, wall] of Object.entries(l.walls)) {
+    // Nothing hangs on columns or a railing.
+    if (flat && isOpen(wall)) continue;
     const [a, b] = [l.nodes[wall.a]!, l.nodes[wall.b]!];
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const x: Vec2 = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
@@ -152,6 +155,7 @@ function faceOf(l: Level, o: PlacedObject): Face | null {
 function nearFace(l: Level, o: PlacedObject, n: Vec2): Face | null {
   let best: Face | null = null;
   for (const [id, wall] of Object.entries(l.walls)) {
+    if (isOpen(wall)) continue;
     const [a, b] = [l.nodes[wall.a]!, l.nodes[wall.b]!];
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const x: Vec2 = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
@@ -164,25 +168,39 @@ function nearFace(l: Level, o: PlacedObject, n: Vec2): Face | null {
   return best;
 }
 
+/** Tells whether a spot is in a terrace or balcony with no roof. */
+function underSky(l: Level): (p: Vec2) => boolean {
+  let open: DetectedRoom[] | null = null;
+  const find = () => { if (!Object.values(l.walls).some(isOpen)) return []; const s = spaces(l); return s.rooms.filter((r, i) => s.outdoor[i] && !covered(l, r, l.rooms.find((f) => roomHas(r, f.anchor)))); };
+  return (p) => (open ??= find()).some((r) => roomHas(r, p));
+}
+
 /** After walls or heights change, furniture keeps its place: against its wall, under the ceiling, out of the walls. */
 export function follow(before: Level, l: Level, lawn: number | null = null): void {
   const held = new Set<string>();
+  const [sky, sky0] = [underSky(l), underSky(before)];
   for (const [id, o] of Object.entries(l.objects)) {
     const spec = ITEMS[o.item];
     const old = before.objects[id];
     if (!spec) continue;
-    if (spec.mount === 'ceiling') { o.position[1] = l.wallHeight; continue; }
+    if (spec.mount === 'ceiling') {
+      const at: Vec2 = [o.position[0], o.position[2]];
+      // No ceiling, no ceiling lamp.
+      if (sky(at) && !sky0(at)) delete l.objects[id]; else o.position[1] = l.wallHeight;
+      continue;
+    }
     if (spec.mount === 'wall') { const top = middle(o.item)[1] + spec.size[1]! / 2; if (spec.category && before.wallHeight !== l.wallHeight) o.position[1] = Math.max(0, Math.min(o.position[1], l.wallHeight - top - 0.02)); }
     // Something the edit itself put down stays where it was put.
     if (!old || held.has(id) || JSON.stringify(old.position) !== JSON.stringify(o.position) || old.rotation !== o.rotation) continue;
     const was = faceOf(before, old);
     if (!was || (l.walls[was.id] && faceOf(l, o)?.wall.thickness === was.wall.thickness)) continue;
-    const w = l.walls[was.id];
+    const hung = spec.mount === 'wall' || /^curtain/.test(o.item);
+    const w = hung && l.walls[was.id] && isOpen(l.walls[was.id]!) ? undefined : l.walls[was.id];
     const [a, b] = w ? [l.nodes[w.a]!, l.nodes[w.b]!] : [null, null];
     if (!w || !a || !b) {
       if (faceOf(l, o)) continue;
       // Its wall is gone. What hung there comes down; what stood there stays standing.
-      if (spec.mount === 'wall' || /^curtain/.test(o.item)) { for (const k of riders(l, id)) l.objects[k]!.position[1] = 0; delete l.objects[id]; }
+      if (hung) { for (const k of riders(l, id)) l.objects[k]!.position[1] = 0; delete l.objects[id]; }
       continue;
     }
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;

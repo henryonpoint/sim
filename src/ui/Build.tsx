@@ -9,7 +9,8 @@ import { fitOpening, findOpening } from '../edit/plan';
 import { useEdit, type OpeningKind, type PaintWhere, type Tool } from '../edit/state';
 import { area, length, readLength } from '../edit/units';
 import { TEMPLATES, type Game } from '../game';
-import type { Finish, RoomFinish } from '../model/types';
+import { covered, isOpen, WALL_STYLES, canOpen } from '../model/outdoors';
+import type { Finish, Roof, RoomFinish, WallType } from '../model/types';
 import { dist } from '../model/walls';
 import { homes, type HomeEntry } from '../storage/homes';
 import { PlanOverlay } from './overlay';
@@ -115,7 +116,9 @@ function Picture({ k }: { k: OpeningKind }) {
   const wide = k.width > 1.3;
   const [nx, ny] = k.grid ?? [1, 1];
   const lines: string[] = [];
-  const panes = k.style === 'casement' ? Math.max(1, Math.round(k.width / 0.75)) : wide && k.kind === 'door' ? 2 : 1;
+  const rise = k.top ? Math.min(w / 2, h * 0.45) : 0;
+  const shape = `M${x} ${y + h}V${y + rise}${rise ? `A${w / 2} ${rise} 0 0 1 ${x + w} ${y + rise}` : `H${x + w}`}V${y + h}Z`;
+  const panes = k.style === 'glazed' ? Math.max(1, Math.round(k.width / 1.3)) : k.style === 'slider' ? (k.width < 3.3 ? 2 : 4) : k.style === 'casement' ? Math.max(1, Math.round(k.width / 0.75)) : wide && k.kind === 'door' ? 2 : 1;
   const rows = k.style === 'double-hung' ? 2 : 1;
   for (let p = 0; p < panes; p++) {
     const px = x + (w * p) / panes;
@@ -126,11 +129,12 @@ function Picture({ k }: { k: OpeningKind }) {
   }
   if (rows === 2) lines.push(`M${x} ${y + h / 2}h${w}`);
   if (k.kind === 'window' || k.style === 'glass') for (let i = 1; i < ny * rows; i++) lines.push(`M${x} ${y + (h * i) / (ny * rows)}h${w}`);
-  const glass = k.kind === 'window' || k.style === 'glass';
+  const glass = k.kind === 'window' || k.style === 'glass' || k.style === 'slider';
   return (
     <svg viewBox="0 0 60 56" width="60" height="56" aria-hidden>
-      <rect x={x} y={y} width={w} height={h} rx="1" fill={glass ? 'var(--glass)' : k.kind === 'arch' ? 'none' : k.leaf} stroke={k.frame ?? 'var(--soft)'} strokeWidth={k.kind === 'arch' ? 2.4 : 1.6} />
-      <path d={lines.join('')} fill="none" stroke={glass ? k.frame ?? 'var(--soft)' : '#0005'} strokeWidth="1" />
+      {k.shutters && [x - 9, x + w + 1].map((q) => <rect key={q} x={q} y={y} width="8" height={h} rx="1" fill="#4f6656" />)}
+      <path d={shape} fill={glass ? 'var(--glass)' : k.kind === 'arch' ? 'none' : k.leaf} stroke={k.frame ?? 'var(--soft)'} strokeWidth={k.kind === 'arch' ? 2.4 : 1.6} />
+      <path d={lines.join('')} style={rise ? { clipPath: `path('${shape}')` } : undefined} fill="none" stroke={glass ? k.frame ?? 'var(--soft)' : '#0005'} strokeWidth="1" />
     </svg>
   );
 }
@@ -151,7 +155,7 @@ function Openings({ kind, metric }: { kind: 'door' | 'window'; metric: boolean }
   );
 }
 
-const SHELVES = ['Living', 'Bedroom', 'Dining', 'Kitchen', 'Bathroom', 'Study', 'Lighting', 'Rugs', 'Decor'];
+const SHELVES = ['Living', 'Bedroom', 'Dining', 'Kitchen', 'Bathroom', 'Study', 'Lighting', 'Rugs', 'Decor', 'Outside'];
 
 function Furnish({ game, metric }: { game: Game; metric: boolean }) {
   const s = useEdit();
@@ -264,7 +268,12 @@ function Inspector({ game, metric }: { game: Game; metric: boolean }) {
     const w = l.walls[p.id];
     if (!w) return null;
     title = 'Wall';
-    body = <><Fact name="Length" value={length(dist(l.nodes[w.a]!, l.nodes[w.b]!), metric)} /><Size label="Thickness" value={w.thickness} metric={metric} onSet={(m) => e.edit('wall thickness', (x) => { x.walls[p.id]!.thickness = Math.max(0.08, Math.min(0.6, m)); })} /></>;
+    const now = isOpen(w) ? w.type : 'solid';
+    const kinds: [WallType | 'solid', string][] = [['solid', 'Solid'], ['columns', 'Columns'], ['arches', 'Arches'], ['railing', 'Railing'], ['half', 'Low wall'], ...(s.level === 0 || now === 'open' ? [['open', 'Open edge'] as [WallType, string]] : [])];
+    body = <><small className="faint">Kind of wall</small>
+      <div className="segment wrap" role="group" aria-label="Kind of wall">{kinds.map(([t, n]) => <button key={t} aria-pressed={now === t} onClick={() => e.wallKind(p.id, t)}>{n}</button>)}</div>
+      {WALL_STYLES[w.type] && <><small className="faint">Style</small><div className="segment wrap" role="group" aria-label="Style">{WALL_STYLES[w.type]!.map((t) => <button key={t.id} aria-pressed={(w.style ?? WALL_STYLES[w.type]![0]!.id) === t.id} onClick={() => e.wallStyle(p.id, t.id)}>{t.name}</button>)}</div></>}
+      <Fact name="Length" value={length(dist(l.nodes[w.a]!, l.nodes[w.b]!), metric)} /><Size label="Thickness" value={w.thickness} metric={metric} onSet={(m) => e.edit('wall thickness', (x) => { x.walls[p.id]!.thickness = Math.max(0.08, Math.min(0.6, m)); })} /></>;
   } else if (p.kind === 'opening') {
     const f = findOpening(l, p.id);
     if (!f) return null;
@@ -274,10 +283,16 @@ function Inspector({ game, metric }: { game: Game; metric: boolean }) {
     const change = (fn: (x: typeof o) => void, label: string) => e.edit(label, (x) => { const g = findOpening(x, p.id)!; fn(g.opening); });
     const resize = (width: number) => { const w = l.walls[f.wall]!; const v = Math.max(0.4, Math.min(8, width)); const at = fitOpening(l, w, o.offset + o.width / 2, v, o.id); if (at === null) return e.say('There is not enough wall for that'); change((x) => { x.width = v; x.offset = at; }, 'opening width'); };
     const top = l.wallHeight - 0.06;
+    const within = e.space.inside.has(`${f.wall}left`) && e.space.inside.has(`${f.wall}right`);
     body = <>
       <Size label="Width" value={o.width} metric={metric} onSet={resize} />
-      <Size label="Height" value={o.height} metric={metric} onSet={(m) => change((x) => { x.height = Math.max(0.3, Math.min(top - x.sill, m)); }, 'opening height')} />
+      {!isOpen(l.walls[f.wall]!) && <Size label="Height" value={o.height} metric={metric} onSet={(m) => change((x) => { x.height = Math.max(0.3, Math.min(top - x.sill, m)); }, 'opening height')} />}
       {o.kind === 'window' && <Size label="Above floor" value={o.sill} metric={metric} onSet={(m) => change((x) => { x.sill = Math.max(0.02, Math.min(top - x.height, m)); }, 'sill height')} />}
+      {o.style !== 'gap' && o.style !== 'slider' && o.style !== 'glazed' && <div className="pair">
+        <button className="quiet" aria-pressed={o.top === 'round'} onClick={() => change((x) => { if (x.top) delete x.top; else x.top = 'round'; }, 'round top')}>Round top</button>
+        {o.kind !== 'arch' && !within && <button className="quiet" aria-pressed={!!o.shutters} onClick={() => change((x) => { if (x.shutters) delete x.shutters; else x.shutters = true; }, 'shutters')}>Shutters</button>}
+      </div>}
+      {o.shutters && !within && <><small className="faint">Shutter color</small><Colors palette="paint" value={o.finishes.shutter?.color ?? '#4f6656'} onPick={(color) => change((x) => { x.finishes.shutter = { material: 'door-paint', color }; }, 'shutter color')} /></>}
       {o.kind === 'door' && <><small className="faint">Door color</small><Colors palette="paint" value={o.finishes.leaf?.color ?? '#efece4'} onPick={(color) => change((x) => { x.finishes.leaf = { material: 'door-paint', color }; }, 'door color')} /></>}
       {o.kind === 'window' && <><small className="faint">Frame color</small><Colors palette="paint" value={o.finishes.frame?.color ?? '#efece4'} onPick={(color) => change((x) => { x.finishes.frame = { material: 'trim-paint', color }; }, 'frame color')} /></>}
     </>;
@@ -286,13 +301,16 @@ function Inspector({ game, metric }: { game: Game; metric: boolean }) {
     const doc = r && e.roomDoc(l, p.id);
     if (!r || !doc) return null;
     title = 'Room';
+    const out = e.space.outdoor[p.id]!;
+    const roofed = covered(l, r, doc);
     const set = (fn: (x: RoomFinish) => void, label: string) => e.edit(label, (x) => { const d = e.roomDoc(x, p.id); if (d) fn(d); });
     const paint = (where: PaintWhere) => { const cur: Finish = where === 'floor' ? doc.floor : l.walls[r.edges[0]!.wall]![r.edges[0]!.side]; e.setTool('paint'); s.set({ where, finish: { ...cur }, whole: true }); };
     body = <>
       <label className="size"><span>Name</span><input list="room-names" key={doc.name + p.id} defaultValue={doc.name} onBlur={(x) => { const name = x.target.value.trim(); if (name && name !== doc.name) set((d) => { d.name = name; }, 'name a room'); }} onKeyDown={(x) => x.key === 'Enter' && x.currentTarget.blur()} /></label>
       <datalist id="room-names">{ROOMS.map((n) => <option key={n} value={n} />)}</datalist>
       <Fact name="Area" value={area(r.area, metric)} />
-      <div className="pair"><button className="quiet" onClick={() => paint('inside')}>Walls</button><button className="quiet" onClick={() => paint('floor')}>Floor</button></div>
+      {out && (!roofed || canOpen(l, p.id, e.space)) && <div className="segment" role="group" aria-label="Cover">{([true, false] as const).map((v) => <button key={String(v)} aria-pressed={roofed === v} onClick={() => roofed !== v && set((d) => { d.sky = !v; }, v ? 'cover a terrace' : 'open to the sky')}>{v ? 'Covered' : 'Open sky'}</button>)}</div>}
+      <div className="pair">{!out && <button className="quiet" onClick={() => paint('inside')}>Walls</button>}<button className="quiet" onClick={() => paint('floor')}>Floor</button></div>
       <button className="primary" onClick={() => game.walk()}>Step into this room</button>
     </>;
   } else if (p.kind === 'stair') {
@@ -323,7 +341,10 @@ function Floors({ game, metric }: { game: Game; metric: boolean }) {
   const e = game.editor;
   const b = e.building;
   const [open, setOpen] = useState(false);
-  const roof = b.roofs[0];
+  const roof = b.roofs.find((r) => !r.low);
+  const lean = b.roofs.find((r) => r.low);
+  const main = (label: string, fn: (r: Roof) => void) => e.editBuilding(label, (x) => { for (const r of x.roofs) if (!r.low) fn(r); });
+  const lower = (type: 'none' | 'shed' | 'slab') => e.editBuilding('lower roofs', (x) => { const top = x.roofs.find((r) => !r.low)!; x.roofs = x.roofs.filter((r) => !r.low); if (type !== 'none') x.roofs.push({ ...structuredClone(top), id: 'low', low: true, type, pitch: Math.min(0.42, top.pitch) }); });
   const card = useRef<HTMLElement>(null);
   // The panel above keeps clear of this card however tall it gets.
   useEffect(() => {
@@ -345,12 +366,14 @@ function Floors({ game, metric }: { game: Game; metric: boolean }) {
       {open && <div className="more">
         <Size label="Ceiling height" value={e.level.wallHeight} metric={metric} onSet={(m) => e.setWallHeight(Math.max(2.1, Math.min(7, m)))} />
         {roof && <>
-          <div className="segment" role="group" aria-label="Roof shape">{(['gable', 'hip', 'flat'] as const).map((t) => <button key={t} aria-pressed={roof.type === t} onClick={() => e.editBuilding('roof shape', (x) => { for (const r of x.roofs) r.type = t; })}>{t[0]!.toUpperCase() + t.slice(1)}</button>)}</div>
-          {roof.type !== 'flat' && <>
+          <div className="segment" role="group" aria-label="Roof shape">{([['gable', 'Gable'], ['hip', 'Hip'], ['flat', 'Flat'], ['slab', 'Modern']] as const).map(([t, n]) => <button key={t} aria-pressed={roof.type === t} onClick={() => main('roof shape', (r) => { r.type = t; if (t === 'slab') r.overhang = Math.max(0.7, r.overhang); })}>{n}</button>)}</div>
+          {roof.type !== 'flat' && <Size label="Overhang" value={roof.overhang} metric={metric} onSet={(m) => main('roof overhang', (r) => { r.overhang = Math.max(0.1, Math.min(1.8, m)); })} />}
+          {roof.type !== 'flat' && roof.type !== 'slab' && <>
             <label className="row"><span className="row-top"><span>Roof steepness</span><span className="faint">{Math.round((Math.atan(roof.pitch) * 180) / Math.PI)}°</span></span>
-              <input type="range" min={0.15} max={1.2} step={0.05} defaultValue={roof.pitch} key={`p${roof.pitch}`} onPointerUp={(x) => { const v = Number(x.currentTarget.value); e.editBuilding('roof steepness', (y) => { for (const r of y.roofs) r.pitch = v; }); }} onKeyUp={(x) => { const v = Number(x.currentTarget.value); e.editBuilding('roof steepness', (y) => { for (const r of y.roofs) r.pitch = v; }); }} /></label>
-            {roof.type === 'gable' && <button className="quiet" onClick={() => e.editBuilding('turn the roof', (x) => { for (const r of x.roofs) r.ridge = r.ridge === 'x' ? 'z' : 'x'; })}>Turn the ridge</button>}
+              <input type="range" min={0.15} max={1.2} step={0.05} defaultValue={roof.pitch} key={`p${roof.pitch}`} onPointerUp={(x) => { const v = Number(x.currentTarget.value); main('roof steepness', (r) => { r.pitch = v; }); }} onKeyUp={(x) => { const v = Number(x.currentTarget.value); main('roof steepness', (r) => { r.pitch = v; }); }} /></label>
+            {roof.type === 'gable' && <button className="quiet" onClick={() => main('turn the roof', (r) => { r.ridge = r.ridge === 'x' ? 'z' : 'x'; })}>Turn the ridge</button>}
           </>}
+          {b.levels.length > 1 && <><small className="faint">Roofs on lower floors</small><div className="segment" role="group" aria-label="Roofs on lower floors">{([['none', 'Flat'], ['shed', 'Sloped'], ['slab', 'Modern']] as const).map(([t, n]) => <button key={t} aria-pressed={(lean?.type ?? 'none') === t} onClick={() => lower(t)}>{n}</button>)}</div></>}
         </>}
         {b.levels.length > 1 && <button className="quiet danger" onClick={() => e.removeFloor()}>Remove {name(s.level).toLowerCase()}</button>}
       </div>}

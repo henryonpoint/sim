@@ -1,9 +1,10 @@
 // Runs in the page kept open by tools/page.sh. Photographs catalog pieces for the Furnish panel.
 // `ids` (set before this) picks which; pictures land in shots/ as t-<id>.png and k-<id>.png (light and black backdrop), then tools/thumbs.py packs them.
 await page.setViewportSize({ width: 416, height: 312 });
-await page.addStyleTag({ content: '#app > *:not(canvas) , .topbar, .card, .welcome { display: none !important }' });
+await page.addStyleTag({ content: 'body *:not(:has(canvas)):not(canvas), .topbar, .card, .welcome { display: none !important }' });
 await page.evaluate(async () => {
   const g = game, e = g.engine;
+  for (const c of document.querySelectorAll('canvas, svg')) if (c !== e.renderer.domElement) c.style.setProperty('display', 'none', 'important');
   if (window.__studio) return;
   window.__studio = true; e.quality.bloom = false; e.buildPipeline();
   if (!g.building) g.build();
@@ -25,6 +26,7 @@ for (const id of ids) {
     window.__last?.removeFromParent();
     const o = await g.furnishings.ghost({ item: id, position: [0, 0, 0], rotation: 0 });
     window.__last = o;
+    if (ITEMS[id].fire) o.traverse((m) => { m.visible = true; });
     o.matrix.setPosition(0, 40, 0); o.updateMatrixWorld(true);
     const s = ITEMS[id];
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
@@ -39,7 +41,7 @@ for (const id of ids) {
     let far = 0; const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     for (const i of [-1, 1]) for (const j of [-1, 1]) for (const k of [-1, 1]) { const p = [(i * w) / 2, (j * h) / 2, (k * d) / 2]; far = Math.max(far, dot(p, dir) + Math.max(Math.abs(dot(p, right)) / (half * asp), Math.abs(dot(p, over)) / half)); }
     c.position.set(x + dir[0] * far, 40 + y + dir[1] * far, z + dir[2] * far); c.lookAt(x, 40 + y, z); c.updateProjectionMatrix(); c.updateMatrixWorld(true);
-    e.lamps.refreshShadows(); e.render(0.016); e.render(0.016);
+    e.lamps.refreshShadows(); e.sun.shadow.needsUpdate = true; e.render(0.016); e.sun.shadow.needsUpdate = true; e.render(0.016);
   }, id);
   await shot('t-' + id);
   await page.evaluate(() => { window.__back.value = 0; game.engine.render(0.016); });

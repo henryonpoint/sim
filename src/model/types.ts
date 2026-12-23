@@ -19,7 +19,8 @@ export interface Finish {
   roughness?: number;
 }
 
-export type WallType = 'exterior' | 'interior' | 'half' | 'glass' | 'railing' | 'retaining';
+/** `columns` to `open` make the space beside them a porch, terrace or balcony. See `outdoors.ts`. */
+export type WallType = 'exterior' | 'interior' | 'columns' | 'arches' | 'railing' | 'half' | 'open' | 'glass' | 'retaining';
 
 export interface Opening {
   id: Id;
@@ -30,6 +31,10 @@ export interface Opening {
   width: number;
   height: number;
   sill: number;
+  /** Left out: a flat head. Round heads take their curve out of the height. */
+  top?: 'round';
+  /** Louvered shutters on the outside. */
+  shutters?: boolean;
   /** Glass divisions per sash, columns then rows. */
   grid?: [number, number];
   hinge?: 'start' | 'end';
@@ -45,6 +50,8 @@ export interface Wall {
   thickness: number;
   height?: number;
   type: WallType;
+  /** How columns, arches or a railing are made. */
+  style?: string;
   /** Finish of each side, looking from node a to node b. */
   left: Finish;
   right: Finish;
@@ -59,6 +66,8 @@ export interface RoomFinish {
   ceiling: Finish;
   baseboard?: Finish;
   crown?: Finish;
+  /** Outdoor rooms only: open to the sky, or roofed over. Left out, columns and arches carry a roof. */
+  sky?: boolean;
 }
 
 export interface PlacedObject {
@@ -95,7 +104,10 @@ export interface Level {
 
 export interface Roof {
   id: Id;
-  type: 'gable' | 'hip' | 'shed' | 'flat';
+  /** `flat` stands behind a low wall, `slab` is a thin plate reaching past the walls, `shed` leans on the floor above. */
+  type: 'gable' | 'hip' | 'shed' | 'flat' | 'slab';
+  /** Over the parts of lower floors that nothing stands on. Left out: the roof on top. */
+  low?: boolean;
   /** Rise over run. */
   pitch: number;
   overhang: number;

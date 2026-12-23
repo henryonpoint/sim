@@ -27,7 +27,7 @@ const WOODS: Record<string, [number, number, number]> = { 'oak-solid': [0.5, 0.3
 
 interface Rough { material: string; color: [number, number, number]; position: number[]; index: number[] }
 
-interface Lamp { id: string; glow: Glow; level: Eased; power: { value: number }; full: number }
+interface Lamp { id: string; glow: Glow; level: Eased; power: { value: number }; full: number; flames: Object3D[] }
 
 /** Warm-to-cool color of a lamp, linear and scaled so its brightest part is 1. */
 function kelvin(k: number): Color {
@@ -257,6 +257,7 @@ export class Furnishings {
         const lit = lamp && JSON.stringify(finish) === shade;
         const name = finish.material === 'bulb' ? 'bulb' : lit ? 'shade' : finish.material;
         addMesh(geometry, name === 'bulb' ? this.bulb(lamp!, spec) : lit ? this.shade(lamp, spec, finish, place, false) : engine.materials.get(finish), name);
+        if (spec.fire && lit) { lamp.flames.push(group.children[group.children.length - 1]!); this.apply(lamp); }
       }
     } else if (spec.build) {
       for (const { finish, geometry } of BUILDERS[spec.build]!(o.params ?? {}, o.finishes ?? {}).build()) addMesh(geometry, engine.materials.get(finish), finish.material);
@@ -289,9 +290,12 @@ export class Furnishings {
     const [w, h, d] = spec.size as [number, number, number];
     const [ox, oz] = (spec.offset ?? [0, 0]) as [number, number];
     const box = { matrix: group.matrixWorld, center: middle(o.item), size: [w, h, d] as [number, number, number] };
+    if (spec.post) piece.solids.push(new BoxGeometry(spec.post, h, spec.post).translate(ox, h / 2, oz).applyMatrix4(place));
     if (spec.solid) {
       // Seats are walked around at knee height; backs and arms do not need their own shape for that.
-      piece.solids.push(new BoxGeometry(w * 0.94, h, d * 0.94).translate(ox, h / 2, oz).applyMatrix4(place));
+      const tall = spec.wall ?? h;
+      const k = spec.wall ? 1 : 0.94;
+      piece.solids.push(new BoxGeometry(w * k, tall, d * k).translate(ox, tall / 2, oz).applyMatrix4(place));
     }
     if (spec.seats) {
       const seats = spec.seats.map((s) => new Vector3(...(s as [number, number, number])).applyMatrix4(place));
@@ -319,7 +323,7 @@ export class Furnishings {
     }
     if (lamp) {
       piece.usables.push({
-        id, reach: 2.4, box, prompt: () => (lamp.level.target > 0.5 ? 'Turn off lamp' : 'Turn on lamp'),
+        id, reach: 2.4, box, prompt: () => (spec.fire ? (lamp.level.target > 0.5 ? 'Put out the fire' : 'Light the fire') : lamp.level.target > 0.5 ? 'Turn off lamp' : 'Turn on lamp'),
         use: (actor) => {
           lamp.level.target = lamp.level.target > 0.5 ? 0 : 1;
           this.bus.emit('thing:used', { id, actor, state: { on: lamp.level.target } });
@@ -339,7 +343,7 @@ export class Furnishings {
       position: new Vector3(...(l.at as [number, number, number])).applyMatrix4(place),
     };
     this.engine.lamps.glows.add(glow);
-    const lamp: Lamp = { id, glow, level: new Eased(o.state?.on ?? 0, 0.3), power: uniform(o.state?.on ?? 0), full };
+    const lamp: Lamp = { id, glow, level: new Eased(o.state?.on ?? 0, 0.3), power: uniform(o.state?.on ?? 0), full, flames: [] };
     this.apply(lamp);
     return lamp;
   }
@@ -368,6 +372,7 @@ export class Furnishings {
     const v = l.level.smooth;
     l.glow.value = v;
     l.power.value = v;
+    for (const m of l.flames) m.visible = v > 0.02;
   }
 
   colliders(): BufferGeometry[] {

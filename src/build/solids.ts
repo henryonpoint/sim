@@ -91,8 +91,12 @@ const CREASE = Math.cos((38 * Math.PI) / 180);
  * Runs a molding profile along a flat path with true mitered corners.
  * `up` is the surface normal the path lies on. Profile "out" is to the right of travel seen from above `up`.
  */
-export function sweep(s: MeshSink, f: Finish, profile: Profile, path: V3[], up: V3, closed = false, caps = true): void {
+export function sweep(s: MeshSink, f: Finish, profile: Profile, line: V3[], up: V3, closed = false, caps = true): void {
+  // The same point twice has no direction.
+  const apart = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) > 1e-6;
+  const path = line.filter((p, i) => (i ? apart(p, line[i - 1]!) : !closed || line.length < 2 || apart(p, line[line.length - 1]!)));
   const n = path.length;
+  if (n < 2) return;
   const dirs: V3[] = [];
   const lens = [0];
   const segs = closed ? n : n - 1;
@@ -110,7 +114,8 @@ export function sweep(s: MeshSink, f: Finish, profile: Profile, path: V3[], up: 
     const prev = closed ? outs[(i + segs - 1) % segs]! : outs[Math.max(0, i - 1)]!;
     const next = closed ? outs[i % segs]! : outs[Math.min(segs - 1, i)]!;
     const m: V3 = [prev[0] + next[0], prev[1] + next[1], prev[2] + next[2]];
-    const k = 2 / (m[0] ** 2 + m[1] ** 2 + m[2] ** 2);
+    // Where the path doubles back a true miter would never end.
+    const k = 2 / Math.max(0.1, m[0] ** 2 + m[1] ** 2 + m[2] ** 2);
     return [m[0] * k, m[1] * k, m[2] * k];
   };
   const place = (i: number, [o, u]: Vec2): V3 => {

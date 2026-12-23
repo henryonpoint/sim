@@ -90,6 +90,8 @@ select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid v
 .modes button { padding: 0 20px; height: 34px; border-radius: 8px; font-weight: 580; }
 .modes button[aria-pressed='true'], .segment button[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
 .segment { background: var(--wash); border-radius: 10px; }
+.segment.wrap { flex-wrap: wrap; }
+.segment.wrap button { flex: 1 1 30%; white-space: nowrap; }
 .segment button { flex: 1; padding: 6px 8px; border-radius: 7px; font-weight: 540; }
 .steps { display: flex; }
 .icon:disabled { opacity: 0.32; cursor: default; background: none; }

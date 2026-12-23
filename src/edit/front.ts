@@ -1,3 +1,5 @@
+import { ITEMS } from '../catalog/items';
+import { isOpen } from '../model/outdoors';
 import { contains, footprints } from '../model/rooms';
 import { doorSteps } from '../model/steps';
 import type { LotDoc, Vec2 } from '../model/types';
@@ -23,7 +25,8 @@ export function dressFront(lot: LotDoc): void {
   const own = lot.plants.filter((p) => !p.auto);
   if (own.some((p) => p.species === 'holly')) return;
   const doors = steps.map((q) => q.at);
-  const things = Object.values(ground.objects).filter((o) => o.position[1] < -0.1).map((o) => world([o.position[0], o.position[2]]));
+  const things = Object.values(ground.objects).filter((o) => o.position[1] < -0.1).map((o) => ({ at: world([o.position[0], o.position[2]]), turn: b.rotation + o.rotation, size: ITEMS[o.item]?.size ?? [1, 1, 1] }));
+  const near = (p: Vec2) => things.some((t) => { const [x, z] = [p[0] - t.at[0], p[1] - t.at[1]]; const [c, s] = [Math.cos(t.turn), Math.sin(t.turn)]; return Math.abs(x * c - z * s) < t.size[0]! / 2 + 0.6 && Math.abs(x * s + z * c) < t.size[2]! / 2 + 0.6; });
   // Glass that reaches the floor keeps its view.
   const low: Vec2[] = Object.values(ground.walls).flatMap((w) => {
     const [p, q] = [ground.nodes[w.a]!, ground.nodes[w.b]!];
@@ -37,11 +40,13 @@ export function dressFront(lot: LotDoc): void {
     if (len < 1.2 || Math.abs(q[1] - p[1]) > 0.05 * len) return;
     const mid: Vec2 = [(p[0] + q[0]) / 2, p[1] + 0.2];
     if (contains(h, mid)) return;
+    // An open porch or terrace keeps its view and its way out.
+    if (Object.values(ground.walls).some((w) => { if (!isOpen(w)) return false; const [u, v] = [world(ground.nodes[w.a]!), world(ground.nodes[w.b]!)]; return Math.abs(u[1] - p[1]) < 0.4 && Math.abs(v[1] - p[1]) < 0.4 && Math.min(u[0], v[0]) < Math.max(p[0], q[0]) - 0.3 && Math.max(u[0], v[0]) > Math.min(p[0], q[0]) + 0.3; })) return;
     const n = Math.floor((len - 0.6) / 0.92);
     for (let k = 0; k < n && hedge.length < 40; k++) {
       const x = Math.min(p[0], q[0]) + len / 2 + (k - (n - 1) / 2) * 0.92;
       const at: Vec2 = [Math.round(x * 1000) / 1000, Math.round((p[1] + 0.78) * 1000) / 1000];
-      if ([...doors, ...low].some((d) => Math.abs(d[0] - at[0]) < 1.25 && Math.abs(d[1] - at[1]) < 2) || things.some((t) => Math.hypot(t[0] - at[0], t[1] - at[1]) < 1.1) || houses.some((o) => contains(o, at))) continue;
+      if ([...doors, ...low].some((d) => Math.abs(d[0] - at[0]) < 1.25 && Math.abs(d[1] - at[1]) < 2) || near(at) || houses.some((o) => contains(o, at))) continue;
       const r = Math.abs(Math.sin(k * 12.9898 + 4.1) * 43758.5453) % 1;
       hedge.push({ species: 'holly', auto: true, position: at, scale: Math.round((0.68 + r * 0.2) * 100) / 100, rotation: Math.round(r * 62) / 10, variant: k % 2 });
     }

@@ -10,7 +10,7 @@ import type { LotDoc } from '../model/types';
 import { OUTDOORS, Sight } from './sight';
 import type { Bus } from '../sim/bus';
 
-export interface Door { id: string; key: string; leaves: { group: Group; at: Vector3; closed: Matrix4; angle: number; usable: Usable }[]; swing: Eased;
+export interface Door { id: string; key: string; leaves: { group: Group; at: Vector3; closed: Matrix4; angle: number; slide: number; usable: Usable }[]; swing: Eased;
   /** Opened by someone walking up to it, so it closes behind them. */
   auto: boolean; mid: Vector3 }
 
@@ -172,7 +172,7 @@ export class HouseView {
     this.block(g, part.blocker);
     g.matrixAutoUpdate = false;
     own.leaves.push({
-      group: g, at: new Vector3().setFromMatrixPosition(part.matrix), closed: part.matrix, angle: part.openAngle,
+      group: g, at: new Vector3().setFromMatrixPosition(part.matrix), closed: part.matrix, angle: part.openAngle, slide: part.slide ?? 0,
       usable: {
         id: part.id, reach: 2.1, box: { matrix: g.matrixWorld, center: part.center, size: part.size },
         prompt: () => (own.swing.target > 0.5 ? 'Close door' : 'Open door'),
@@ -191,7 +191,7 @@ export class HouseView {
 
   hang(d: Door): void {
     for (const l of d.leaves) {
-      l.group.matrix.copy(l.closed).multiply(new Matrix4().makeRotationY(l.angle * d.swing.smooth));
+      l.group.matrix.copy(l.closed).multiply(l.slide ? new Matrix4().makeTranslation(l.slide * d.swing.smooth, 0, 0) : new Matrix4().makeRotationY(l.angle * d.swing.smooth));
       l.group.matrixWorldNeedsUpdate = true;
       l.group.updateMatrixWorld(true);
     }

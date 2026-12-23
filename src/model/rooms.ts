@@ -171,3 +171,6 @@ function traceLoops(
   }
   return { rooms: inner, outer };
 }
+
+/** Whether a spot is in this room itself, not in one that stands in the middle of it. */
+export const roomHas = (r: Pick<DetectedRoom, 'polygon' | 'holes'>, p: Vec2): boolean => contains(r.polygon, p) && !r.holes.some((h) => contains(h, p));

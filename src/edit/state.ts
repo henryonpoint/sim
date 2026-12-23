@@ -42,5 +42,5 @@ export const useEdit = create<EditState>((set) => ({
   set: (p) => set(p),
 }));
 
-export interface OpeningKind { id: string; name: string; kind: Opening['kind']; style: string; width: number; height: number; sill: number; leaf?: string; frame?: string; grid?: [number, number] }
+export interface OpeningKind { id: string; name: string; kind: Opening['kind']; style: string; width: number; height: number; sill: number; leaf?: string; frame?: string; grid?: [number, number]; top?: 'round'; shutters?: boolean }
 export type { Vec2 };

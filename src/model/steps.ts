@@ -1,5 +1,6 @@
 import type { Building, StepsDoc, Vec2 } from './types';
 import { detectRooms } from './rooms';
+import { isOpen } from './outdoors';
 import { add, outlineWalls } from './walls';
 
 /** Steps for every ground-floor door that leads outside, unless the document places its own. */
@@ -14,9 +15,10 @@ export function doorSteps(b: Building): StepsDoc[] {
     const [l, r] = [inside.has(o.id + 'left'), inside.has(o.id + 'right')];
     if (l === r) continue;
     const n: Vec2 = r ? o.left : [-o.left[0], -o.left[1]];
+    const edge = isOpen(o.wall);
     for (const op of o.wall.openings) if (op.kind !== 'window') {
       const mid = add(add(o.a, o.dir, op.offset + op.width / 2), n, o.wall.thickness / 2 + 0.005);
-      out.push({ id: op.id, position: mid, rotation: Math.atan2(n[0], n[1]), width: op.width + 0.74, landing: 0.95, height: b.origin[1] + level.elevation - 0.02, finish: { material: 'concrete', color: '#aca69a' } });
+      out.push({ id: op.id, position: mid, rotation: Math.atan2(n[0], n[1]), width: edge ? op.width : op.width + 0.74, landing: edge ? 0.3 : 0.95, height: b.origin[1] + level.elevation - 0.02, finish: { material: 'concrete', color: '#aca69a' } });
     }
   }
   return out;

@@ -1,11 +1,14 @@
 import { Matrix4, ShapeUtils, Vector2, Vector3 } from 'three/webgpu';
 import type { Building, Finish, Level, Opening, RoomFinish, Stair, Vec2 } from '../model/types';
-import { contains, detectRooms, footprints, segmentDistance, type DetectedRoom } from '../model/rooms';
+import { covered, HALF, isOpen, outlineOf, roofed, spaces } from '../model/outdoors';
+import { contains, footprints, segmentDistance, type DetectedRoom, roomHas } from '../model/rooms';
 import { dot, outlineWalls, sub, wallJoints, type WallOutline } from '../model/walls';
-import { buildArch, buildDoor, buildWindow, type MovingPart } from './openings';
+import { buildArch, buildDoor, buildWindow, fixedPanes, type MovingPart } from './openings';
 import { BASEBOARD, CROWN } from './profiles';
 import { MeshSink } from './sink';
-import { buildRoof, flatRoof } from './roof';
+import { above as fillAbove, curveOf, riseOf } from './arch';
+import { arcade, colonnade, railing, runsOf, type Edge } from './edges';
+import { buildRoof, flatRoof, leanRoof, slabRoof } from './roof';
 import { isLap, skin } from './skin';
 import { around, box, sweep } from './solids';
 import { buildGuard, buildStair, stairFrame } from './stairs';
@@ -165,9 +168,9 @@ function runMolding(s: MeshSink, f: Finish, room: DetectedRoom, profile: Vec2[],
 export function mainCladding(b: Building): Finish {
   const count = new Map<string, { f: Finish; n: number }>();
   for (const level of b.levels) {
-    const inside = new Set(detectRooms(level).flatMap((r) => [...r.edges, ...r.holeEdges.flat()]).map((e) => e.wall + e.side));
+    const { inside } = spaces(level);
     for (const [id, w] of Object.entries(level.walls)) for (const side of ['left', 'right'] as const) {
-      if (inside.has(id + side)) continue;
+      if (inside.has(id + side) || isOpen(w)) continue;
       const key = JSON.stringify(w[side]);
       const c = count.get(key) ?? { f: w[side], n: 0 };
       c.n += Math.hypot(level.nodes[w.a]![0] - level.nodes[w.b]![0], level.nodes[w.a]![1] - level.nodes[w.b]![1]);
@@ -199,31 +202,81 @@ export function buildLevel(b: Building, index: number): BuiltLevel {
   const base = b.origin[1];
   const out: BuiltLevel = {
     id: level.id, ...sinks, doors: [], portals: [], links: [],
-    storey: { y0: base + level.elevation - (index ? level.slabThickness / 2 : 0.05), y1: base + top + (index === b.levels.length - 1 ? 0.05 : level.slabThickness / 2), outline: footprints(level, outlines).map((o) => o.map(at)), rooms: [] },
+    storey: { y0: base + level.elevation - (index ? level.slabThickness / 2 : 0.05), y1: base + top + (index === b.levels.length - 1 ? 0.05 : level.slabThickness / 2), outline: indoors(level, outlines).map((o) => o.map(at)), rooms: [] },
   };
   PARTS.reduceRight<() => void>((fn, k) => () => sinks[k].within(world, fn), () => fill(b, index, level, outlines, out, world))();
   return out;
 }
 
+/** The part of a floor that light treats as indoors. */
+function indoors(level: Level, outlines: Record<string, WallOutline>): Vec2[][] {
+  const s = spaces(level, outlines);
+  return outlineOf(level, s.rooms.filter((_, i) => !s.outdoor[i]));
+}
+
 function fill(b: Building, index: number, level: Level, outlines: Record<string, WallOutline>, out: BuiltLevel, world: Matrix4): void {
   const { shell, parts, outside, ceiling, tops, collider, blocker, lid } = out;
-  const rooms = detectRooms(level, outlines);
-  const inside = new Set(rooms.flatMap((r) => [...r.edges, ...r.holeEdges.flat()].map((e) => e.wall + e.side)));
+  const space = spaces(level, outlines);
+  const { rooms, inside, floored } = space;
+  const docOf = (room: DetectedRoom) => level.rooms.find((r) => roomHas(room, r.anchor));
   const y = level.elevation;
   const trim = b.roofs[0]?.trim ?? TRIM;
   const cladding = mainCladding(b);
   const ground = index === 0;
 
-  for (const o of Object.values(outlines)) {
-    const H = o.wall.height ?? level.wallHeight;
+  // Open edges first: columns, arches and railings, each corner post drawn once.
+  const posted = new Set<string>();
+  const solidAt = new Set(Object.values(level.walls).filter((w) => !isOpen(w)).flatMap((w) => [w.a, w.b]));
+  const order = ['arches', 'columns', 'railing', 'open'];
+  for (const o of Object.values(outlines).filter((q) => order.includes(q.wall.type)).sort((p, q) => order.indexOf(p.wall.type) - order.indexOf(q.wall.type))) {
+    const { wall } = o;
+    const half = wall.thickness / 2;
+    const H = wall.height ?? level.wallHeight;
+    const frame = sideFrame(o, 'right', y);
+    const want = (node: string) => { if (wall.type === 'open' || solidAt.has(node) || posted.has(node)) return false; posted.add(node); return true; };
+    const edge: Edge = { wall, length: o.length, height: H, ends: [want(wall.a), want(wall.b)] };
+    const beside = rooms.find((q) => [...q.edges, ...q.holeEdges.flat()].some((e) => e.wall === o.id));
+    fan(outside, (beside && docOf(beside)?.floor) ?? b.foundation, [o.la, o.lb, o.rb, o.ra], y);
+    parts.within(frame, () => out.roof.within(frame, () => collider.within(frame, () => {
+      if (wall.type === 'columns') colonnade(parts, out.roof, collider, edge);
+      if (wall.type === 'arches') arcade(parts, out.roof, collider, edge, half);
+      if (wall.type === 'railing') railing(parts, parts, collider, edge);
+      box(collider, SOLID, [o.length / 2, -SKIRT / 2, 0], [o.length + 2 * half, SKIRT, 2 * half], 0);
+    })));
+    for (const side of ['left', 'right'] as const) if (!floored.has(o.id + side)) {
+      // The edge of the floor itself.
+      const [u0, u1] = span(o, side);
+      const [m, w] = [(u0 + u1) / 2, u1 - u0];
+      parts.within(sideFrame(o, side, y), () => {
+        parts.quad(isLap(cladding) ? trim : cladding, [[u0, -SKIRT, half], [u1, -SKIRT, half], [u1, 0, half], [u0, 0, half]], [0, 0, 1], [[u0, -SKIRT], [u1, -SKIRT], [u1, 0], [u0, 0]]);
+        box(parts, trim, [m, -0.03, half + 0.016], [w + 0.03, 0.055, 0.045], 0.01, 0);
+        if (ground) box(parts, b.foundation, [m, -SKIRT - 0.45, half - 0.04], [w, 0.92, 0.06], 0.004, 0);
+      });
+    }
+    if (inside.has(o.id + 'left') && inside.has(o.id + 'right')) {
+      const wm = world.clone().multiply(frame);
+      const [p, q] = [0, o.length].map((x): Vec2 => { const v = new Vector3(x, 0, 0).applyMatrix4(wm); return [v.x, v.z]; }) as [Vec2, Vec2];
+      out.links.push({ a: p, b: q, y0: b.origin[1] + y, y1: b.origin[1] + y + H, thickness: wall.thickness, door: null, clear: true, stairs: false });
+    }
+  }
+
+  // Full walls meet as if nothing low or open touched them, so their faces run on unbroken above a railing.
+  const tall = Object.fromEntries(Object.entries(level.walls).filter(([, w]) => w.type !== 'half' && !isOpen(w)));
+  const full = Object.keys(tall).length === Object.keys(level.walls).length ? outlines : { ...outlines, ...outlineWalls({ nodes: level.nodes, walls: tall }) };
+  for (const o of Object.values(full)) {
+    if (order.includes(o.wall.type)) continue;
+    const low = o.wall.type === 'half';
+    const H = low ? HALF : o.wall.height ?? level.wallHeight;
     const half = o.wall.thickness / 2;
     for (const side of ['left', 'right'] as const) {
       const frame = sideFrame(o, side, y);
       const [u0, u1] = span(o, side);
       const holes = o.wall.openings.map((op): [number, number, number, number] => {
         const a = along(o, side, op);
-        return [a, a + op.width, op.sill, op.sill + op.height];
+        return [a, a + op.width, op.sill, low ? H + 1 : op.sill + op.height];
       });
+      // Wall filling the corners over round heads.
+      const heads = (to: MeshSink, z: number) => { for (const op of o.wall.openings) if (op.top && !low) { const rise = riseOf(op); fillAbove(to, o.wall[side], curveOf(op.width, op.sill + op.height - rise, rise), along(o, side, op), op.sill + op.height, z); } };
       const finish = o.wall[side];
       if (inside.has(o.id + side)) {
         shell.within(frame, () => {
@@ -232,11 +285,15 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
           }
           // The same again just behind, reaching past the edges: hairline gaps between pieces show wall, not daylight.
           const back = half - 0.012;
+          heads(shell, half);
+          heads(shell, back);
           for (const [a, c, lo, hi] of around(u0 - 0.02, u1 + 0.02, -0.02, H + 0.02, holes)) shell.quad(finish, [[a, lo, back], [c, lo, back], [c, hi, back], [a, hi, back]], [0, 0, 1], [[a, lo], [c, lo], [c, hi], [a, hi]]);
         });
       } else {
         outside.within(frame, () => {
-          skin(outside, finish, half, u0, u1, -SKIRT, H + 0.02, holes);
+          skin(outside, finish, half, u0, u1, floored.has(o.id + side) ? 0 : -SKIRT, H + (low ? 0 : 0.02), holes);
+          heads(outside, half);
+          heads(outside, half - 0.01);
           // Backing, so no pinhole between boards shows the lit room at night.
           for (const [a, c, lo, hi] of around(u0, u1, -SKIRT, H, holes)) outside.quad(finish, [[a, lo, half - 0.01], [c, lo, half - 0.01], [c, hi, half - 0.01], [a, hi, half - 0.01]], [0, 0, 1], [[a, lo], [c, lo], [c, hi], [a, hi]]);
         });
@@ -249,31 +306,44 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
           if (isLap(finish)) {
             const [m, w] = [(u0 + u1) / 2, u1 - u0 + 0.02];
             // A board under the eaves and one at the foot of the wall finish the siding.
-            if (index === b.levels.length - 1 && !holes.some((h) => h[3] > H - 0.3)) box(parts, trim, [m, H - 0.09, half + 0.02], [w, 0.2, 0.034], 0.003, 0);
-            if (ground) { box(parts, trim, [m, -SKIRT + 0.1, half + 0.02], [w, 0.2, 0.034], 0.003, 0); box(parts, trim, [m, -SKIRT + 0.21, half + 0.028], [w + 0.02, 0.024, 0.05], 0.004, 0); }
+            if (index === b.levels.length - 1 && !low && !holes.some((h) => h[3] > H - 0.3)) box(parts, trim, [m, H - 0.09, half + 0.02], [w, 0.2, 0.034], 0.003, 0);
+            if (ground && !floored.has(o.id + side)) { box(parts, trim, [m, -SKIRT + 0.1, half + 0.02], [w, 0.2, 0.034], 0.003, 0); box(parts, trim, [m, -SKIRT + 0.21, half + 0.028], [w + 0.02, 0.024, 0.05], 0.004, 0); }
           }
           // A band where one floor meets the next, with a small drip edge on top.
-          if (!ground) {
+          if (!ground && !floored.has(o.id + side)) {
             const [m, w] = [(u0 + u1) / 2, u1 - u0 + 0.03];
             box(parts, trim, [m, -0.16, half + 0.014], [w, 0.24, 0.03], 0.003, 0);
             box(parts, trim, [m, -0.03, half + 0.024], [w + 0.02, 0.03, 0.05], 0.004, 0);
           }
-          if (ground) box(parts, b.foundation, [(u0 + u1) / 2, -SKIRT - 0.45, half - 0.04], [u1 - u0, 0.92, 0.06], 0.004, 0);
+          if (ground && !floored.has(o.id + side)) box(parts, b.foundation, [(u0 + u1) / 2, -SKIRT - 0.45, half - 0.04], [u1 - u0, 0.92, 0.06], 0.004, 0);
         });
       }
       if (side === 'right') {
         const doorHoles = o.wall.openings.filter((op) => op.kind !== 'window').map((op): [number, number, number, number] => [op.offset, op.offset + op.width, op.sill, op.sill + op.height]);
         blocker.within(frame, () => {
           // Reaches past the ceiling and floor so no seam lets light through.
-          for (const [a, c, lo, hi] of around(-half, o.length + half, -SKIRT, H + 0.12, holes)) box(blocker, SOLID, [(a + c) / 2, (lo + hi) / 2, 0], [c - a, hi - lo, o.wall.thickness - 0.012], 0);
+          for (const [a, c, lo, hi] of around(-half, o.length + half, -SKIRT, H + (low ? 0 : 0.12), holes)) box(blocker, SOLID, [(a + c) / 2, (lo + hi) / 2, 0], [c - a, hi - lo, o.wall.thickness - 0.012], 0);
+          for (const op of o.wall.openings) if (op.top && !low) {
+            const rise = riseOf(op);
+            const [w, spring, n] = [op.width / 2, op.sill + op.height - rise, 5];
+            for (let i = 0; i < n; i++) {
+              const [lo, hi] = [spring + (rise * i) / n, spring + (rise * (i + 1)) / n];
+              const clear = w * Math.sqrt(1 - ((i + 0.5) / n) ** 2);
+              for (const k of [-1, 1]) box(blocker, SOLID, [op.offset + w + (k * (w + clear)) / 2, (lo + hi) / 2, 0], [w - clear, hi - lo, o.wall.thickness - 0.012], 0);
+            }
+          }
         });
         collider.within(frame, () => {
-          for (const [a, c, lo, hi] of around(-half, o.length + half, -SKIRT, H, doorHoles)) box(collider, SOLID, [(a + c) / 2, (lo + hi) / 2, 0], [c - a, hi - lo, o.wall.thickness], 0);
+          for (const [a, c, lo, hi] of around(-half, o.length + half, -SKIRT, H, low ? holes : doorHoles)) box(collider, SOLID, [(a + c) / 2, (lo + hi) / 2, 0], [c - a, hi - lo, o.wall.thickness], 0);
         });
       }
     }
-    const cap = (pts: Vec2[]) => fan(tops, TOP, pts, y + H + 0.004);
-    cap([o.la, o.lb, o.rb, o.ra]);
+    if (low) {
+      parts.within(sideFrame(o, 'right', y), () => { for (const [a, c] of runsOf(o.length, o.wall.openings)) box(parts, o.wall.right.material === 'stucco' || o.wall.right.material === 'stone' ? b.foundation : trim, [(a + c) / 2, H + 0.018, 0], [c - a + 0.05, 0.04, o.wall.thickness + 0.06], 0.008, 0); });
+      if (inside.has(o.id + 'left') && inside.has(o.id + 'right')) { const [p, q] = [at2(world, o.a), at2(world, o.b)]; out.links.push({ a: p, b: q, y0: b.origin[1] + y, y1: b.origin[1] + y + level.wallHeight, thickness: o.wall.thickness, door: null, clear: true, stairs: false }); }
+      continue;
+    }
+    fan(tops, TOP, [o.la, o.lb, o.rb, o.ra], y + H + 0.004);
 
     // Openings face the room; between two rooms, the way the door swings.
     const [r, l] = [inside.has(o.id + 'right'), inside.has(o.id + 'left')];
@@ -289,13 +359,15 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
           const flip = { ...op };
           if (face === 'left') flip.hinge = op.hinge === 'end' ? 'start' : 'end';
           out.doors.push(...buildDoor(parts, flip, o.wall.thickness, world.clone().multiply(m), between));
+          // Glass that stays put still stops you.
+          collider.within(m, () => { for (const [a, c] of fixedPanes(op)) box(collider, SOLID, [(a + c) / 2, op.height / 2, 0], [c - a, op.height, 0.08], 0); });
         }
       });
       const wm = world.clone().multiply(m);
       const ends = [0, op.width].map((x): Vec2 => { const v = new Vector3(x, 0, 0).applyMatrix4(wm); return [v.x, v.z]; }) as [Vec2, Vec2];
       out.links.push({
         a: ends[0], b: ends[1], y0: b.origin[1] + y + op.sill, y1: b.origin[1] + y + op.sill + op.height, thickness: o.wall.thickness,
-        door: op.kind === 'door' ? op.id : null, clear: op.kind !== 'door' || op.style === 'glass' || op.style === 'craftsman', stairs: false,
+        door: op.kind === 'door' ? op.id : null, clear: op.kind !== 'door' || !!op.top || ['glass', 'craftsman', 'slider'].includes(op.style), stairs: false,
       });
       if (toOutside) {
         const c = new Vector3(op.width / 2, op.height / 2, 0).applyMatrix4(wm);
@@ -305,12 +377,14 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
     }
   }
 
-  const joints = wallJoints(level, outlines);
+  const joints = wallJoints(level, Object.fromEntries(Object.keys(tall).map((id) => [id, full[id]!])));
+  if (full !== outlines) joints.caps.push(...wallJoints(level, outlines).caps.filter((c) => level.walls[c.wall]!.type === 'half'));
   for (const f of joints.fills) fan(tops, TOP, f, y + level.wallHeight + 0.004);
   for (const c of joints.caps) {
     const len = Math.hypot(c.to[0] - c.from[0], c.to[1] - c.from[1]);
     const o = outlines[c.wall]!;
-    const H = o.wall.height ?? level.wallHeight;
+    if (order.includes(o.wall.type)) continue;
+    const H = o.wall.type === 'half' ? HALF : o.wall.height ?? level.wallHeight;
     const f = o.wall[c.side];
     const isIn = inside.has(c.wall + c.side);
     const u: Vec2 = [(c.to[0] - c.from[0]) / len, (c.to[1] - c.from[1]) / len];
@@ -327,10 +401,18 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
   const last = index === b.levels.length - 1;
   const up = last ? [] : own.map(cutFor);
   const down = below.map(cutFor);
-  for (const room of rooms) {
-    const f: RoomFinish = level.rooms.find((r) => contains(room.polygon, r.anchor)) ?? {
+  rooms.forEach((room, k) => {
+    const f: RoomFinish = docOf(room) ?? {
       anchor: room.center, name: 'Room', floor: { material: 'subfloor' }, ceiling: { material: 'paint', color: '#f4f2ec' },
     };
+    if (space.outdoor[k]) {
+      flat(outside, f.floor, room, y, true, down);
+      flat(collider, SOLID, room, y, true, down);
+      if (!covered(level, room, f)) return;
+      flat(ceiling, f.ceiling, room, y + level.wallHeight, false, up);
+      flat(lid, SOLID, room, y + level.wallHeight + 0.07, true, up);
+      return;
+    }
     flat(shell, f.floor, room, y, true, down);
     flat(ceiling, f.ceiling, room, y + level.wallHeight, false, up);
     // Backed like the walls, so no hairline gap shows a bright spot.
@@ -340,10 +422,11 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
     flat(blocker, SOLID, room, y - 0.02, true, down);
     const gaps = (i: number): [number, number][] => {
       const e = room.edges[i]!;
-      const o = outlines[e.wall]!;
+      const o = full[e.wall]!;
       const [u0] = span(o, e.side);
       const casing = 0.092;
       const len = Math.hypot(e.to[0] - e.from[0], e.to[1] - e.from[1]);
+      if (order.includes(o.wall.type)) return [[0.001, len - 0.001]];
       return o.wall.openings.filter((op) => op.sill < 0.1).map((op) => {
         const a = along(o, e.side, op) - u0;
         return [Math.max(0.001, a - casing), Math.min(len - 0.001, a + op.width + casing)];
@@ -359,6 +442,18 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
       name: f.name, min: [Math.min(...xs), lo, Math.min(...zs)], max: [Math.max(...xs), lo + level.wallHeight, Math.max(...zs)], polygon: poly,
       holes: room.holes.map((h) => h.map((p): Vec2 => { const v = new Vector3(p[0], 0, p[1]).applyMatrix4(world); return [v.x, v.z]; })),
     });
+  });
+
+  // Over an open edge the ceilings of both sides meet.
+  const roofless = new Set(rooms.flatMap((r, k) => (space.outdoor[k] && !covered(level, r, docOf(r)) ? [...r.edges, ...r.holeEdges.flat()].map((e) => e.wall + e.side) : [])));
+  for (const o of Object.values(outlines)) {
+    if (!isOpen(o.wall)) continue;
+    const sides = (['left', 'right'] as const).filter((s) => floored.has(o.id + s) && !roofless.has(o.id + s));
+    if (!sides.length) continue;
+    const beside = rooms.find((r) => [...r.edges, ...r.holeEdges.flat()].some((e) => e.wall === o.id && e.side === sides[0]))!;
+    const strip = { polygon: [o.la, o.lb, o.rb, o.ra], holes: [] };
+    flat(ceiling, docOf(beside)?.ceiling ?? { material: 'paint', color: '#f4f2ec' }, strip, y + level.wallHeight, false, up);
+    flat(lid, SOLID, strip, y + level.wallHeight + 0.07, true, up);
   }
 
   const near = (p: Vec2, l: Record<string, WallOutline>) => Object.values(l).some((o) => segmentDistance(p, o.a, o.b) < o.wall.thickness / 2 + 0.16);
@@ -389,17 +484,28 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
     }));
   }
 
-  // Roofs: the main one on top, and flat ones where the floor above is smaller.
-  const plans = footprints(level, outlines);
-  const roof = b.roofs[0];
+  // Roofs: the main one on top, and one of its own where the floor above is smaller.
+  const plans = roofed(level, space);
+  const roof = b.roofs.find((r) => !r.low);
   const top = y + level.wallHeight;
   if (last) { if (roof) for (const p of plans) buildRoof(out.roof, collider, roof, p, top, cladding); } else {
     const above = footprints(b.levels[index + 1]!);
-    for (const p of plans) flatRoof(out.roof, collider, p, top, cladding, trim, above);
+    const own = b.roofs.find((r) => r.low);
+    // Stairs come up through whatever covers this floor.
+    const lay = (s: MeshSink, f: Finish, q: Vec2[], h: number, face: boolean) => flat(s, f, { polygon: q, holes: [] }, h, face, up);
+    for (const p of plans) {
+      // Nothing to cover where the floor above stands on all of it.
+      const bare = p.some((q, i) => { const n = p[(i + 1) % p.length]!; return [0, 0.25, 0.5, 0.75].some((t) => { const m: Vec2 = [q[0] + (n[0] - q[0]) * t, q[1] + (n[1] - q[1]) * t]; return !above.some((a) => contains(a, m) || a.some((c, j) => segmentDistance(m, c, a[(j + 1) % a.length]!) < 0.08)); }); });
+      if (own?.type === 'slab' && bare) slabRoof(out.roof, collider, own, p, top, lay);
+      else if (own?.type === 'shed' && bare) leanRoof(out.roof, collider, own, p, above, top, cladding);
+      else flatRoof(out.roof, collider, p, top, cladding, trim, above, lay);
+    }
   }
   // Seen only where a floor reaches past the one below it.
-  if (!ground) for (const p of plans) flat(outside, roof?.soffit ?? TRIM, { polygon: p, holes: [] }, y - b.levels[index - 1]!.slabThickness + 0.012, false, down);
+  if (!ground) for (const p of footprints(level, outlines)) flat(outside, roof?.soffit ?? TRIM, { polygon: p, holes: [] }, y - b.levels[index - 1]!.slabThickness + 0.012, false, down);
 }
+
+const at2 = (m: Matrix4, p: Vec2): Vec2 => { const v = new Vector3(p[0], 0, p[1]).applyMatrix4(m); return [v.x, v.z]; };
 
 /** A flat shape facing up, from corners in either order. */
 function fan(s: MeshSink, f: Finish, pts: Vec2[], y: number): void {

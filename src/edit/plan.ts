@@ -1,7 +1,8 @@
 import { follow } from './furnish';
 import { tidyOpenings } from '../model/openings';
-import type { Building, Finish, Id, Level, Opening, RoomFinish, Vec2, Wall } from '../model/types';
-import { contains, detectRooms, interiorPoint, signedArea, type DetectedRoom } from '../model/rooms';
+import type { Building, Finish, Id, Level, Opening, RoomFinish, Vec2, Wall, WallType } from '../model/types';
+import { covered, HALF, isOpen, spaces, WALL_STYLES } from '../model/outdoors';
+import { contains, detectRooms, interiorPoint, signedArea, type DetectedRoom, roomHas } from '../model/rooms';
 import { add, cross, dist, dot, leftOf, sub, unit } from '../model/walls';
 
 /**
@@ -409,21 +410,27 @@ export const roomFinish = (name = 'Room'): Omit<RoomFinish, 'anchor'> => ({
  */
 export function heal(l: Level, before: Level, building: Building): void {
   tidyOpenings(l);
-  const rooms = detectRooms(l);
-  const old = detectRooms(before);
-  const oldFinish = (r: DetectedRoom) => before.rooms.find((f) => contains(r.polygon, f.anchor));
+  const space = spaces(l);
+  const { rooms } = space;
+  const past0 = spaces(before);
+  const old = past0.rooms;
+  const oldFinish = (r: DetectedRoom) => before.rooms.find((f) => roomHas(r, f.anchor));
   const taken = new Set<RoomFinish>();
+  /** Which room each one was before the edit, -1 for a new one. */
+  const origin: number[] = [];
   const next: RoomFinish[] = [];
-  const byAnchor = rooms.map((r) => l.rooms.find((f) => contains(r.polygon, f.anchor)));
+  const byAnchor = rooms.map((r) => l.rooms.find((f) => roomHas(r, f.anchor)));
   rooms.forEach((r, i) => {
     let f = byAnchor[i];
     let fresh = false;
+    origin[i] = f ? old.findIndex((o) => roomHas(o, f!.anchor)) : -1;
     if (!f || taken.has(f)) {
       // Same walls as a room we knew, or carved out of one.
       const keys = new Set(r.edges.map((e) => e.wall + e.side));
       const host = [...old].map((o) => ({ o, n: o.edges.filter((e) => keys.has(e.wall + e.side)).length })).sort((p, q) => q.n - p.n)[0];
       const p = interiorPoint(r);
-      const from = host && host.n > 1 ? host.o : old.find((o) => contains(o.polygon, p));
+      const from = host && host.n > 1 ? host.o : old.find((o) => roomHas(o, p));
+      origin[i] = from ? old.indexOf(from) : -1;
       f = from && oldFinish(from);
       fresh = !f || taken.has(f) || byAnchor.includes(l.rooms.find((x) => x.anchor[0] === f!.anchor[0] && x.anchor[1] === f!.anchor[1]));
     }
@@ -434,12 +441,36 @@ export function heal(l: Level, before: Level, building: Building): void {
     next.push({ ...base, anchor: interiorPoint(r) });
   });
   l.rooms = next;
+  // A room that opened up to the outside becomes a porch or a terrace; one that was closed in becomes a room.
+  rooms.forEach((r, i) => {
+    const f = next[i]!;
+    const was = origin[i]!;
+    const now = space.outdoor[i]!;
+    const plain = AUTO.test(f.name);
+    if (now && (was < 0 || !past0.outdoor[was] || f.baseboard)) {
+      delete f.baseboard;
+      delete f.crown;
+      f.floor = { ...OUT_FLOOR };
+      if (plain) f.name = '';
+    } else if (!now) {
+      if (was < 0 || !past0.outdoor[was]) return;
+      const { floor, ceiling, baseboard, crown } = roomFinish();
+      Object.assign(f, { floor, ceiling, baseboard, crown });
+      delete f.sky;
+      if (plain) f.name = nameFor(r, next.map((x) => x.name));
+      return;
+    }
+    // Named again only while the game's own name no longer fits.
+    const roof = covered(l, r, f);
+    const base = building.levels[0]!.id === l.id ? (roof ? 'Porch' : 'Terrace') : roof ? 'Loggia' : 'Balcony';
+    if (!f.name || (/^(Porch|Terrace|Loggia|Balcony)( \d+)?$/.test(f.name) && !f.name.startsWith(base))) f.name = numbered(base, next.filter((x) => x !== f).map((x) => x.name));
+  });
 
   type Side = 'left' | 'right';
   const sides = ['left', 'right'] as const;
   const inside = new Map<string, DetectedRoom>();
-  for (const r of rooms) for (const e of [...r.edges, ...r.holeEdges.flat()]) inside.set(e.wall + e.side, r);
-  const wasInside = new Set(old.flatMap((r) => [...r.edges, ...r.holeEdges.flat()]).map((e) => e.wall + e.side));
+  rooms.forEach((r, i) => { if (!space.outdoor[i]) for (const e of [...r.edges, ...r.holeEdges.flat()]) inside.set(e.wall + e.side, r); });
+  const wasInside = past0.inside;
   /** Whether this side was indoors before the edit; undefined for walls that were not there. */
   const past = (id: Id, w: Wall, s: Side): boolean | undefined => {
     if (before.walls[id]) return wasInside.has(id + s);
@@ -454,8 +485,8 @@ export function heal(l: Level, before: Level, building: Building): void {
     }
     return undefined;
   };
-  const all = Object.entries(l.walls).flatMap(([id, w]) => sides.map((s) => ({ id, w, s, now: inside.has(id + s), was: past(id, w, s) })));
-  const outsideOf = (x: Level) => { const i = new Set(detectRooms(x).flatMap((r) => [...r.edges, ...r.holeEdges.flat()]).map((e) => e.wall + e.side)); return i.size ? Object.entries(x.walls).flatMap(([id, w]) => sides.filter((s) => !i.has(id + s)).map((s) => w[s])) : []; };
+  const all = Object.entries(l.walls).filter(([, w]) => !isOpen(w)).flatMap(([id, w]) => sides.map((s) => ({ id, w, s, now: inside.has(id + s), was: past(id, w, s) })));
+  const outsideOf = (x: Level) => { const i = spaces(x).inside; return i.size ? Object.entries(x.walls).filter(([, w]) => !isOpen(w)).flatMap(([id, w]) => sides.filter((s) => !i.has(id + s)).map((s) => w[s])) : []; };
   const outer = common(all.filter((x) => !x.now && x.was === false && old.length).map((x) => x.w[x.s])) ?? common(building.levels.filter((x) => x !== l).flatMap(outsideOf)) ?? SIDING;
   const kept = new Map(all.filter((x) => x.now && x.was).map((x) => [x.id + x.s, structuredClone(x.w[x.s])]));
   for (const { id, w, s, now, was } of all) {
@@ -471,12 +502,86 @@ export function heal(l: Level, before: Level, building: Building): void {
   }
 }
 
+/** Names the game gives by itself. */
+const AUTO = /^(Closet|Bathroom|Bedroom|Living room|Dining room|Family room|Room|Porch|Terrace|Loggia|Balcony)?( \d+)?$/;
+export const OUT_FLOOR: Finish = { material: 'floor-tile', color: '#cdbfa6' };
+const numbered = (base: string, used: string[]) => { if (!used.includes(base)) return base; for (let i = 2; ; i++) if (!used.includes(`${base} ${i}`)) return `${base} ${i}`; };
+
+/** How deep each kind of open edge is. */
+const DEEP: Partial<Record<WallType, number>> = { columns: 0.34, arches: 0.4, railing: 0.2, half: INTERIOR, open: 0.16 };
+const WHITE: Finish = { material: 'trim-paint', color: '#efece4' };
+
+const BLACK: Finish = { material: 'steel' };
+/** Chooses how an open edge is made. Thin iron starts out black, everything else white, until it is painted. */
+export function setStyle(l: Level, id: Id, style: string): boolean {
+  const w = l.walls[id];
+  if (!w || w.style === style) return false;
+  const [from, to] = style === 'iron' ? [WHITE, BLACK] : [BLACK, WHITE];
+  for (const s of ['left', 'right'] as const) if (JSON.stringify(w[s]) === JSON.stringify(from)) w[s] = { ...to };
+  w.style = style;
+  return true;
+}
+
+/** Turns a wall into columns, arches, a railing, a low wall or nothing at all, and back into a wall. */
+export function setWall(l: Level, id: Id, type: WallType | 'solid', ground: boolean): boolean {
+  const w = l.walls[id];
+  if (!w) return false;
+  const was = isOpen(w);
+  if (type === 'solid') {
+    if (!was) return false;
+    w.type = 'exterior';
+    delete w.style;
+    w.thickness = EXTERIOR;
+    w.left = { ...PAINT };
+    w.right = { ...PAINT };
+    // What was outdoors on this side takes the outside finish again.
+    const s = spaces(l);
+    const other = Object.entries(l.walls).find(([k, v]) => k !== id && !isOpen(v) && (['left', 'right'] as const).some((q) => !s.inside.has(k + q)));
+    const out = other && other[1][(['left', 'right'] as const).find((q) => !s.inside.has(other[0] + q))!];
+    if (out) for (const q of ['left', 'right'] as const) if (!s.inside.has(id + q)) w[q] = structuredClone(out);
+    if (s.inside.has(id + 'left') && s.inside.has(id + 'right')) { w.type = 'interior'; w.thickness = INTERIOR; }
+    // A gap in a railing means nothing in a wall. To the outside it gets a door, between rooms a doorway.
+    w.openings = w.openings.map((o) => (o.style !== 'gap' ? o : w.type === 'interior' ? { ...o, style: 'cased', height: Math.min(o.height, 2.1) }
+      : { ...o, kind: 'door', style: 'panel', width: Math.min(o.width, 0.95), offset: o.offset + (o.width - Math.min(o.width, 0.95)) / 2, height: Math.min(2.05, l.wallHeight - 0.12) }));
+    return true;
+  }
+  if (w.type === type) return false;
+  if (!was) { w.left = { ...WHITE }; w.right = { ...WHITE }; }
+  w.type = type;
+  w.thickness = DEEP[type] ?? EXTERIOR;
+  const style = WALL_STYLES[type]?.[0]?.id;
+  if (style) w.style = style; else delete w.style;
+  // Glass has nothing to sit in. A door leaves its way through behind.
+  // Upstairs a way through is kept only where there is floor on both sides.
+  const s = spaces(l);
+  const safe = ground || (s.floored.has(id + 'left') && s.floored.has(id + 'right'));
+  w.openings = w.openings.filter((o) => safe && o.kind !== 'window').map((o) => ({ id: o.id, kind: 'arch', style: 'gap', offset: o.offset, width: Math.max(1.1, o.width), height: 2.1, sill: 0, finishes: {} }));
+  if (ground) wayOut(l, id);
+  return true;
+}
+
+/** A porch at the front of a ground floor needs a way down. Puts one across from the door, or in the middle. */
+function wayOut(l: Level, id: Id): void {
+  const s = spaces(l);
+  const k = s.rooms.findIndex((r, i) => s.outdoor[i] && r.edges.some((e) => e.wall === id));
+  const room = s.rooms[k];
+  if (!room || s.floored.has(id + 'left') === s.floored.has(id + 'right')) return;
+  const edges = room.edges.map((e) => l.walls[e.wall]!);
+  if (edges.some((w) => isOpen(w) && w.openings.length)) return;
+  const w = l.walls[id]!;
+  const len = wallLength(l, w);
+  if (len < 1.2) return;
+  const doors = edges.filter((x) => !isOpen(x)).flatMap((x) => { const a = l.nodes[x.a]!; const d = unit(sub(l.nodes[x.b]!, a)); return x.openings.filter((o) => o.kind !== 'window').map((o) => project(l, w, add(a, d, o.offset + o.width / 2))); }).filter((p) => p.along > 0.9 && p.along < len - 0.9).sort((p, q) => p.off - q.off);
+  addOpening(l, id, doors[0]?.along ?? len / 2, { kind: 'arch', style: 'gap', width: Math.min(2, len - 0.4), height: Math.min(2.1, l.wallHeight - 0.12), sill: 0, finishes: {} });
+}
+/** The top of a wall as it is really built. */
+export const wallTop = (l: Level, w: Wall): number => (w.type === 'half' ? HALF : w.height ?? l.wallHeight);
+
 function nameFor(r: DetectedRoom, used: string[]): string {
   const a = Math.abs(signedArea(r.polygon));
   // Every home has one of each big room before it has two of any.
   const base = a < 2.2 ? 'Closet' : a < 6 ? 'Bathroom' : a < 18 ? 'Bedroom' : ['Living room', 'Dining room', 'Family room'].find((n) => !used.includes(n)) ?? 'Room';
-  if (!used.includes(base)) return base;
-  for (let i = 2; ; i++) if (!used.includes(`${base} ${i}`)) return `${base} ${i}`;
+  return numbered(base, used);
 }
 
 /** Adds a floor on top with the same outside walls as the one below. */
@@ -487,7 +592,7 @@ export function addLevel(b: Building, copyWalls = true): Level {
     nodes: {}, walls: {}, rooms: [], objects: {},
   };
   if (copyWalls) {
-    const inside = new Set(detectRooms(top).flatMap((r) => r.edges).map((e) => e.wall + e.side));
+    const { inside } = spaces(top);
     for (const [id, w] of Object.entries(top.walls)) {
       if (inside.has(id + 'left') === inside.has(id + 'right')) continue;
       l.nodes[w.a] = [...top.nodes[w.a]!];

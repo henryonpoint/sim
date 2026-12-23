@@ -1,6 +1,7 @@
 import { Matrix4 } from 'three/webgpu';
 import type { Finish, Opening } from '../model/types';
 import { BOARD, CASING } from './profiles';
+import { band, curveOf, riseOf, under } from './arch';
 import { MeshSink } from './sink';
 import { box, lathe, sweep } from './solids';
 
@@ -24,9 +25,77 @@ export interface MovingPart {
   matrix: Matrix4;
   /** Radians at fully open. */
   openAngle: number;
+  /** Meters it moves sideways at fully open, for doors that slide. */
+  slide?: number;
   size: [number, number, number];
   /** Box center in the part's own frame. */
   center: [number, number, number];
+}
+
+/** Around the hole through the wall: two sides and a head, straight or round. */
+function liner(s: MeshSink, f: Finish, o: Opening, thickness: number, j: number): void {
+  const { width: w, height: h } = o;
+  const rise = riseOf(o);
+  const side = h - rise;
+  box(s, f, [j / 2, side / 2, 0], [j, side, thickness], 0.001, 1);
+  box(s, f, [w - j / 2, side / 2, 0], [j, side, thickness], 0.001, 1);
+  if (!rise) { box(s, f, [w / 2, h - j / 2, 0], [w - 2 * j, j, thickness], 0.001, 0); return; }
+  under(s, f, curveOf(w - 2 * j, side, rise - j), [w / 2 - j, side], j, -thickness / 2, thickness / 2);
+  for (const z of [thickness / 2 - 0.0005, -thickness / 2 + 0.0005]) band(s, f, w, side, rise, j, z, 0.001);
+}
+
+/** The path casing follows: up one side, over the head, and down the other. */
+function around(o: Opening, low: number, z: number): [number, number, number][] {
+  const { width: w, height: h } = o;
+  const rise = riseOf(o);
+  return rise ? [[w, low, z], ...curveOf(w, h - rise, rise).map((p): [number, number, number] => [p[0], p[1], z]), [0, low, z]] : [[w, low, z], [w, h, z], [0, h, z], [0, low, z]];
+}
+
+/** Louvered shutters folded back on the outside wall, seen in the outside frame. */
+function shutters(s: MeshSink, o: Opening, T: number): void {
+  const f = o.finishes.shutter ?? { material: 'door-paint', color: '#4f6656' };
+  const h = o.height - riseOf(o);
+  const w = Math.max(0.24, Math.min(0.62, o.width / 2));
+  for (const k of [-1, 1]) {
+    const x = k < 0 ? -0.13 - w / 2 : o.width + 0.13 + w / 2;
+    const z = T + 0.022;
+    for (const e of [-1, 1]) box(s, f, [x + (e * (w - 0.05)) / 2, h / 2, z], [0.05, h, 0.032], 0.004, 1);
+    for (const y of [0.035, h / 2, h - 0.035]) box(s, f, [x, y, z], [w - 0.1, 0.07, 0.03], 0.003, 0);
+    const n = Math.max(4, Math.round(h / 0.075));
+    for (let i = 0; i < n; i++) {
+      const y = 0.09 + ((h - 0.18) * (i + 0.5)) / n;
+      if (Math.abs(y - h / 2) < 0.05) continue;
+      s.within(new Matrix4().makeRotationX(0.6).setPosition(x, y, z - 0.004), () => box(s, f, [0, 0, 0], [w - 0.1, 0.062, 0.008], 0.001, 0));
+    }
+  }
+}
+
+/** Panes of a sliding door that never move, as stretches along the wall. */
+export function fixedPanes(o: Opening): [number, number][] {
+  if (o.style !== 'slider') return [];
+  const w = o.width;
+  return w < 3.3 ? [[0, w / 2]] : [[0, w / 4], [(w * 3) / 4, w]];
+}
+
+/** One pane in a thin metal frame. */
+function pane(s: MeshSink, f: Finish, x0: number, x1: number, y0: number, y1: number, z: number, e = 0.045, t = 0.05): void {
+  const [w, h] = [x1 - x0, y1 - y0];
+  box(s, f, [x0 + e / 2, (y0 + y1) / 2, z], [e, h, t], 0.002, 1);
+  box(s, f, [x1 - e / 2, (y0 + y1) / 2, z], [e, h, t], 0.002, 1);
+  box(s, f, [(x0 + x1) / 2, y0 + e / 2, z], [w - 2 * e, e, t], 0.002, 0);
+  box(s, f, [(x0 + x1) / 2, y1 - e / 2, z], [w - 2 * e, e, t], 0.002, 0);
+  const q: [number, number, number][] = [[x0 + e, y0 + e, z], [x1 - e, y0 + e, z], [x1 - e, y1 - e, z], [x0 + e, y1 - e, z]];
+  s.quad(GLASS, q as never, [0, 0, 1], q.map((p) => [p[0], p[1]]) as never);
+}
+
+/** A slim outer frame through the wall, for modern glass: no casing, no sill. */
+function slimFrame(s: MeshSink, f: Finish, o: Opening, thickness: number): void {
+  const { width: w, height: h } = o;
+  const e = 0.03;
+  box(s, f, [e / 2, h / 2, 0], [e, h, thickness + 0.012], 0.002, 1);
+  box(s, f, [w - e / 2, h / 2, 0], [e, h, thickness + 0.012], 0.002, 1);
+  box(s, f, [w / 2, h - e / 2, 0], [w - 2 * e, e, thickness + 0.012], 0.002, 0);
+  box(s, f, [w / 2, 0.008, 0], [w - 2 * e, 0.02, thickness + 0.012], 0.002, 0);
 }
 
 function sash(s: MeshSink, f: Finish, x: number, y: number, w: number, h: number, z: number, grid: [number, number], bottom: number, top: number): void {
@@ -61,10 +130,15 @@ export function buildWindow(s: MeshSink, o: Opening, thickness: number, between 
   const outer = pick(o, 'exterior', 'frame');
   const T = thickness / 2;
   const j = 0.02;
+  if (o.style === 'glazed') {
+    slimFrame(s, frame, o, thickness);
+    const n = Math.max(1, o.grid?.[0] ?? Math.round(w / 1.3));
+    for (let i = 0; i < n; i++) pane(s, frame, 0.03 + ((w - 0.06) * i) / n, 0.03 + ((w - 0.06) * (i + 1)) / n, 0.018, h - 0.03, -0.01, 0.028);
+    return;
+  }
+  const rise = riseOf(o);
   // Jamb liner through the full depth of the wall.
-  box(s, frame, [j / 2, h / 2, 0], [j, h, thickness], 0.001, 1);
-  box(s, frame, [w - j / 2, h / 2, 0], [j, h, thickness], 0.001, 1);
-  box(s, frame, [w / 2, h - j / 2, 0], [w - 2 * j, j, thickness], 0.001, 0);
+  liner(s, frame, o, thickness, j);
   box(s, outer, [w / 2, 0.012, -T / 2], [w - 2 * j, 0.034, thickness / 2], 0.002, 0);
 
   const cw = w - 2 * j;
@@ -90,8 +164,11 @@ export function buildWindow(s: MeshSink, o: Opening, thickness: number, between 
     for (const k of [0.28, 0.72]) box(s, BRASS, [j + cw * k, 0.066, zl + 0.024], [0.07, 0.014, 0.014], 0.004, 0);
   }
   // Stops that hold the lower sash.
-  for (const x of [j + 0.006, w - j - 0.006]) box(s, frame, [x, h / 2, zl + 0.027], [0.012, h - j, 0.014], 0.003, 1);
-  box(s, frame, [w / 2, h - j - 0.006, zl + 0.027], [cw, 0.012, 0.014], 0.003, 0);
+  for (const x of [j + 0.006, w - j - 0.006]) box(s, frame, [x, (h - rise) / 2, zl + 0.027], [0.012, h - rise - j, 0.014], 0.003, 1);
+  if (rise) {
+    // A round head: the corners of the square sash are inside the wall, and a curved rail finishes what shows.
+    s.within(new Matrix4().makeTranslation(j, 0, 0), () => band(s, frame, cw, h - rise, rise - j, 0.05, (zl + zu) / 2, o.style === 'casement' || o.style === 'picture' ? 0.05 : 0.08));
+  } else box(s, frame, [w / 2, h - j - 0.006, zl + 0.027], [cw, 0.012, 0.014], 0.003, 0);
 
   // Inside: stool, apron, casing.
   const stool0 = zl + 0.019;
@@ -99,14 +176,15 @@ export function buildWindow(s: MeshSink, o: Opening, thickness: number, between 
   box(s, trim, [w / 2, 0.0145, (stool0 + T) / 2], [cw, 0.027, T - stool0], 0.001, 0);
   box(s, trim, [w / 2, 0.0145, (T + stool1) / 2], [w + 0.24, 0.027, stool1 - T], 0.007, 0);
   box(s, trim, [w / 2, -0.036, T + 0.008], [w + 0.18, 0.074, 0.016], 0.004, 0);
-  sweep(s, trim, CASING, [[w, 0.028, T], [w, h, T], [0, h, T], [0, 0.028, T]], [0, 0, 1]);
+  sweep(s, trim, CASING, around(o, 0.028, T), [0, 0, 1]);
 
   // Outside: board trim, drip cap, projecting sill.
   const back = new Matrix4().makeRotationY(Math.PI).setPosition(w, 0, 0);
   s.within(back, () => {
-    if (between) return sweep(s, trim, CASING, [[w, 0, T], [w, h, T], [0, h, T], [0, 0, T]], [0, 0, 1], true);
-    sweep(s, outer, BOARD, [[w, -0.005, T], [w, h, T], [0, h, T], [0, -0.005, T]], [0, 0, 1]);
-    box(s, outer, [w / 2, h + 0.115, T + 0.022], [w + 0.26, 0.022, 0.044], 0.003, 0);
+    if (between) return sweep(s, trim, CASING, around(o, 0, T), [0, 0, 1], true);
+    sweep(s, outer, BOARD, around(o, -0.005, T), [0, 0, 1]);
+    if (!rise) box(s, outer, [w / 2, h + 0.115, T + 0.022], [w + 0.26, 0.022, 0.044], 0.003, 0);
+    if (o.shutters) shutters(s, o, T);
     box(s, outer, [w / 2, -0.012, T + 0.018], [w + 0.25, 0.042, 0.075], 0.004, 0);
   });
 }
@@ -126,36 +204,52 @@ function surround(s: MeshSink, o: Opening, T: number, between: boolean): void {
   const { width: w, height: h } = o;
   const trim = pick(o, 'trim', 'frame');
   const outer = pick(o, 'exterior', 'frame');
-  sweep(s, trim, CASING, [[w, 0, T], [w, h, T], [0, h, T], [0, 0, T]], [0, 0, 1]);
+  sweep(s, trim, CASING, around(o, 0, T), [0, 0, 1]);
   s.within(new Matrix4().makeRotationY(Math.PI).setPosition(w, 0, 0), () => {
-    if (between) return sweep(s, trim, CASING, [[w, 0, T], [w, h, T], [0, h, T], [0, 0, T]], [0, 0, 1]);
-    sweep(s, outer, BOARD, [[w, 0, T], [w, h, T], [0, h, T], [0, 0, T]], [0, 0, 1]);
-    box(s, outer, [w / 2, h + 0.115, T + 0.022], [w + 0.26, 0.022, 0.044], 0.003, 0);
+    if (between) return sweep(s, trim, CASING, around(o, 0, T), [0, 0, 1]);
+    sweep(s, outer, BOARD, around(o, 0, T), [0, 0, 1]);
+    if (o.shutters) shutters(s, o, T);
+    if (!o.top) box(s, outer, [w / 2, h + 0.115, T + 0.022], [w + 0.26, 0.022, 0.044], 0.003, 0);
   });
 }
 
 /** An open doorway: lined and trimmed, nothing hung in it. */
 export function buildArch(s: MeshSink, o: Opening, thickness: number, between: boolean): void {
-  const { width: w, height: h } = o;
+  const { width: w } = o;
   const frame = pick(o, 'frame');
   const j = 0.022;
-  box(s, frame, [j / 2, h / 2, 0], [j, h, thickness], 0.001, 1);
-  box(s, frame, [w - j / 2, h / 2, 0], [j, h, thickness], 0.001, 1);
-  box(s, frame, [w / 2, h - j / 2, 0], [w - 2 * j, j, thickness], 0.001, 0);
+  liner(s, frame, o, thickness, j);
   box(s, o.finishes.threshold ?? { material: 'oak-solid' }, [w / 2, 0.003, 0], [w - 2 * j, 0.008, thickness + 0.02], 0.002, 0);
   surround(s, o, thickness / 2, between);
 }
 
 /** Frame and trim go in `s`; each leaf comes back as a moving part so it can swing. Wide doors get two. */
 export function buildDoor(s: MeshSink, o: Opening, thickness: number, place: Matrix4, between = false): MovingPart[] {
-  const { width: w, height: h } = o;
+  const { width: w } = o;
   const frame = pick(o, 'frame');
   const T = thickness / 2;
   const j = 0.022;
   const t = 0.045;
-  box(s, frame, [j / 2, h / 2, 0], [j, h, thickness], 0.001, 1);
-  box(s, frame, [w - j / 2, h / 2, 0], [j, h, thickness], 0.001, 1);
-  box(s, frame, [w / 2, h - j / 2, 0], [w - 2 * j, j, thickness], 0.001, 0);
+  if (o.style === 'slider') return slider(s, o, thickness, place);
+  liner(s, frame, o, thickness, j);
+  const rise = riseOf(o);
+  // Leaves are square; a round head holds a fan of fixed glass above them.
+  const h = o.height - rise;
+  if (rise) {
+    const z = T - t / 2 - 0.004;
+    box(s, frame, [w / 2, h - j / 2 + 0.03, z], [w - 2 * j, j + 0.06, 0.06], 0.004, 0);
+    s.within(new Matrix4().makeTranslation(j, 0, 0), () => band(s, frame, w - 2 * j, h, rise - j, 0.045, z, 0.045));
+    const c: [number, number] = [w / 2, h + 0.05];
+    for (let i = 1; i < 6; i++) {
+      const a = (i / 6) * Math.PI;
+      const [r0, r1] = [0.12, 1];
+      const e = [Math.cos(a) * (w / 2 - j - 0.03), Math.sin(a) * (rise - j - 0.03) - 0.05 * Math.sin(a)];
+      const [p, q] = [[c[0] + e[0]! * r0, c[1] + e[1]! * r0], [c[0] + e[0]! * r1, c[1] + e[1]! * r1]];
+      const len = Math.hypot(q[0]! - p[0]!, q[1]! - p[1]!);
+      s.within(new Matrix4().makeRotationZ(Math.atan2(q[1]! - p[1]!, q[0]! - p[0]!)).setPosition((p[0]! + q[0]!) / 2, (p[1]! + q[1]!) / 2, z), () => box(s, frame, [0, 0, 0], [len, 0.022, 0.03], 0.004, 0));
+    }
+    s.quad(GLASS, [[j, h, z], [w - j, h, z], [w - j, h + rise, z], [j, h + rise, z]], [0, 0, 1], [[0, 0], [w, 0], [w, rise], [0, rise]]);
+  }
   const zStop = T - t - 0.004 - 0.02;
   box(s, frame, [j + 0.006, h / 2, zStop], [0.012, h - j, 0.036], 0.002, 1);
   box(s, frame, [w - j - 0.006, h / 2, zStop], [0.012, h - j, 0.036], 0.002, 1);
@@ -179,6 +273,27 @@ export function buildDoor(s: MeshSink, o: Opening, thickness: number, place: Mat
       size: [lw, h - j - 0.022, t],
       center: [(atStart ? 1 : -1) * (lw / 2), (h - j - 0.022) / 2, 0],
     } satisfies MovingPart;
+  });
+}
+
+/** Glass panels in slim frames: some stay, the rest slide behind them. */
+function slider(s: MeshSink, o: Opening, thickness: number, place: Matrix4): MovingPart[] {
+  const { width: w, height: h } = o;
+  const frame = pick(o, 'leaf', 'frame');
+  slimFrame(s, frame, o, thickness);
+  const [y0, y1] = [0.018, h - 0.03];
+  const fixed = fixedPanes(o);
+  for (const [a, b] of fixed) pane(s, frame, Math.max(0.03, a), Math.min(w - 0.03, b + 0.03), y0, y1, -0.03);
+  const leaves: [number, number, number][] = fixed.length === 1 ? [[w / 2, w - 0.03, -(w / 2 - 0.06)]] : [[w / 4, w / 2, -(w / 4 - 0.05)], [w / 2, (w * 3) / 4, w / 4 - 0.05]];
+  return leaves.map(([a, b, slide], i) => {
+    const sink = new MeshSink();
+    const lw = b - a;
+    pane(sink, frame, -lw / 2, lw / 2, 0, y1 - y0, 0);
+    // A tall pull at the edge that meets the frame.
+    const x = (slide < 0 ? 1 : -1) * (lw / 2 - 0.022);
+    for (const z of [1, -1]) box(sink, { material: 'brushed-steel' }, [x, 1.02, z * 0.036], [0.018, 0.4, 0.022], 0.005, 1);
+    const blocker = new MeshSink();
+    return { id: i ? `${o.id}~2` : o.id, sink, blocker, matrix: place.clone().multiply(new Matrix4().makeTranslation((a + b) / 2, y0, 0.03)), openAngle: 0, slide, size: [lw, y1 - y0, 0.05], center: [0, (y1 - y0) / 2, 0] } satisfies MovingPart;
   });
 }
 

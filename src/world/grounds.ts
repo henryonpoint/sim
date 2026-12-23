@@ -9,7 +9,7 @@ import t from '../engine/tsl';
 import { contains, segmentDistance } from '../model/rooms';
 import type { LotDoc, Vec2 } from '../model/types';
 import { Lawn, lawnGround } from './lawn';
-import { buildSite } from './site';
+import { buildSite, dug } from './site';
 import { lightTree, type TreeShape } from './tree';
 
 const { attribute, fwidth, mix, normalLocal, positionLocal, positionWorld, sin, smoothstep, texture, time, uv, vec3, frontFacing, normalView, select } = t;
@@ -70,7 +70,7 @@ export class Grounds {
   sync(lot: LotDoc): void {
     this.lot = lot;
     if (this.plantKey && JSON.stringify(lot.plants) !== this.plantKey) void this.plant();
-    const key = JSON.stringify([lot.paths, lot.fences, lot.buildings.map((b) => [b.origin, b.rotation, b.steps, b.levels[0]?.elevation, b.levels[0]?.nodes, b.levels[0]?.walls])]);
+    const key = JSON.stringify([lot.paths, lot.fences, lot.buildings.map((b) => [b.origin, b.rotation, b.steps, b.levels[0]?.elevation, b.levels[0]?.nodes, b.levels[0]?.walls, dug(b).map((o) => [o.item, o.position, o.rotation])])]);
     if (key === this.siteKey) return;
     this.siteKey = key;
     for (const m of this.siteGroup.children) (m as Mesh).geometry.dispose();

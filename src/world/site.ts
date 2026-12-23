@@ -1,10 +1,11 @@
 import { Matrix4, Vector3 } from 'three/webgpu';
 import { MeshSink } from '../build/sink';
 import { box } from '../build/solids';
+import { ITEMS } from '../catalog/items';
 import { contains, footprints } from '../model/rooms';
 import { doorSteps } from '../model/steps';
 import { add, leftOf, sub, unit } from '../model/walls';
-import type { Finish, LotDoc, Vec2 } from '../model/types';
+import type { Building, Finish, LotDoc, Vec2 } from '../model/types';
 
 export interface Site {
   sink: MeshSink;
@@ -14,6 +15,9 @@ export interface Site {
   /** Where the buildings stand. */
   houses: Vec2[][];
 }
+
+/** Things on the ground that nothing should grow through. */
+export const dug = (b: Building) => Object.values(b.levels[0]?.objects ?? {}).filter((o) => ITEMS[o.item]?.dug && o.position[1] < -0.1);
 
 const SOLID: Finish = { material: 'collider' };
 const RISE = 0.172;
@@ -55,6 +59,14 @@ export function buildSite(lot: LotDoc): Site {
       const c = new Vector3(0, 0, (st.landing + TREAD * (count - 1)) / 2).applyMatrix4(m);
       patch([c.x, c.z], [st.width / 2 + 0.02, (st.landing + TREAD * (count - 1)) / 2 + 0.02], b.rotation + st.rotation);
     }
+  }
+
+  // Pools and the like are set into the lawn.
+  for (const b of lot.buildings) for (const o of dug(b)) {
+    const s = ITEMS[o.item]!;
+    const m = new Matrix4().makeRotationY(b.rotation).setPosition(b.origin[0], 0, b.origin[2]);
+    const c = new Vector3(o.position[0], 0, o.position[2]).applyMatrix4(m);
+    patch([c.x, c.z], [s.size[0]! / 2 - 0.03, s.size[2]! / 2 - 0.03], b.rotation + o.rotation);
   }
 
   for (const p of lot.paths) for (let i = 1; i < p.points.length; i++) {

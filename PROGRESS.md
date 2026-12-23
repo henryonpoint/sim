@@ -78,23 +78,35 @@ Asked for by the owner: faster, more cartoony, third person, doors that connect 
 
 Measured before the new person was added (about 14,000 triangles close up). The old choice also drew up to 2.25 times as many pixels on a sharp screen, the new one up to 1.56.
 
+## Done (Phase 3, in progress): villas and modern homes
+- Two more ready-made homes: an Italian villa (arched loggia, balcony, barrel tile, shutters, fountain, pool) and a modern home (thin slab roofs, tall glass, sliding doors, terraces, lap pool). Both are ordinary documents drawn with the editor's own functions (`tests/homes.ts`; `node tools/homes.mjs` writes them again).
+- Porches, terraces, loggias and balconies are ordinary rooms with an open edge: columns, arches, railing, half wall or nothing (`src/model/outdoors.ts`, `src/build/edges.ts`). Covered or open to the sky.
+- Roofs: gable, hip, flat and modern slab, a chosen overhang, separate roofs over lower floors, real barrel tiles.
+- Windows and doors with round tops, fanlights and shutters; floor-to-ceiling glass; sliding doors.
+- 19 pieces for outside: pools, loungers, parasol, garden seating, fire pit that can be lit, fountain, cypress, pots, hedge, garden lamps.
+- `node tools/play-homes.cjs villa|modern` walks through a whole home: front steps, every room, stairs, balcony, pool edge.
+
 ## Next
 0. The world, from the owner's pictures: a map with a river, streets and lots, homes that can each be opened and edited, a small main street, and people who live there.
 1. Choosing and changing your own person. Things to do with a bed, fridge, shower, television.
-2. More styles (villa, modern): arches, columns, balconies, curved walls. Taller buildings.
+2. Curved walls, turning stairs, taller buildings.
 3. Streets, driveways, street lamps, landscaping, generated neighborhoods.
 4. Buildings from a description, elevators.
 5. People living in the world, first and third person.
 
 ## Known problems
-- House fronts are flat: no porches, bays or separate roofs yet. This is the biggest weakness outdoors.
+- The cottage front is still flat; the new porches and roofs are used only in the villa and the modern home. There are no bays or curved walls.
+- A courtyard with rooms all around it cannot be opened to the sky: a roof covers the whole outline. The choice is not offered there.
+- At low quality some light specks show along wall and roof edges at dusk.
+- Pools are for looking at: they stop you at the edge, there is no swimming yet.
+- The villa and the modern home were looked at in software drawing at low quality only.
 - At dusk the lawn is too dark and a few light specks remain on siding at low quality.
 - At reduced resolution, thin moldings and ceiling edges show dotted highlights.
 - Two outside doors on one side of a house get one walk. Walks and planting cannot be edited by hand yet.
 - Phone layout was checked in an emulated phone only, never on a real one.
 - Phones start on WebGL 2 with the low picture. A start that crashes, hangs or is thrown out by the browser is remembered, and the next one is lighter (`src/engine/start.ts`). Checked in WebKit (Safari's engine) and an emulated phone, both with software drawing. In software drawing the WebGPU path still loses the graphics device on the first full picture; the cause is unknown, and it falls back by itself.
 - Older furniture models can only be recolored where they were made for it (sofa, cushions, lamps, frames). Repeated pieces are not drawn together yet.
-- An addition placed right against the cottage has one roof over everything; separate roofs for parts of a house are not there yet.
+- Lower floors can have their own roof, but parts of one floor cannot be roofed separately yet.
 - In a very big house, light in far rooms takes a while to settle after an edit. The room you are in goes first.
 - Frame rate has never been measured on a real graphics card. The build machine draws in software.
 - WebGPU was checked at low quality only. High was looked at on WebGL 2 only. Medium was looked at on WebGL 2. Ultra is unchecked.

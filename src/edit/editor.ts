@@ -6,11 +6,12 @@ import { dressFront } from './front';
 import { Furnishings } from '../catalog/furnishings';
 import { ITEMS } from '../catalog/items';
 import type { Engine } from '../engine/engine';
-import { contains, detectRooms, footprints, type DetectedRoom } from '../model/rooms';
-import type { Building, Finish, Level, LotDoc, Opening, PlacedObject, Stair, Vec2 } from '../model/types';
+import { covered, isOpen, spaces, type Spaces } from '../model/outdoors';
+import { contains, detectRooms, footprints, type DetectedRoom, roomHas } from '../model/rooms';
+import type { Building, Finish, Level, LotDoc, Opening, PlacedObject, Stair, Vec2, WallType, Wall } from '../model/types';
 import { add, dist, dot, leftOf, sub, unit } from '../model/walls';
 import { History } from './history';
-import { addLevel, addOpening, addRoom, addWall, editLevel, findOpening, fitOpening, moveNode, moveWall, project, removeWall, restack, roomFinish, BATH_FLOOR, BATH_PAINT, PAINT, uid, wallLength, joinAcross, nestle, wallUnder } from './plan';
+import { addLevel, addOpening, addRoom, addWall, editLevel, findOpening, fitOpening, moveNode, moveWall, project, removeWall, restack, setStyle, setWall, roomFinish, BATH_FLOOR, BATH_PAINT, PAINT, uid, wallLength, joinAcross, nestle, wallUnder } from './plan';
 import { useEdit, type OpeningKind, type Pick, type Tool } from './state';
 import { gridStep, length, readLength } from './units';
 import { PlanCamera } from './view';
@@ -54,7 +55,7 @@ export class Editor {
   ghostItem: { item: string; group: Group | null; position: PlacedObject['position']; rotation: number; ok: boolean; why?: string | null } | null = null;
   private turn = 0;
   private loose = false;
-  private roomsCache: { key: Level; rooms: DetectedRoom[] } | null = null;
+  private roomsCache: { key: Level; space: Spaces } | null = null;
   private touches = new Map<number, Vec2>();
   private pinch: { d: number; mid: Vec2 } | null = null;
   onExit: () => void = () => {};
@@ -89,8 +90,12 @@ export class Editor {
   get floor(): number { return this.building.origin[1] + this.level.elevation; }
   get top(): number { return this.floor + this.level.wallHeight; }
   get rooms(): DetectedRoom[] {
-    if (this.roomsCache?.key !== this.level) this.roomsCache = { key: this.level, rooms: detectRooms(this.level) };
-    return this.roomsCache.rooms;
+    return this.space.rooms;
+  }
+  /** Rooms of this floor, with which of them are outdoors. */
+  get space(): Spaces {
+    if (this.roomsCache?.key !== this.level) this.roomsCache = { key: this.level, space: spaces(this.level) };
+    return this.roomsCache.space;
   }
 
   /* Plan coordinates belong to the building; world coordinates to the lot. */
@@ -171,6 +176,8 @@ export class Editor {
       if (i > 0) b.levels[i - 1]!.stairs = {};
       b.levels.splice(i, 1);
       restack(b, ground);
+      // A balcony that came down to the lawn is a terrace now.
+      if (!i) editLevel(b, 0, () => {});
     });
     this.say(i ? 'Floor removed' : 'Ground floor removed. The floor above now stands on the ground and needs a door');
   }
@@ -269,17 +276,33 @@ export class Editor {
     if (where === 'floor' || where === 'ceiling') return p.kind === 'room' && this.edit(`${where} finish`, (l) => { const r = this.roomDoc(l, p.id); if (r) r[where] = { ...f }; });
     if (where === 'outside') {
       const sides = this.outsideSides();
+      if (!whole && p.kind === 'wall' && isOpen(this.level.walls[p.id]!)) return this.edit('paint an edge', (l) => { const w = l.walls[p.id]!; w.left = { ...f }; w.right = { ...f }; });
       if (!whole && p.kind === 'wall') { const s = sides.find((x) => x.wall === p.id); return !!s && this.edit('paint a wall outside', (l) => { l.walls[s.wall]![s.side] = { ...f }; }); }
       return this.editBuilding('outside finish', (b) => { b.levels.forEach((l) => { for (const s of outsideOf(l)) l.walls[s.wall]![s.side] = { ...f }; }); });
     }
     const room = p.kind === 'room' ? this.rooms[p.id] : p.kind === 'wall' ? this.rooms.find((r) => this.edgesOf(r).some((e) => e.wall === p.id && e.side === p.side)) : null;
     if (!room) return false;
-    if (whole || p.kind === 'room') return this.edit('paint a room', (l) => { for (const e of this.edgesOf(room)) l.walls[e.wall]![e.side] = { ...f }; });
-    return p.kind === 'wall' && this.edit('paint a wall', (l) => { l.walls[p.id]![p.side] = { ...f }; });
+    // Columns, arches and railings are one color all around.
+    const single = (w: Wall) => isOpen(w) && w.type !== 'half';
+    const lay = (w: Wall, side: 'left' | 'right') => { for (const s of single(w) ? (['left', 'right'] as const) : [side]) w[s] = { ...f }; };
+    if (whole || p.kind === 'room') return this.edit('paint a room', (l) => {
+      // The walls of the room, not its columns or railings, unless it has nothing else.
+      const edges = this.edgesOf(room);
+      const walls = edges.filter((e) => !single(l.walls[e.wall]!));
+      for (const e of walls.length ? walls : edges) lay(l.walls[e.wall]!, e.side);
+    });
+    return p.kind === 'wall' && this.edit('paint a wall', (l) => { lay(l.walls[p.id]!, p.side); });
   }
   edgesOf(r: DetectedRoom) { return [...r.edges, ...r.holeEdges.flat()]; }
-  roomDoc(l: Level, i: number) { const r = this.rooms[i]; return r && l.rooms.find((x) => contains(r.polygon, x.anchor)); }
+  roomDoc(l: Level, i: number) { const r = this.rooms[i]; return r && l.rooms.find((x) => roomHas(r, x.anchor)); }
   outsideSides() { return outsideOf(this.level); }
+
+  /** Makes a wall into columns, arches, a railing, a low wall, an open edge, or a wall again. */
+  wallKind(id: string, type: WallType | 'solid'): void {
+    const ground = this.index === 0;
+    this.edit('change a wall', (l) => setWall(l, id, type, ground));
+  }
+  wallStyle(id: string, style: string): void { this.edit('wall style', (l) => setStyle(l, id, style)); }
 
   /* ——— Finding things under the pointer ——— */
   private exists(p: Pick): boolean {
@@ -626,6 +649,11 @@ export class Editor {
     if (!g) return this.say('Point at a wall with enough room');
     const s = g.spec;
     const l = this.level;
+    if (isOpen(l.walls[g.wall]!)) {
+      if (s.kind !== 'arch') return this.say('Use the open doorway here. It makes a way through');
+      this.edit('make a way through', (x) => !!addOpening(x, g.wall, g.offset + s.width / 2, { kind: 'arch', style: 'gap', width: s.width, height: 2.1, sill: 0, finishes: {} }));
+      return this.follow();
+    }
     const trim = this.building.roofs[0]?.trim ?? { material: 'trim-paint', color: '#efece4' };
     const existing = Object.values(l.walls).flatMap((w) => w.openings).find((o) => o.kind === 'window')?.finishes.frame;
     const frame: Finish = s.frame ? { material: 'trim-paint', color: s.frame } : existing ?? trim;
@@ -636,10 +664,10 @@ export class Editor {
     const d = unit(sub(q, p));
     const mid = add(p, d, g.offset + s.width / 2);
     const outer = this.rooms.length > 0 && [1, -1].some((k) => !this.rooms.some((r) => contains(r.polygon, add(mid, leftOf(d), 0.3 * k))));
-    const leaf = outer && s.leaf === '#efece4' && s.style !== 'glass' ? '#b4553a' : s.leaf;
+    const leaf = outer && s.leaf === '#efece4' && !['glass', 'slider'].includes(s.style) ? '#b4553a' : s.leaf;
     const o: Omit<Opening, 'id' | 'offset'> = {
       kind: s.kind, style: s.style, width: s.width, height, sill: s.sill, finishes: { frame: { ...frame }, ...(leaf ? { leaf: { material: 'door-paint', color: leaf } } : {}) },
-      ...(s.grid ? { grid: [...s.grid] as [number, number] } : {}), ...(s.kind === 'door' ? { hinge: 'start' as const, swing: 'right' as const } : {}),
+      ...(s.top ? { top: s.top } : {}), ...(s.shutters ? { shutters: true } : {}), ...(s.grid ? { grid: [...s.grid] as [number, number] } : {}), ...(s.kind === 'door' ? { hinge: 'start' as const, swing: 'right' as const } : {}),
     };
     this.edit(s.kind === 'window' ? 'add a window' : 'add a door', (x) => {
       let on: { id: string; along: number } | null = { id: g.wall, along: g.offset + s.width / 2 };
@@ -722,6 +750,8 @@ export class Editor {
   private groundAt(p: Vec2): number { return this.index === 0 && !this.indoors(p) ? -this.building.origin[1] - this.level.elevation : 0; }
   private airborne(item: string, at: PlacedObject['position']): string | null {
     const mount = ITEMS[item]!.mount ?? 'floor';
+    if (mount === 'ceiling') { const k = this.rooms.findIndex((r) => contains(r.polygon, [at[0], at[2]])); if (k >= 0 && this.space.outdoor[k] && !covered(this.level, this.rooms[k]!, this.roomDoc(this.level, k))) return 'There is no ceiling here'; }
+    if (ITEMS[item]!.dug && this.groundAt([at[0], at[2]]) === 0) return 'A pool goes in the garden';
     if (mount === 'wall' || this.indoors([at[0], at[2]])) return null;
     if (mount === 'ceiling') return 'There is no ceiling here';
     return this.index > 0 ? 'There is no floor here' : null;
@@ -825,7 +855,7 @@ export class Editor {
     this.edit('place furniture', (l) => {
       const at: Vec2 = [g.position[0], g.position[2]];
       const room = this.rooms.find((r) => contains(r.polygon, at));
-      const kept = room && l.rooms.find((r) => contains(room.polygon, r.anchor));
+      const kept = room && l.rooms.find((r) => roomHas(room, r.anchor));
       if (room && kept) kept.name = nameAfter(kept.name, g.item, Object.values(l.objects).filter((o) => contains(room.polygon, [o.position[0], o.position[2]])).map((o) => o.item), l.rooms.map((r) => r.name)) ?? kept.name;
       if (kept && /^Bathroom/.test(kept.name) && JSON.stringify(kept.floor) === JSON.stringify(roomFinish().floor)) kept.floor = { ...BATH_FLOOR };
       // White fixtures need something to stand out against.
@@ -886,8 +916,8 @@ function straight(edges: { from: Vec2; to: Vec2 }[]): { from: Vec2; to: Vec2 }[]
 function removeWallOnly(l: Level, id: string): void { removeWall(l, id); }
 
 function outsideOf(l: Level): { wall: string; side: 'left' | 'right' }[] {
-  const inside = new Set(detectRooms(l).flatMap((r) => [...r.edges, ...r.holeEdges.flat()]).map((e) => e.wall + e.side));
-  return Object.keys(l.walls).flatMap((wall) => (['left', 'right'] as const).filter((side) => !inside.has(wall + side)).map((side) => ({ wall, side })));
+  const { inside } = spaces(l);
+  return Object.keys(l.walls).filter((id) => !isOpen(l.walls[id]!)).flatMap((wall) => (['left', 'right'] as const).filter((side) => !inside.has(wall + side)).map((side) => ({ wall, side })));
 }
 
 /** A point in the frame of something placed with this rotation. */

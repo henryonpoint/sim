@@ -35,7 +35,7 @@
   "walnut-floor": {"name": "Walnut strip floor", "kind": "planks", "color": "#8a6248", "roughness": 0.36, "maps": "oak", "size": 1.83, "bump": 0.35, "plank": [1.5, 0.127]},
   "ash-floor": {"name": "Pale wide plank floor", "kind": "planks", "color": "#e8dcc8", "roughness": 0.5, "maps": "oak", "size": 1.83, "bump": 0.35, "plank": [2.1, 0.19]},
   "polished-concrete": {"name": "Polished concrete", "kind": "tint", "color": "#aaa69e", "roughness": 0.28, "maps": "concrete", "size": 3.2, "bump": 0.2},
-  "roof-tile": {"name": "Clay roof tile", "kind": "shingles", "color": "#b5633f", "roughness": 0.85, "maps": "asphalt", "size": 1.4, "bump": 0.7},
+  "roof-tile": {"name": "Clay roof tile", "kind": "barrel", "color": "#b5633f", "roughness": 0.85, "maps": "asphalt", "size": 1.4, "bump": 0.7},
   "metal-roof": {"name": "Painted metal roof", "kind": "plain", "color": "#4c5458", "roughness": 0.42},
   "chrome": {"name": "Polished chrome", "kind": "metal", "color": "#d5d8da", "roughness": 0.1},
   "mirror": {"name": "Mirror", "kind": "metal", "color": "#e6eaeb", "roughness": 0.02},
@@ -43,5 +43,8 @@
   "porcelain": {"name": "Porcelain", "kind": "plain", "color": "#f1efe9", "roughness": 0.12},
   "enamel": {"name": "Enamel", "kind": "plain", "color": "#efece4", "roughness": 0.24},
   "black-glass": {"name": "Black glass", "kind": "plain", "color": "#0d0e10", "roughness": 0.07},
-  "marble-slab": {"name": "Marble slab", "kind": "tiles", "color": "#eceae5", "roughness": 0.1, "maps": "concrete", "size": 2.4, "bump": 0.03, "tile": [40, 40, 0.0001, 0], "vary": 0, "grout": "#c9c6be", "vein": 0.75}
+  "marble-slab": {"name": "Marble slab", "kind": "tiles", "color": "#eceae5", "roughness": 0.1, "maps": "concrete", "size": 2.4, "bump": 0.03, "tile": [40, 40, 0.0001, 0], "vary": 0, "grout": "#c9c6be", "vein": 0.75},
+  "foliage": {"name": "Leaves", "kind": "leafy", "color": "#55783f", "roughness": 1},
+  "clay": {"name": "Fired clay", "kind": "paint", "color": "#b9693f", "roughness": 0.9},
+  "water": {"name": "Water", "kind": "water", "color": "#1c86a6", "roughness": 0.08}
 }

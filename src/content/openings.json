@@ -6,7 +6,12 @@
     { "id": "glass", "name": "Glass door", "kind": "door", "style": "glass", "width": 0.9, "height": 2.1, "sill": 0, "leaf": "#efece4", "grid": [2, 5] },
     { "id": "french", "name": "French doors", "kind": "door", "style": "glass", "width": 1.8, "height": 2.2, "sill": 0, "leaf": "#efece4", "grid": [2, 5] },
     { "id": "double", "name": "Grand double doors", "kind": "door", "style": "panel", "width": 1.8, "height": 2.35, "sill": 0, "leaf": "#5b4031" },
-    { "id": "opening", "name": "Open doorway", "kind": "arch", "style": "cased", "width": 1.4, "height": 2.2, "sill": 0 }
+    { "id": "opening", "name": "Open doorway", "kind": "arch", "style": "cased", "width": 1.4, "height": 2.2, "sill": 0 },
+    { "id": "slider", "name": "Sliding glass doors", "kind": "door", "style": "slider", "width": 2.6, "height": 2.4, "sill": 0, "leaf": "#2f2f2e", "frame": "#2f2f2e" },
+    { "id": "slider-wide", "name": "Wide sliding glass", "kind": "door", "style": "slider", "width": 4.4, "height": 2.5, "sill": 0, "leaf": "#2f2f2e", "frame": "#2f2f2e" },
+    { "id": "arched-double", "name": "Arched villa doors", "kind": "door", "style": "panel", "width": 1.7, "height": 2.65, "sill": 0, "leaf": "#5b4031", "top": "round" },
+    { "id": "arched-french", "name": "Arched French doors", "kind": "door", "style": "glass", "width": 1.6, "height": 2.6, "sill": 0, "leaf": "#efece4", "grid": [2, 4], "top": "round" },
+    { "id": "archway", "name": "Archway", "kind": "arch", "style": "cased", "width": 1.6, "height": 2.4, "sill": 0, "top": "round" }
   ],
   "windows": [
     { "id": "hung", "name": "Sash window", "kind": "window", "style": "double-hung", "width": 0.98, "height": 1.5, "sill": 0.75, "grid": [2, 2] },
@@ -16,6 +21,10 @@
     { "id": "picture", "name": "Picture window", "kind": "window", "style": "picture", "width": 2.2, "height": 1.7, "sill": 0.6, "grid": [1, 1] },
     { "id": "wall", "name": "Wall of glass", "kind": "window", "style": "picture", "width": 3.2, "height": 2.45, "sill": 0.05, "grid": [3, 1] },
     { "id": "steel", "name": "Steel grid window", "kind": "window", "style": "picture", "width": 1.8, "height": 1.8, "sill": 0.7, "grid": [4, 4], "frame": "#2f2f2e" },
-    { "id": "small", "name": "Small high window", "kind": "window", "style": "picture", "width": 0.6, "height": 0.6, "sill": 1.45, "grid": [1, 1] }
+    { "id": "small", "name": "Small high window", "kind": "window", "style": "picture", "width": 0.6, "height": 0.6, "sill": 1.45, "grid": [1, 1] },
+    { "id": "arched", "name": "Arched villa window", "kind": "window", "style": "casement", "width": 1.1, "height": 1.9, "sill": 0.6, "grid": [1, 3], "top": "round" },
+    { "id": "shuttered", "name": "Window with shutters", "kind": "window", "style": "casement", "width": 1.1, "height": 1.5, "sill": 0.85, "grid": [1, 3], "shutters": true },
+    { "id": "glazed", "name": "Floor-to-ceiling glass", "kind": "window", "style": "glazed", "width": 3.6, "height": 2.55, "sill": 0.02, "frame": "#2f2f2e" },
+    { "id": "ribbon", "name": "Ribbon window", "kind": "window", "style": "glazed", "width": 3, "height": 0.7, "sill": 1.6, "frame": "#2f2f2e" }
   ]
 }

@@ -13,9 +13,17 @@ export interface ItemSpec {
   size: number[];
   offset?: number[];
   solid?: boolean;
+  /** Only a thin post of this width stops you; there is room to walk under or beside the rest. */
+  post?: number;
+  /** How high it stops people, when that is more than its own height. */
+  wall?: number;
+  /** Set into the lawn: nothing grows inside its outline. */
+  dug?: boolean;
   /** Where a seated person's eyes are. */
   seats?: number[][];
   light?: { at: number[]; lumens: number; kelvin: number; shade: number };
+  /** Its light is a fire: nothing shows until it is lit. */
+  fire?: boolean;
   art?: string;
   category?: string;
   /** Where it goes. Left out: on the floor. */

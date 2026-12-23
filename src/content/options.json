@@ -93,5 +93,117 @@
    }
   ],
   "paint": "enamel"
+ },
+ "paving": {
+  "finishes": [
+   {
+    "material": "stone",
+    "color": "#d9cfba"
+   },
+   {
+    "material": "polished-concrete",
+    "color": "#c9c6bf"
+   },
+   {
+    "material": "terracotta",
+    "color": "#b8663f"
+   },
+   {
+    "material": "marble",
+    "color": "#eceae5"
+   },
+   {
+    "material": "oak-floor",
+    "color": "#c9a883"
+   }
+  ]
+ },
+ "leaves": {
+  "finishes": [
+   {
+    "material": "foliage",
+    "color": "#46683d"
+   },
+   {
+    "material": "foliage",
+    "color": "#55783f"
+   },
+   {
+    "material": "foliage",
+    "color": "#5b7f42"
+   },
+   {
+    "material": "foliage",
+    "color": "#7f9170"
+   },
+   {
+    "material": "foliage",
+    "color": "#8aa05a"
+   },
+   {
+    "material": "foliage",
+    "color": "#a3694a"
+   }
+  ]
+ },
+ "blooms": {
+  "finishes": [
+   {
+    "material": "foliage",
+    "color": "#d2648a"
+   },
+   {
+    "material": "foliage",
+    "color": "#f0ead9"
+   },
+   {
+    "material": "foliage",
+    "color": "#c84b3c"
+   },
+   {
+    "material": "foliage",
+    "color": "#e2a93b"
+   },
+   {
+    "material": "foliage",
+    "color": "#8a6fb8"
+   }
+  ]
+ },
+ "pots": {
+  "finishes": [
+   {
+    "material": "clay",
+    "color": "#b9693f"
+   },
+   {
+    "material": "clay",
+    "color": "#e6dfd0"
+   },
+   {
+    "material": "clay",
+    "color": "#4d4c49"
+   },
+   {
+    "material": "polished-concrete",
+    "color": "#8f8b84"
+   }
+  ]
+ },
+ "flames": {
+  "finishes": [
+   {
+    "material": "shade",
+    "color": "#f0913c"
+   },
+   {
+    "material": "shade",
+    "color": "#f2b84a"
+   },
+   {
+    "material": "shade",
+    "color": "#6fa8e8"
+   }
+  ]
  }
 }

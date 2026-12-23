@@ -26,9 +26,12 @@ import { useUi } from './ui/store';
 import { Grounds } from './world/grounds';
 import { HouseView } from './world/house';
 
-export const TEMPLATES: Record<string, { name: string; note: string; doc: unknown }> = {
-  cottage: { name: 'The Cottage', note: 'A furnished one-room house to change however you like', doc: cottage },
-  empty: { name: 'Empty lot', note: 'Open grass, ready for your first wall', doc: emptyLot },
+/** Homes to start from. The large ones are fetched only when chosen. */
+export const TEMPLATES: Record<string, { name: string; note: string; doc: () => Promise<unknown> }> = {
+  villa: { name: 'Italian villa', note: 'Two floors, arches, a balcony, a fountain and a pool', doc: () => import('./content/villa.json').then((m) => m.default) },
+  modern: { name: 'Modern house', note: 'Flat roofs, walls of glass, a roof terrace and a lap pool', doc: () => import('./content/modern.json').then((m) => m.default) },
+  cottage: { name: 'The Cottage', note: 'A furnished one-room house to change however you like', doc: () => Promise.resolve(cottage) },
+  empty: { name: 'Empty lot', note: 'Open grass, ready for your first wall', doc: () => Promise.resolve(emptyLot) },
 };
 const START_BUILDING = 'simulation.build';
 /** Set when this computer needed the lightest picture. */
@@ -247,7 +250,7 @@ export class Game {
     const t = TEMPLATES[ask ?? 'cottage'] ?? TEMPLATES.cottage!;
     this.home = { id: uid('home'), name: t.name };
     useUi.getState().set({ home: t.name });
-    return loadLot(t.doc);
+    return loadLot(await t.doc());
   }
 
   /** When this tab last wrote the open home. */
@@ -293,7 +296,7 @@ export class Game {
     const names = new Set((await homes.list()).map((h) => h.name));
     let name = template === 'empty' ? 'New home' : t.name;
     for (let i = 2; names.has(name); i++) name = `${template === 'empty' ? 'New home' : t.name} ${i}`;
-    const entry: HomeEntry = { id: uid('home'), name, changed: Date.now(), doc: loadLot(t.doc) };
+    const entry: HomeEntry = { id: uid('home'), name, changed: Date.now(), doc: loadLot(await t.doc()) };
     await homes.save(entry);
     lastHome.set(entry.id);
     this.reload();
