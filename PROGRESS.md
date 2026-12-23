@@ -68,7 +68,7 @@ Asked for by the owner: faster, more cartoony, third person, doors that connect 
 - A door between two rooms that stand up to 80 cm apart pulls the far room onto the shared wall and joins them. Rooms drawn within 45 cm of a wall share it. Homes saved with a door onto such a gap are mended when opened.
 - Flat, matte surfaces with clean color instead of photographed relief.
 - Automatic quality now really measures the frame rate. It gives up sharpness first, then effects, and remembers.
-- `tools/play.cjs` and `tools/play-rooms.cjs` play all of this.
+- `tools/play.cjs` and `tools/play-rooms.cjs` play all of this. `PART=live` and `PART=build` play one half each, side by side.
 
 ### Speed, same view and same sharpness, drawn in software on the build machine
 | | before (high, the old automatic choice) | now (medium, the new one) |
@@ -97,6 +97,8 @@ Measured before the new person was added (about 14,000 triangles close up). The 
 - In a very big house, light in far rooms takes a while to settle after an edit. The room you are in goes first.
 - Frame rate has never been measured on a real graphics card. The build machine draws in software.
 - WebGPU was checked at low quality only. High was looked at on WebGL 2 only. Medium was looked at on WebGL 2. Ultra is unchecked.
+- Evenings outside are too dark: at 8 PM the player and the yard can hardly be seen beside the bright windows.
+- The new people and flat materials have only been looked at on WebGL 2, not WebGPU, and not on a phone or a real graphics card.
 - Clothes are fitted to one build per body. Hems can open slightly in extreme poses.
 
 ## Decisions

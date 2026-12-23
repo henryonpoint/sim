@@ -19,6 +19,9 @@ const { chromium } = require('playwright');
   const ev = (f, a) => page.evaluate(f, a);
   await page.setViewportSize({ width: 1200, height: 760 }); await ev(() => game.engine.renderer.setPixelRatio(0.1));
   await page.getByRole('button', { name: 'Step inside' }).click({ timeout: 45000 }).catch(() => say(false, 'welcome button')); 
+  // PART=live or PART=build plays one half, so both can run side by side. Without it everything is played.
+  const part = process.env.PART; const end = async () => { await browser.close(); console.log(bad.length ? `${bad.length} FAILED` : 'ALL GOOD'); process.exit(bad.length ? 1 : 0); };
+  if (part !== 'build') {
   const start = await ev(() => { run(0.1); return at(); });
   await page.keyboard.down('w'); const w = await ev(() => { run(0.5); return at(); }); await page.keyboard.up('w');
   say(Math.hypot(w[0] - start[0], w[2] - start[2]) > 0.2, `W walks: ${start} to ${w}`);
@@ -45,6 +48,8 @@ const { chromium } = require('playwright');
   for (const label of await ev(() => [...document.querySelectorAll('button.icon')].map((b) => b.ariaLabel))) { await ev((l) => { [...document.querySelectorAll('button.icon')].find((b) => b.ariaLabel === l).click(); }, label); await page.waitForTimeout(80); say(true, `button "${label}" opens: ${await ev(() => [...document.querySelectorAll('aside h3')].map((h) => h.textContent).join() || 'no panel')}`); }
   await ev(() => game.set({ autoDoors: true, third: true }));
   await ev(() => { game.setHour(22); run(0.1); }); say(await ev(() => game.clock.hour) >= 22, 'time of day can be set');
+  }
+  if (part === 'live') await end();
 
   // Building, with a real mouse.
   await ev(() => { document.querySelectorAll('aside header button').forEach((b) => b.click()); game.build(); game.editor.cam.span = 19; game.editor.cam.target.x = 3; run(1.5); });
@@ -75,5 +80,5 @@ const { chromium } = require('playwright');
   say(lie.rest && lie.eye[1] < 1.6, `lies down in the bed, eyes at ${lie.eye.map((v) => v.toFixed(2))}`);
   const address = page.url(); await page.close(); page = await context.newPage(); await page.goto(address); await page.waitForFunction(() => window.__frames >= 1 || window.__failed, null, { timeout: 280000 });
   say((await plan()).rooms === 2 && (await plan()).levels === 2, 'the changed house is still there after closing and coming back');
-  await browser.close(); console.log(bad.length ? `${bad.length} FAILED` : 'ALL GOOD'); process.exit(bad.length ? 1 : 0);
+  await end();
 })();
