@@ -6,16 +6,22 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VIEW_LAYER, showIn, type Engine } from '../engine/engine';
+import { MATERIALS } from '../engine/materials';
 import t from '../engine/tsl';
 import type { Glow } from '../engine/lamps';
 import { Eased, type Usable } from '../live/things';
 import type { Player } from '../live/player';
 import type { Building, Finish, Level, LotDoc, PlacedObject } from '../model/types';
 import type { Bus } from '../sim/bus';
-import { ITEMS, type ItemSpec } from './items';
+import { FURNITURE } from './furniture';
+import { ITEMS, middle, type ItemSpec } from './items';
+import { Kit } from './kit';
 import { BUILDERS } from './parametric';
 
 const { positionWorld, uniform, vec3 } = t;
+
+/** Average color of the wood pictures, for stand-ins. */
+const WOODS: Record<string, [number, number, number]> = { 'oak-solid': [0.5, 0.33, 0.19], walnut: [0.32, 0.2, 0.13] };
 
 interface Rough { material: string; color: [number, number, number]; position: number[]; index: number[] }
 
@@ -72,7 +78,7 @@ export class Furnishings {
   async sync(lot: LotDoc, progress: (f: number) => void = () => {}): Promise<boolean> {
     const want = new Map<string, { key: string; b: Building; level: Level; id: string; o: PlacedObject; index: number }>();
     for (const b of lot.buildings) b.levels.forEach((level, index) => {
-      for (const [id, o] of Object.entries(level.objects)) want.set(`${level.id}/${id}`, { key: JSON.stringify([b.origin, b.rotation, level.elevation, index, o]), b, level, id, o, index });
+      for (const [id, o] of Object.entries(level.objects)) want.set(`${level.id}/${id}`, { key: JSON.stringify([b.origin, b.rotation, level.elevation, index, o, ITEMS[o.item]?.mount === 'ceiling' && level.wallHeight]), b, level, id, o, index });
     });
     let changed = false;
     for (const [at, p] of this.pieces) if (!want.has(at)) { this.drop(at, p); changed = true; }
@@ -179,6 +185,16 @@ export class Furnishings {
     });
   }
 
+  /** One plain block of a code-made piece's stand-in. */
+  private block(size: [number, number, number], at: Matrix4, f: Finish, place: Matrix4): BufferGeometry {
+    const g = new BoxGeometry(...size).toNonIndexed().applyMatrix4(at).applyMatrix4(place);
+    g.deleteAttribute('uv');
+    const tint = new Color(f.color ?? MATERIALS[f.material]?.color ?? '#999');
+    const c = WOODS[f.material] ? new Color().setRGB(...WOODS[f.material]!).multiply(tint) : tint;
+    g.setAttribute('color', new BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).map((_, i) => c.toArray()[i % 3]!), 3));
+    return g;
+  }
+
   private model(name: string): Promise<Object3D> {
     let p = this.models.get(name);
     if (!p) this.models.set(name, (p = this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/models/${name}.glb`).then((g) => g.scene)));
@@ -190,7 +206,7 @@ export class Furnishings {
     if (!spec) throw new Error(`Unknown item: ${o.item}`);
     const { engine } = this;
     const place = Furnishings.placeOf(b, level.elevation, o);
-    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], lamp: null, center: new Vector3(0, spec.size[1]! / 2, 0).applyMatrix4(place), size: Math.max(...spec.size), casts: true };
+    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], lamp: null, center: new Vector3(...middle(o.item)).applyMatrix4(place), size: Math.max(...spec.size), casts: true };
     const { group } = piece;
     const lamp = spec.light ? this.makeLamp(id, o, spec, place) : null;
     piece.lamp = lamp;
@@ -206,7 +222,18 @@ export class Furnishings {
       return m;
     };
 
-    if (spec.build) {
+    if (spec.kit) {
+      const kit = new Kit();
+      const finishes = Object.fromEntries((spec.parts ?? []).map((p) => [p.slot, o.finishes?.[p.slot] ?? p.finish]));
+      FURNITURE[spec.kit]!(kit, finishes, { ...spec.params, ...o.params });
+      piece.proxies = kit.stands.map((q) => this.block(q.size, q.matrix, q.finish, place));
+      const shade = JSON.stringify(finishes.shade);
+      for (const { finish, geometry } of kit.sink.build()) {
+        const lit = lamp && JSON.stringify(finish) === shade;
+        const name = finish.material === 'bulb' ? 'bulb' : lit ? 'shade' : finish.material;
+        addMesh(geometry, name === 'bulb' ? this.bulb(lamp!, spec) : lit ? this.shade(lamp, spec, finish, place, false) : engine.materials.get(finish), name);
+      }
+    } else if (spec.build) {
       for (const { finish, geometry } of BUILDERS[spec.build]!(o.params ?? {}, o.finishes ?? {}).build()) addMesh(geometry, engine.materials.get(finish), finish.material);
     } else {
       const scene = await this.model(spec.model!);
@@ -236,7 +263,7 @@ export class Furnishings {
 
     const [w, h, d] = spec.size as [number, number, number];
     const [ox, oz] = (spec.offset ?? [0, 0]) as [number, number];
-    const box = { matrix: group.matrixWorld, center: [ox, h / 2, oz] as [number, number, number], size: [w, h, d] as [number, number, number] };
+    const box = { matrix: group.matrixWorld, center: middle(o.item), size: [w, h, d] as [number, number, number] };
     if (spec.solid) {
       // Seats are walked around at knee height; backs and arms do not need their own shape for that.
       piece.solids.push(new BoxGeometry(w * 0.94, h, d * 0.94).translate(ox, h / 2, oz).applyMatrix4(place));
@@ -249,6 +276,18 @@ export class Furnishings {
         use: (actor) => {
           const near = seats.reduce((a, c) => (c.distanceTo(this.engine.camera.position) < a.distanceTo(this.engine.camera.position) ? c : a));
           if (actor === 'player') this.player.sit(near, yaw, -0.06);
+          this.bus.emit('thing:used', { id, actor, state: { occupied: 1 } });
+        },
+      });
+    }
+    if (spec.bed) {
+      const spots = spec.bed.map((v) => new Vector3(...(v as [number, number, number])).applyMatrix4(place));
+      const yaw = b.rotation + o.rotation + Math.PI;
+      piece.usables.push({
+        id, reach: 2.6, box, prompt: () => 'Lie down',
+        use: (actor) => {
+          const near = spots.reduce((p, q) => (q.distanceTo(this.engine.camera.position) < p.distanceTo(this.engine.camera.position) ? q : p));
+          if (actor === 'player') this.player.sit(near, yaw, 0.42);
           this.bus.emit('thing:used', { id, actor, state: { occupied: 1 } });
         },
       });
@@ -289,8 +328,8 @@ export class Furnishings {
     return m;
   }
 
-  private shade(lamp: Lamp, spec: ItemSpec, finish: Finish, place: Matrix4): Material {
-    const m = this.engine.materials.fresh(finish, true) as MeshPhysicalNodeMaterial;
+  private shade(lamp: Lamp, spec: ItemSpec, finish: Finish, place: Matrix4, soft = true): Material {
+    const m = this.engine.materials.fresh(finish, soft) as MeshPhysicalNodeMaterial;
     const c = lamp.glow.color;
     const at = new Vector3(...(spec.light!.at as [number, number, number])).applyMatrix4(place);
     // Cloth is brightest beside the bulb and falls off toward the rims.

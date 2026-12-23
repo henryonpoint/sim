@@ -1,3 +1,4 @@
+import type { Finish } from '../model/types';
 import data from '../content/items.json';
 
 export interface ItemSpec {
@@ -5,6 +6,9 @@ export interface ItemSpec {
   model?: string;
   /** A made-to-measure part instead of a model. */
   build?: string;
+  /** Furniture made in code, and the sizes it is made with. */
+  kit?: string;
+  params?: Record<string, number>;
   /** Width, height, depth in meters. */
   size: number[];
   offset?: number[];
@@ -24,9 +28,18 @@ export interface ItemSpec {
   /** Height of a surface small things can stand on. */
   top?: number;
   /** Parts whose color the player can choose. */
-  parts?: { slot: string; name: string; material: string; color: string; palette: string }[];
+  parts?: { slot: string; name: string; options: string; finish: Finish }[];
+  /** Where the eyes of someone lying down are. */
   bed?: number[][];
   price: number | null;
 }
 
 export const ITEMS = data as Record<string, ItemSpec>;
+
+/** Middle of an item in its own frame. Wall pieces are centered on their height, ceiling pieces hang down. */
+export function middle(id: string): [number, number, number] {
+  const s = ITEMS[id]!;
+  const h = s.size[1]!;
+  const low = id === 'kitchen-wall' ? h / 2 : s.mount === 'wall' ? (s.light ? h / 2 - 0.05 : id === 'shelf' ? -0.055 : 0) : s.mount === 'ceiling' ? -h / 2 : h / 2;
+  return [s.offset?.[0] ?? 0, low, s.offset?.[1] ?? 0];
+}

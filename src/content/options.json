@@ -1,0 +1,97 @@
+{
+ "wood": {
+  "finishes": [
+   {
+    "material": "oak-solid"
+   },
+   {
+    "material": "oak-solid",
+    "color": "#d9bd94"
+   },
+   {
+    "material": "walnut",
+    "color": "#c4aa94"
+   },
+   {
+    "material": "walnut",
+    "color": "#8a6a52"
+   },
+   {
+    "material": "oak-solid",
+    "color": "#6b5646"
+   }
+  ],
+  "paint": "door-paint"
+ },
+ "fabric": {
+  "finishes": [],
+  "dye": true
+ },
+ "stone": {
+  "finishes": [
+   {
+    "material": "marble-slab",
+    "color": "#eceae5"
+   },
+   {
+    "material": "marble-slab",
+    "color": "#3a3b3d"
+   },
+   {
+    "material": "marble-slab",
+    "color": "#8d9a8c"
+   },
+   {
+    "material": "polished-concrete",
+    "color": "#aaa69e"
+   },
+   {
+    "material": "oak-solid"
+   },
+   {
+    "material": "walnut",
+    "color": "#8a6a52"
+   }
+  ]
+ },
+ "metal": {
+  "finishes": [
+   {
+    "material": "brass",
+    "color": "#a8966f"
+   },
+   {
+    "material": "brass",
+    "color": "#8f7447"
+   },
+   {
+    "material": "chrome"
+   },
+   {
+    "material": "brushed-steel"
+   },
+   {
+    "material": "steel"
+   },
+   {
+    "material": "steel",
+    "color": "#8a5a3e"
+   }
+  ]
+ },
+ "appliance": {
+  "finishes": [
+   {
+    "material": "porcelain"
+   },
+   {
+    "material": "enamel",
+    "color": "#1f2021"
+   },
+   {
+    "material": "brushed-steel"
+   }
+  ],
+  "paint": "enamel"
+ }
+}

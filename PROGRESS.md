@@ -11,7 +11,6 @@ Changed by the owner during Phase 0: a polished, stylized game look (The Sims, G
 - Driveways, landscaping, streets and street lamps, all editable.
 - A generated neighborhood, so not everything is made by hand. Any home in it can be opened and edited.
 - Describe a building in words and have it built.
-
 - A whole world with people living in it, and a first or third person view for the player.
 - Above all: huge interiors and exteriors, built with a tool as easy as the one in The Sims.
 
@@ -36,6 +35,10 @@ What this means for the editor:
 - Finishes for walls, floors, ceilings, outside and roof, with color palettes. Whole room or one wall.
 - Moving walls, corners, openings, stairs and existing furniture. Undo, redo, autosave, several homes, an empty lot.
 - Only what can be seen from where you stand is drawn (`src/world/sight.ts`), and a room's light is measured with only the rooms near it.
+- Furnish tool: 53 pieces with pictures and search. 29 kinds are made in code (`src/catalog/furniture.ts`): beds, kitchen, bath, dining, storage, lights, rugs. Each part (wood, fabric, metal, stone) can be recolored.
+- Pieces snap to walls and to each other, chairs face the table, small things ride along with what they stand on. Solid pieces stay out of walls, doorways, windows, stairs and each other; Alt overrides (`src/edit/furnish.ts`).
+- Beds to lie in. A room is named after the first telling piece put in it.
+- Catalog pictures: run `tools/thumbs.js` in the page kept by `tools/page.sh`, then `python3 tools/thumbs.py`.
 
 ### Stress test: a mansion of 54 rooms on 3 floors, 162 pieces of furniture (`tests/mansion.ts`)
 | | draw calls, low quality |
@@ -48,14 +51,14 @@ What this means for the editor:
 Measuring light adds calls while it runs; it is paced by the time it takes. One edit takes 0.2 to 0.3 s on the build machine, which is slower than a normal computer.
 
 ## Next
-1. Furniture catalog: about 25 more pieces, a Furnish tool with pictures, recoloring.
-2. Independent review with scores.
-3. More styles (villa, modern): arches, columns, balconies, curved walls. Taller buildings.
-4. Streets, driveways, street lamps, landscaping, generated neighborhoods.
-5. Buildings from a description, elevators.
-6. People living in the world, first and third person.
+1. Owner's feedback on the wall editor and the catalog.
+2. More styles (villa, modern): arches, columns, balconies, curved walls. Taller buildings.
+3. Streets, driveways, street lamps, landscaping, generated neighborhoods.
+4. Buildings from a description, elevators.
+5. People living in the world, first and third person.
 
 ## Known problems
+- Older furniture models can only be recolored where they were made for it (sofa, cushions, lamps, frames). Repeated pieces are not drawn together yet.
 - An addition placed right against the cottage has one roof over everything; separate roofs for parts of a house are not there yet.
 - In a very big house, light in far rooms takes a while to settle after an edit. The room you are in goes first.
 - Frame rate has never been measured on a real graphics card. The build machine draws in software.

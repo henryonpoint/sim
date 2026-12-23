@@ -215,7 +215,10 @@ export function lathe(s: MeshSink, f: Finish, profile: Vec2[], at: V3, segments 
       const P = (r: Vec2, t: number): V3 => [at[0] + Math.cos(t) * r[0], at[1] + r[1], at[2] - Math.sin(t) * r[0]];
       const N = (r: Vec2, t: number): V3 => [Math.cos(t) * r[0], r[1], -Math.sin(t) * r[0]];
       const R = Math.max(p[0], q[0]);
-      s.quad(f, [P(p, a), P(p, b), P(q, b), P(q, a)], [N(n0, a), N(n0, b), N(n1, b), N(n1, a)],
+      const corners = [P(p, a), P(p, b), P(q, b), P(q, a)] as [V3, V3, V3, V3];
+      const lie = Math.abs(flat[k]![1]) > 0.9;
+      // Flat tops take the pattern straight across instead of wrapped into rings.
+      s.quad(f, corners, [N(n0, a), N(n0, b), N(n1, b), N(n1, a)], lie ? corners.map((c): Vec2 => [c[0] + 3.7, c[2] + 2.9]) as [Vec2, Vec2, Vec2, Vec2] :
         [[a * R, v], [b * R, v], [b * R, v1], [a * R, v1]]);
     }
     v = v1;

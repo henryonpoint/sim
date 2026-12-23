@@ -99,7 +99,7 @@ select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid v
 .side { left: 20px; top: 74px; width: 272px; max-height: calc(100dvh - 194px); overflow: auto; padding: 16px; display: grid; gap: 14px; align-content: start; scrollbar-width: thin; }
 .side header { display: flex; justify-content: space-between; align-items: center; }
 .side h3 { font-size: 1.05em; font-weight: 600; }
-.inspect { left: auto; right: 20px; width: 250px; }
+.inspect { left: auto; right: 20px; width: 250px; max-height: max(180px, calc(100dvh - 106px - var(--floors, 150px))); }
 .homes { z-index: 3; width: 310px; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tile { display: grid; justify-items: center; text-align: center; gap: 2px; padding: 10px 6px 8px; border-radius: 10px; background: var(--wash); line-height: 1.2; font-size: 0.88em; font-weight: 540; }
@@ -157,3 +157,7 @@ select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid v
   .dock { bottom: 10px; }
   .tool { width: 58px; }
 }
+
+.tile img { width: 104px; height: 78px; object-fit: contain; border-radius: 7px; }
+.find { width: 100%; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--line, #0002); background: var(--wash); color: inherit; font: inherit; }
+.parts { display: grid; gap: 10px; }

@@ -239,6 +239,7 @@ export class PlanOverlay {
     const snap = e.snapped;
     const off = 24 / e.meterPx;
     if (snap) for (const [a, b] of snap.guides) this.line([a, b], e.top, 'rgba(47,127,109,0.85)', 1.2, [3, 5]);
+    if (d?.kind === 'object' && d.at) { const o = l.objects[d.id]; if (o) this.area(this.box(o.item, d.at.position, d.at.rotation), e.floor, e.dragBad ? 'rgba(190,70,50,0.16)' : 'rgba(47,127,109,0.1)', e.dragBad ? BAD : MARK, 2); }
     if (d?.kind === 'room' && snap) {
       const [a, b] = [d.from, snap.point];
       const q: Vec2[] = [a, [b[0], a[1]], b, [a[0], b[1]]];
@@ -302,6 +303,6 @@ export class PlanOverlay {
       }
     }
     if (s.tool === 'stairs' && e.ghostStair) this.stair(e.ghostStair, e.stairFits ? MARK : BAD);
-    if (e.ghostItem?.ok) this.area(this.box(e.ghostItem.item, e.ghostItem.position, e.ghostItem.rotation), e.floor, 'rgba(47,127,109,0.1)', MARK, 2);
+    if (e.ghostItem?.ok) this.area(this.box(e.ghostItem.item, e.ghostItem.position, e.ghostItem.rotation), e.floor, e.ghostItem.why ? 'rgba(190,70,50,0.16)' : 'rgba(47,127,109,0.1)', e.ghostItem.why ? BAD : MARK, 2);
   }
 }

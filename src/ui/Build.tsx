@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { MATERIALS } from '../engine/materials';
 import palettes from '../content/palettes.json';
 import surfaces from '../content/surfaces.json';
+import options from '../content/options.json';
+import { ITEMS } from '../catalog/items';
 import { DOORS, WINDOWS } from '../edit/editor';
 import { fitOpening, findOpening } from '../edit/plan';
 import { useEdit, type OpeningKind, type PaintWhere, type Tool } from '../edit/state';
@@ -25,6 +27,7 @@ const TOOLS: { id: Tool; name: string; key: string; d: string }[] = [
   { id: 'door', name: 'Doors', key: 'D', d: 'M5 20h14M7.5 20V4h9v16M13.7 12.3v.1' },
   { id: 'window', name: 'Windows', key: 'N', d: 'M5 4h14v16H5zM12 4v16M5 12h14' },
   { id: 'stairs', name: 'Stairs', key: 'T', d: 'M4 19h4v-4h4v-4h4V7h4' },
+  { id: 'furnish', name: 'Furnish', key: 'F', d: 'M5 11V7.5A2.5 2.5 0 017.500 5h9A2.500 2.500 0 0119 7.500V11M3.500 11.500a1.800 1.800 0 013.500 0V14h10v-2.500a1.800 1.800 0 013.500 0V18h-17zM6 18v2M18 18v2' },
   { id: 'paint', name: 'Finishes', key: 'P', d: 'M5 4h12v5H5zM17 6.5h2.5V12H11v3M9.5 15h3v5.5h-3z' },
 ];
 const UNDO = 'M9 7L4.5 11.5 9 16M5 11.5h9a5 5 0 010 10h-2';
@@ -41,6 +44,7 @@ export function BuildMode({ game }: { game: Game }) {
         {TOOLS.map((t) => <button key={t.id} className={`tool ${s.tool === t.id ? 'tool-on' : ''}`} aria-pressed={s.tool === t.id} title={`${t.name} (${t.key})`} onClick={() => game.editor.setTool(t.id)}><G d={t.d} /><span>{t.name}</span></button>)}
       </div>
       {!covered && (s.tool === 'door' || s.tool === 'window') && <Openings kind={s.tool} metric={metric} />}
+      {!covered && s.tool === 'furnish' && <Furnish game={game} metric={metric} />}
       {!covered && s.tool === 'paint' && <Finishes game={game} />}
       {s.picked && s.picked.kind !== 'node' && <Inspector game={game} metric={metric} />}
       <Floors game={game} metric={metric} />
@@ -63,6 +67,7 @@ function Overlay({ game }: { game: Game }) {
 function Hint() {
   const tool = useEdit((e) => e.tool);
   const picked = useEdit((e) => e.picked);
+  const item = useEdit((e) => e.item);
   const touch = useUi((u) => u.touch);
   const text: Record<Tool, string> = {
     select: picked ? '' : 'Drag walls, corners, doors or furniture to move them. Drag open ground to look around.',
@@ -70,7 +75,7 @@ function Hint() {
     wall: touch ? 'Tap to start, tap again for each corner. Tap the last corner to stop.' : 'Click for each corner. Type a length for an exact size. Esc to stop.',
     door: 'Point at a wall and click.', window: 'Point at a wall and click.',
     stairs: touch ? 'Tap inside a room.' : 'Click inside a room. R turns them.',
-    paint: 'Pick a finish, then click what it goes on.', furnish: '',
+    paint: 'Pick a finish, then click what it goes on.', furnish: item ? (touch ? 'Tap where it goes.' : 'Click where it goes. R turns it, Shift keeps placing, Alt places freely.') : 'Choose a piece to place, or click one in the plan.',
   };
   return text[tool] ? <p className="hint">{text[tool]}</p> : null;
 }
@@ -139,6 +144,53 @@ function Openings({ kind, metric }: { kind: 'door' | 'window'; metric: boolean }
   );
 }
 
+const SHELVES = ['Living', 'Bedroom', 'Dining', 'Kitchen', 'Bathroom', 'Study', 'Lighting', 'Rugs', 'Decor'];
+
+function Furnish({ game, metric }: { game: Game; metric: boolean }) {
+  const s = useEdit();
+  const [shelf, setShelf] = useState(SHELVES[0]!);
+  const [find, setFind] = useState('');
+  const words = find.trim().toLowerCase();
+  const list = Object.entries(ITEMS).filter(([, i]) => i.category && (words ? `${i.name} ${i.category}`.toLowerCase().includes(words) : i.category === shelf));
+  return (
+    <aside className="card side" aria-label="Furniture">
+      <input className="find" type="search" placeholder="Search furniture" aria-label="Search furniture" value={find} onChange={(e) => setFind(e.target.value)} />
+      {!words && <div className="tabs" role="tablist">{SHELVES.map((n) => <button key={n} role="tab" aria-selected={shelf === n} onClick={() => setShelf(n)}>{n}</button>)}</div>}
+      {list.length === 0 && <p className="faint">Nothing matches "{find.trim()}".</p>}
+      <div className="tiles">
+        {list.map(([id, i]) => (
+          <button key={id} className="tile" aria-pressed={s.item === id} onClick={() => game.editor.setItem(s.item === id ? null : id)}>
+            <img src={`${import.meta.env.BASE_URL}assets/thumbs/${id}.webp`} width="104" height="78" alt="" loading="lazy" /><span>{i.name}</span><small>{length(i.size[0]!, metric)} × {length(i.size[2]!, metric)}</small>
+          </button>
+        ))}
+      </div>
+    </aside>
+  );
+}
+
+const CHOICES = options as Record<string, { finishes: Finish[]; paint?: string; dye?: boolean }>;
+const same = (a: Finish, b: Finish) => a.material === b.material && (a.color ?? '') === (b.color ?? '');
+const sample = (f: Finish) => (f.material === 'oak-solid' && !f.color ? '#c79a66' : f.color ?? MATERIALS[f.material]?.color ?? '#ccc');
+
+/** Every part of a piece that can be made in something else. */
+function Parts({ game, id, item, finishes }: { game: Game; id: string; item: string; finishes: Record<string, Finish> }) {
+  const parts = ITEMS[item]?.parts ?? [];
+  const [open, setOpen] = useState(0);
+  const p = parts[Math.min(open, parts.length - 1)];
+  if (!p) return null;
+  const now = finishes[p.slot] ?? p.finish;
+  const c = CHOICES[p.options]!;
+  const dye = c.dye ? p.finish.material : c.paint;
+  return (
+    <div className="parts">
+      {parts.length > 1 && <div className="tabs" role="tablist">{parts.map((q, i) => <button key={q.slot} role="tab" aria-selected={q === p} onClick={() => setOpen(i)}>{q.name}</button>)}</div>}
+      {parts.length === 1 && <small className="faint">{p.name}</small>}
+      {c.finishes.length > 0 && <div className="color-row"><div>{c.finishes.map((f) => <button key={JSON.stringify(f)} className="chip" title={MATERIALS[f.material]!.name} aria-label={`${MATERIALS[f.material]!.name} ${f.color ?? ''}`} aria-pressed={same(f, now)} style={{ background: sample(f) }} onClick={() => game.editor.dress(id, p.slot, f)} />)}</div></div>}
+      {dye && <Colors palette="paint" value={now.material === dye ? now.color ?? '' : ''} onPick={(color) => game.editor.dress(id, p.slot, { material: dye, color })} />}
+    </div>
+  );
+}
+
 const PLACES: { id: PaintWhere; name: string; list: string }[] = [
   { id: 'inside', name: 'Walls', list: 'inside' }, { id: 'floor', name: 'Floor', list: 'floor' }, { id: 'ceiling', name: 'Ceiling', list: 'inside' },
   { id: 'outside', name: 'Outside', list: 'outside' }, { id: 'roof', name: 'Roof', list: 'roof' }, { id: 'trim', name: 'Trim', list: 'trim' },
@@ -179,7 +231,7 @@ function Colors({ palette, value, onPick }: { palette: string; value: string; on
           <div>{g.colors.map((c) => <button key={c} className="chip" aria-label={`${g.name} ${c}`} aria-pressed={c === value} style={{ background: palette === 'wood' ? `color-mix(in srgb, ${c} 100%, #c79a66)`.replace('100%', c === '#ffffff' ? '0%' : '75%') : c }} onClick={() => onPick(c)} />)}</div>
         </div>
       ))}
-      <label className="custom"><input type="color" value={value} onChange={(e) => onPick(e.target.value)} /><span>Mix your own</span></label>
+      <label className="custom"><input type="color" value={value || '#cccccc'} onChange={(e) => onPick(e.target.value)} /><span>Mix your own</span></label>
     </div>
   );
 }
@@ -247,7 +299,7 @@ function Inspector({ game, metric }: { game: Game; metric: boolean }) {
     if (!o) return null;
     title = game.itemName(o.item);
     turn = 'Turn';
-    body = <button className="quiet" onClick={() => e.duplicate()}>Make a copy</button>;
+    body = <><Parts key={p.id} game={game} id={p.id} item={o.item} finishes={o.finishes ?? {}} /><button className="quiet" onClick={() => e.duplicate()}>Make a copy</button></>;
   }
   return (
     <aside className="card side inspect" aria-label={title}>
@@ -265,9 +317,16 @@ function Floors({ game, metric }: { game: Game; metric: boolean }) {
   const b = e.building;
   const [open, setOpen] = useState(false);
   const roof = b.roofs[0];
+  const card = useRef<HTMLElement>(null);
+  // The panel above keeps clear of this card however tall it gets.
+  useEffect(() => {
+    const o = new ResizeObserver(() => document.documentElement.style.setProperty('--floors', `${card.current?.offsetHeight ?? 150}px`));
+    if (card.current) o.observe(card.current);
+    return () => o.disconnect();
+  }, []);
   const name = (i: number) => (i ? `Floor ${i + 1}` : 'Ground floor');
   return (
-    <section className="card floors" aria-label="Floors">
+    <section ref={card} className="card floors" aria-label="Floors">
       <div className="stack">
         <button className="add" onClick={() => e.addFloor()}>Add a floor</button>
         {b.levels.map((l, i) => <button key={l.id} aria-pressed={s.level === i} onClick={() => e.setLevel(i)}>{name(i)}</button>).reverse()}

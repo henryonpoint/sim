@@ -1,5 +1,6 @@
 import type { Group } from 'three/webgpu';
 import openings from '../content/openings.json';
+import { blocked, carry, nameAfter, riders } from './furnish';
 import { Furnishings } from '../catalog/furnishings';
 import { ITEMS } from '../catalog/items';
 import type { Engine } from '../engine/engine';
@@ -46,7 +47,9 @@ export class Editor {
   drag: Drag | null = null;
   ghostOpening: { wall: string; offset: number; spec: OpeningKind } | null = null;
   ghostStair: Stair | null = null;
-  ghostItem: { item: string; group: Group | null; position: PlacedObject['position']; rotation: number; ok: boolean } | null = null;
+  /** The piece being dragged is somewhere it can't stand. */
+  dragBad = false;
+  ghostItem: { item: string; group: Group | null; position: PlacedObject['position']; rotation: number; ok: boolean; why?: string | null } | null = null;
   private turn = 0;
   private loose = false;
   private roomsCache: { key: Level; rooms: DetectedRoom[] } | null = null;
@@ -163,7 +166,7 @@ export class Editor {
     if (!p) return;
     if (p.kind === 'wall') this.edit('delete a wall', (l) => removeWall(l, p.id));
     if (p.kind === 'opening') this.edit('delete an opening', (l) => { const w = l.walls[p.wall]; if (w) w.openings = w.openings.filter((o) => o.id !== p.id); });
-    if (p.kind === 'object') this.edit('remove furniture', (l) => { delete l.objects[p.id]; });
+    if (p.kind === 'object') this.edit('remove furniture', (l) => { const o = l.objects[p.id]; if (!o) return false; for (const k of riders(l, p.id)) l.objects[k]!.position[1] = o.position[1]; delete l.objects[p.id]; return true; });
     if (p.kind === 'stair') this.edit('remove stairs', (l) => { delete l.stairs?.[p.id]; });
     if (p.kind === 'room') this.edit('delete a room', (l) => {
       const r = detectRooms(l)[p.id];
@@ -180,7 +183,7 @@ export class Editor {
   rotate(by = Math.PI / 4): void {
     const p = this.state.picked;
     if (this.ghostItem || this.ghostStair || this.state.tool === 'stairs') { this.turn += this.state.tool === 'stairs' ? Math.PI / 2 : by; this.refresh(); return; }
-    if (p?.kind === 'object') this.edit('turn furniture', (l) => { const o = l.objects[p.id]; if (o) o.rotation = wrap(o.rotation + by); });
+    if (p?.kind === 'object') this.edit('turn furniture', (l) => { const o = l.objects[p.id]; if (o) carry(l, p.id, { position: [...o.position], rotation: wrap(o.rotation + by) }); });
     if (p?.kind === 'stair') this.edit('turn stairs', (l) => { const s = l.stairs?.[p.id]; if (!s) return false; const f = this.fitStair({ ...s, rotation: s.rotation + Math.PI / 2 }); if (!this.stairFits) return false; l.stairs![p.id] = Math.abs(Math.sin(f.rotation - s.rotation)) < 0.5 ? this.fitStair({ ...s, rotation: s.rotation + Math.PI }) : f; return true; });
     if (p?.kind === 'opening') this.edit('flip the door', (l) => {
       const f = findOpening(l, p.id)?.opening;
@@ -195,7 +198,16 @@ export class Editor {
     const p = this.state.picked;
     if (p?.kind !== 'object') return;
     const id = uid('i');
-    this.edit('copy furniture', (l) => { const o = structuredClone(l.objects[p.id]!); o.position[0] += 0.4; o.position[2] += 0.4; l.objects[id] = o; });
+    this.edit('copy furniture', (l) => {
+      const o = structuredClone(l.objects[p.id]!);
+      const [w, , d] = ITEMS[o.item]!.size as [number, number, number];
+      const [c, s] = [Math.cos(o.rotation), Math.sin(o.rotation)];
+      // Beside it first, then in front or behind, wherever there is room.
+      const home = [...o.position] as PlacedObject['position'];
+      const tries = [[w, 0], [-w, 0], [0, d + 0.02], [0, -d - 0.02], [2 * w, 0], [-2 * w, 0]].map(([x, z]) => [home[0] + x! * c + z! * s, home[1], home[2] - x! * s + z! * c] as PlacedObject['position']);
+      o.position = tries.find((q) => !blocked(l, o.item, { position: q, rotation: o.rotation }) && this.rooms.some((r) => contains(r.polygon, [q[0], q[2]]))) ?? [home[0] + 0.4, home[1], home[2] + 0.4];
+      l.objects[id] = o;
+    });
     this.state.set({ picked: { kind: 'object', id } });
   }
 
@@ -237,8 +249,9 @@ export class Editor {
     return p.id < this.rooms.length;
   }
 
-  objectAt(p: Vec2): string | null {
-    let best: { id: string; y: number } | null = null;
+  /** The piece under the pointer, highest first. Clicking again in the same place reaches the one below. */
+  objectAt(p: Vec2, below: string | null = null): string | null {
+    const hits: { id: string; y: number }[] = [];
     for (const [id, o] of Object.entries(this.level.objects)) {
       const spec = ITEMS[o.item];
       if (!spec) continue;
@@ -248,9 +261,11 @@ export class Editor {
       const w = o.params?.width ?? spec.size[0]!;
       if (Math.abs(x - ox) > w / 2 + pad || Math.abs(z - oz) > Math.max(spec.size[2]!, 0.06) / 2 + pad) continue;
       const y = o.position[1] + spec.size[1]!;
-      if (!best || y > best.y) best = { id, y };
+      hits.push({ id, y });
     }
-    return best?.id ?? null;
+    hits.sort((a, b) => b.y - a.y);
+    const i = below ? hits.findIndex((h) => h.id === below) : -1;
+    return hits[(i + 1) % Math.max(1, hits.length)]?.id ?? null;
   }
 
   pick(top: Vec2, low: Vec2): Pick | null {
@@ -440,7 +455,14 @@ export class Editor {
       return;
     }
     if (d?.kind === 'opening') { const f = findOpening(l, d.id)!; const w = l.walls[f.wall]!; d.at = fitOpening(l, w, this.even(w, project(l, w, p).along - d.grab), f.opening.width, d.id); return; }
-    if (d?.kind === 'object') { const o = l.objects[d.id]!; d.at = this.settle(o.item, sub(this.low, d.grab), o.position[1], d.id); this.furnishings.preview(`${l.id}/${d.id}`, Furnishings.placeOf(this.building, l.elevation, { ...o, ...d.at })); return; }
+    if (d?.kind === 'object') { const o = l.objects[d.id]!; d.at = this.settle(o.item, sub(this.low, d.grab), o.position[1], d.id); this.dragBad = !this.loose && !!blocked(l, o.item, d.at, d.id);
+      // What stands on it comes along.
+      const moved = { objects: { ...l.objects, [d.id]: { ...o } } } as Level;
+      const with_ = riders(l, d.id);
+      for (const k of with_) moved.objects[k] = structuredClone(l.objects[k]!);
+      carry(moved, d.id, d.at);
+      for (const k of [d.id, ...with_]) this.furnishings.preview(`${l.id}/${k}`, Furnishings.placeOf(this.building, l.elevation, moved.objects[k]!));
+      return; }
     if (d?.kind === 'stair') { const s = l.stairs![d.id]!; const f = this.fitStair({ ...s, position: sub(this.low, d.grab) }); if (this.stairFits) d.at = f; return; }
     if (d?.kind === 'room') { this.snapped = this.snap(p); return; }
     if (tool === 'wall' || tool === 'room') { this.snapped = this.snap(p, this.chain[this.chain.length - 1] ?? null); this.applyTyped(); return; }
@@ -451,6 +473,7 @@ export class Editor {
       const s = this.settle(g.item, this.low, null, null);
       g.position = s.position;
       g.rotation = s.rotation;
+      g.why = this.loose ? null : blocked(l, g.item, s);
       g.ok = true;
       if (g.group) { g.group.visible = true; g.group.matrix.copy(Furnishings.placeOf(this.building, l.elevation, s)); g.group.updateMatrixWorld(true); }
       return;
@@ -464,11 +487,20 @@ export class Editor {
     const d = this.drag;
     this.drag = null;
     if (!d) return;
-    if (d.kind === 'wait') { this.state.set({ picked: d.pick?.kind === 'node' ? null : d.pick }); return; }
+    if (d.kind === 'wait') {
+      const now = this.state.picked;
+      const again = now?.kind === 'object' && d.pick?.kind === 'object' ? this.objectAt(this.low, now.id) : null;
+      this.state.set({ picked: again ? { kind: 'object', id: again } : d.pick?.kind === 'node' ? null : d.pick });
+      return;
+    }
     if (d.kind === 'node') this.edit('move a corner', (l) => moveNode(l, d.id, d.to));
     if (d.kind === 'wall' && d.by) this.edit('move a wall', (l) => moveWall(l, d.id, d.by));
     if (d.kind === 'opening' && d.at !== null) this.edit('move an opening', (l) => { const f = findOpening(l, d.id)!; f.opening.offset = d.at!; l.walls[f.wall]!.openings.sort((a, b) => a.offset - b.offset); });
-    if (d.kind === 'object') { if (d.at) this.edit('move furniture', (l) => { Object.assign(l.objects[d.id]!, d.at); }); }
+    if (d.kind === 'object' && d.at) {
+      const at = d.at;
+      const why = this.loose ? null : blocked(this.level, this.level.objects[d.id]!.item, at, d.id);
+      if (why) { this.drag = d; this.cancel(); this.say(why); } else this.edit('move furniture', (l) => carry(l, d.id, at));
+    }
     if (d.kind === 'stair') this.edit('move stairs', (l) => { l.stairs![d.id] = d.at; });
     if (d.kind === 'room') { const s = this.snapped?.point; if (s && !this.edit('draw a room', (l) => addRoom(l, d.from, s))) this.say('Press and drag to draw a room'); }
     this.follow();
@@ -476,7 +508,7 @@ export class Editor {
 
   cancel(): void {
     const d = this.drag;
-    if (d?.kind === 'object') { const o = this.level.objects[d.id]; if (o) this.furnishings.preview(`${this.level.id}/${d.id}`, Furnishings.placeOf(this.building, this.level.elevation, o)); }
+    if (d?.kind === 'object') for (const k of [d.id, ...riders(this.level, d.id)]) { const o = this.level.objects[k]; if (o) this.furnishings.preview(`${this.level.id}/${k}`, Furnishings.placeOf(this.building, this.level.elevation, o)); }
     this.drag = null;
     this.chain = [];
     this.state.set({ typed: '' });
@@ -624,7 +656,7 @@ export class Editor {
     const mount = spec.mount ?? 'floor';
     if (mount === 'wall' || (!this.loose && mount === 'floor' && spec.back)) {
       // Turn the back to the nearest wall face and rest against it.
-      let best: { off: number; at: Vec2; n: Vec2 } | null = null;
+      let best: { off: number; at: Vec2; n: Vec2; free: [number, number] } | null = null;
       for (const r of this.rooms) { if (!contains(r.polygon, p) && mount !== 'wall') continue; for (const e of this.edgesOf(r)) {
         const len = dist(e.from, e.to);
         if (len < Math.min(w, 0.3)) continue;
@@ -633,8 +665,9 @@ export class Editor {
         const t = Math.max(Math.min(w / 2, len / 2), Math.min(len - Math.min(w / 2, len / 2), dot(sub(p, e.from), dir)));
         const at = add(e.from, dir, t);
         const off = dist(p, at);
-        if (!best || off < best.off) best = { off, at, n };
+        if (!best || off < best.off) best = { off, at, n, free: [w / 2 - t, len - w / 2 - t] };
       } }
+      if (best && !this.loose) best.at = this.beside(best.at, best.n, item, self, best.free);
       const gap = mount === 'wall' ? 0.004 : (spec.skirting === false ? 0.004 : 0.03);
       if (best && (mount === 'wall' || best.off < d / 2 + 0.3)) {
         rotation = Math.atan2(best.n[0], best.n[1]);
@@ -645,6 +678,18 @@ export class Editor {
     }
     if (mount === 'ceiling') return { position: [q[0], l.wallHeight, q[1]], rotation };
     if (!this.loose && mount === 'floor') { const step = gridStep(this.metric()) / 2; q = [Math.round(q[0] / step) * step, Math.round(q[1] / step) * step]; }
+    if (!this.loose && spec.seats && !spec.back && w < 0.8) {
+      // A chair faces the table it is put at.
+      for (const [id, o] of Object.entries(l.objects)) {
+        const s = ITEMS[o.item];
+        if (!s?.top || id === self || s.size[1]! < 0.6 || (s.mount ?? 'floor') !== 'floor' || (s.back && s.category !== 'Study')) continue;
+        const [x, z] = inFrame(p, [o.position[0], o.position[2]], o.rotation);
+        const [ox2, oz2] = [Math.abs(x - (s.offset?.[0] ?? 0)) - s.size[0]! / 2, Math.abs(z - (s.offset?.[1] ?? 0)) - s.size[2]! / 2];
+        if (Math.max(ox2, oz2) > 0.55) continue;
+        rotation = this.turn + o.rotation + (oz2 > ox2 ? (z > 0 ? Math.PI : 0) : x > 0 ? -Math.PI / 2 : Math.PI / 2);
+        break;
+      }
+    }
     let y = 0;
     if (mount === 'table') {
       // Small things sit on whatever is under them.
@@ -659,11 +704,41 @@ export class Editor {
 
     return { position: [q[0], y, q[1]], rotation: wrap(rotation) };
   }
+  /** Lines a piece up edge to edge with its neighbor on the same wall, so cabinets make one run. */
+  private beside(at: Vec2, n: Vec2, item: string, self: string | null, free: [number, number]): Vec2 {
+    const spec = ITEMS[item]!;
+    const dir: Vec2 = [n[1], -n[0]];
+    let best: { by: number; at: Vec2 } | null = null;
+    for (const [id, o] of Object.entries(this.level.objects)) {
+      const s = ITEMS[o.item];
+      if (!s || id === self || !(s.back || s.mount === 'wall') || s.category !== spec.category) continue;
+      if (Math.hypot(Math.sin(o.rotation) - n[0], Math.cos(o.rotation) - n[1]) > 0.02) continue;
+      const d = sub([o.position[0], o.position[2]], at);
+      if (Math.abs(dot(d, n)) > 0.7) continue;
+      const reach = (s.size[0]! + spec.size[0]!) / 2;
+      const t = dot(d, dir);
+      for (const to of [t - reach, t + reach, ...(s.mount !== spec.mount ? [t] : [])]) {
+        // Never past the end of the wall.
+        if (to < free[0] - 0.005 || to > free[1] + 0.005) continue;
+        if (Math.abs(to) < 0.18 && (!best || Math.abs(to) < best.by)) best = { by: Math.abs(to), at: add(at, dir, to) };
+      }
+    }
+    return best?.at ?? at;
+  }
+  /** Gives one part of a piece a new finish. */
+  dress(id: string, slot: string, finish: Finish): void { this.edit('change a finish', (l) => { const o = l.objects[id]; if (o) o.finishes = { ...o.finishes, [slot]: { ...finish } }; }); }
   private placeItem(again: boolean): void {
     const g = this.ghostItem;
     if (!g?.ok) return;
+    if (g.why) return this.say(g.why);
     const id = uid('i');
-    this.edit('place furniture', (l) => { l.objects[id] = { item: g.item, position: [...g.position], rotation: g.rotation }; });
+    this.edit('place furniture', (l) => {
+      const at: Vec2 = [g.position[0], g.position[2]];
+      const room = this.rooms.find((r) => contains(r.polygon, at));
+      const kept = room && l.rooms.find((r) => contains(room.polygon, r.anchor));
+      if (room && kept) kept.name = nameAfter(kept.name, g.item, Object.values(l.objects).filter((o) => contains(room.polygon, [o.position[0], o.position[2]])).map((o) => o.item), l.rooms.map((r) => r.name)) ?? kept.name;
+      l.objects[id] = { item: g.item, position: [...g.position], rotation: g.rotation, ...(ITEMS[g.item]?.light ? { state: { on: 1 } } : {}) };
+    });
     if (again) return;
     this.dropGhost();
     this.state.set({ item: null, picked: { kind: 'object', id } });
