@@ -1,6 +1,7 @@
 import type { Group } from 'three/webgpu';
 import openings from '../content/openings.json';
 import { blocked, carry, follow, nameAfter, restOn, riders, stairsHit } from './furnish';
+import { runFor, tidyStairs } from './stairs';
 import { dressFront } from './front';
 import { Furnishings } from '../catalog/furnishings';
 import { ITEMS } from '../catalog/items';
@@ -132,12 +133,24 @@ export class Editor {
     this.cam.span = Math.max(6, h * 1.65, (w * 1.08 * this.canvas.clientHeight) / Math.max(200, free));
   }
 
+  /** Slides the plan up or down by a share of the view, so a panel on a small screen does not cover it. */
+  nudge(share: number): void { this.cam.target.z += share * this.cam.span; }
+
   /* ——— Changing the document ——— */
   edit(label: string, fn: (l: Level, b: Building) => void | boolean, run?: string): boolean {
     const i = this.index;
-    return this.history.edit(label, (d) => { const b = d.buildings[0]!; if (!editLevel(b, i, (l) => fn(l, b))) return false; dressFront(d); return undefined; }, run);
+    return this.history.edit(label, (d) => { const b = d.buildings[0]!; if (!editLevel(b, i, (l) => fn(l, b))) return false; return this.settleHouse(d); }, run);
   }
-  editBuilding(label: string, fn: (b: Building) => void | false): boolean { return this.history.edit(label, (d) => { if (fn(d.buildings[0]!) === false) return false; dressFront(d); return undefined; }); }
+  editBuilding(label: string, fn: (b: Building) => void | false): boolean { return this.history.edit(label, (d) => { if (fn(d.buildings[0]!) === false) return false; return this.settleHouse(d); }); }
+  /** What every edit ends with. False, with a word to the player, when the edit can't stand. */
+  private settleHouse(d: LotDoc): false | undefined {
+    const [was, b] = [this.building, d.buildings[0]!];
+    if (!tidyStairs(was, b)) { this.say('The stairs need that room. Move or remove them first'); return false; }
+    const gone = was.levels.reduce((n, l) => n + Object.entries(l.objects).filter(([k, o]) => ITEMS[o.item]?.category && b.levels.some((x) => x.id === l.id && !x.objects[k])).length, 0);
+    if (gone && was.levels.some((l) => b.levels.some((x) => x.id === l.id && JSON.stringify(x.walls) !== JSON.stringify(l.walls)))) this.say(gone > 1 ? `${gone} pieces had nothing left to stand on and were put away` : 'One piece had nothing left to stand on and was put away');
+    dressFront(d);
+    return undefined;
+  }
   undo(): void { this.cancel(); const l = this.history.undo(); if (l) this.say(`Undid: ${l}`); }
   redo(): void { this.cancel(); const l = this.history.redo(); if (l) this.say(`Redid: ${l}`); }
 
@@ -152,7 +165,14 @@ export class Editor {
   removeFloor(): void {
     if (this.building.levels.length < 2) return;
     const i = this.index;
-    this.editBuilding('remove a floor', (b) => { const ground = b.levels[0]!.elevation; b.levels.splice(i, 1); restack(b, ground); });
+    this.editBuilding('remove a floor', (b) => {
+      const ground = b.levels[0]!.elevation;
+      // Stairs up to a floor that goes away go with it.
+      if (i > 0) b.levels[i - 1]!.stairs = {};
+      b.levels.splice(i, 1);
+      restack(b, ground);
+    });
+    this.say(i ? 'Floor removed' : 'Ground floor removed. The floor above now stands on the ground and needs a door');
   }
   setWallHeight(h: number): void {
     const i = this.index;
@@ -526,7 +546,7 @@ export class Editor {
     }
     if (d.kind === 'node') this.edit('move a corner', (l) => moveNode(l, d.id, d.to));
     if (d.kind === 'wall' && d.by) this.edit('move a wall', (l) => moveWall(l, d.id, d.by));
-    if (d.kind === 'opening' && d.at !== null) this.edit('move an opening', (l) => { const f = findOpening(l, d.id)!; f.opening.offset = d.at!; l.walls[f.wall]!.openings.sort((a, b) => a.offset - b.offset); });
+    if (d.kind === 'opening' && d.at !== null) this.edit('move an opening', (l) => { const f = findOpening(l, d.id)!; f.opening.offset = d.at!; l.walls[f.wall]!.openings.sort((a, b) => a.offset - b.offset); return this.wayClear(this.level, l); });
     if (d.kind === 'object' && d.at) {
       const at = d.at;
       const why = this.loose ? null : blocked(this.level, this.level.objects[d.id]!.item, at, d.id, this.below) ?? this.airborne(this.level.objects[d.id]!.item, at.position);
@@ -621,16 +641,25 @@ export class Editor {
       kind: s.kind, style: s.style, width: s.width, height, sill: s.sill, finishes: { frame: { ...frame }, ...(leaf ? { leaf: { material: 'door-paint', color: leaf } } : {}) },
       ...(s.grid ? { grid: [...s.grid] as [number, number] } : {}), ...(s.kind === 'door' ? { hinge: 'start' as const, swing: 'right' as const } : {}),
     };
-    this.edit(s.kind === 'window' ? 'add a window' : 'add a door', (x) => { addOpening(x, g.wall, g.offset + s.width / 2, o); });
+    this.edit(s.kind === 'window' ? 'add a window' : 'add a door', (x) => (addOpening(x, g.wall, g.offset + s.width / 2, o) ? this.wayClear(l, x) : false));
     this.follow();
+  }
+
+  /** Refuses doors and windows put where furniture already stands. */
+  private wayClear(was: Level, l: Level): boolean {
+    if (this.loose) return true;
+    for (const [id, o] of Object.entries(l.objects)) {
+      if (!ITEMS[o.item]?.category) continue;
+      const why = blocked(l, o.item, o, id);
+      if (why && /doorway|window/.test(why) && blocked(was, o.item, o, id) !== why) { this.say(`${ITEMS[o.item]!.name} is in the way. Move it first`); return false; }
+    }
+    return true;
   }
 
   /* ——— Stairs ——— */
   private newStair(p: Vec2): Stair {
     const l = this.level;
-    const rise = l.wallHeight + l.slabThickness;
-    const n = Math.round(rise / 0.18);
-    return { position: p, rotation: this.turn, width: 0.95, run: (n - 1) * 0.25, finishes: {} };
+    return { position: p, rotation: this.turn, width: 0.95, run: runFor(l)[1], finishes: {} };
   }
   /** Slides stairs up against a wall when they are near one, and turns or tightens them to suit the room. */
   private fitStair(s: Stair): Stair {
@@ -671,6 +700,14 @@ export class Editor {
     return fit ?? s;
   }
   stairFits = true;
+  /** Changes the width of stairs, sliding them over when a wall is close. */
+  widenStair(id: string, width: number): void {
+    const s = this.level.stairs?.[id];
+    if (!s) return;
+    const f = this.fitStair({ ...s, width: Math.max(0.7, Math.min(2.4, width)) });
+    if (!this.stairFits || Math.abs(Math.sin(f.rotation - s.rotation)) > 0.5) return this.say(this.stairHit ? `${this.stairHit} is in the way` : 'There is no room for stairs that wide');
+    this.edit('stair width', (l) => { l.stairs![id] = f; });
+  }
   private stairHit: string | null = null;
   private get below(): Level | null { return this.building.levels[this.index - 1] ?? null; }
   private indoors(p: Vec2): boolean {

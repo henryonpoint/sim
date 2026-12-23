@@ -193,21 +193,43 @@ function weld(l: Level): void {
     for (const w of Object.values(l.walls)) { if (w.a === b) w.a = a; if (w.b === b) w.b = a; }
     delete l.nodes[b];
   }
-  const seen = new Set<string>();
+  // Walls that now touch or cross are cut there, so rooms on both sides stay closed.
+  const cut = (id: Id, n: Id, p: Vec2) => {
+    const m = splitWall(l, id, [...p]);
+    if (m === n) return;
+    for (const v of Object.values(l.walls)) { if (v.a === m) v.a = n; if (v.b === m) v.b = n; }
+    delete l.nodes[m];
+  };
+  for (const n of Object.keys(l.nodes)) for (const [id, w] of Object.entries(l.walls)) {
+    if (w.a === n || w.b === n) continue;
+    const p = l.nodes[n]!;
+    const { along, off, length } = project(l, w, p);
+    if (off < SAME && along > SAME && along < length - SAME) cut(id, n, p);
+  }
+  const queue = Object.keys(l.walls);
+  for (let k = 0; k < queue.length && queue.length < 4000; k++) for (const other of Object.keys(l.walls)) {
+    const [v, w] = [l.walls[queue[k]!]!, l.walls[other]!];
+    if ([w.a, w.b].some((n) => n === v.a || n === v.b)) continue;
+    const [a, c] = [l.nodes[v.a]!, l.nodes[w.a]!];
+    const [d, e] = [sub(l.nodes[v.b]!, a), sub(l.nodes[w.b]!, c)];
+    const den = cross(d, e);
+    if (Math.abs(den) < 1e-9) continue;
+    const t = cross(sub(c, a), e) / den;
+    const u = cross(sub(c, a), d) / den;
+    if (t <= 1e-6 || t >= 1 - 1e-6 || u <= 1e-6 || u >= 1 - 1e-6) continue;
+    const at = add(a, d, t);
+    const known = new Set(Object.keys(l.walls));
+    const n = splitWall(l, other, at);
+    cut(queue[k]!, n, at);
+    queue.push(...Object.keys(l.walls).filter((x) => !known.has(x)));
+  }
+  const seen = new Map<string, Id>();
   for (const [id, w] of Object.entries(l.walls)) {
     const key = [w.a, w.b].sort().join();
-    if (w.a === w.b || seen.has(key)) delete l.walls[id];
-    seen.add(key);
-  }
-  // A corner dropped onto the middle of another wall joins it there.
-  for (const [n, p] of Object.entries(l.nodes)) for (const [id, w] of Object.entries(l.walls)) {
-    if (w.a === n || w.b === n) continue;
-    const { along, off, length } = project(l, w, p);
-    if (off < SAME && along > SAME && along < length - SAME) {
-      const m = splitWall(l, id, [...p]);
-      for (const v of Object.values(l.walls)) { if (v.a === m) v.a = n; if (v.b === m) v.b = n; }
-      delete l.nodes[m];
-    }
+    const twin = seen.get(key);
+    if (w.a !== w.b && !twin) { seen.set(key, id); continue; }
+    // Of two walls in one place, the one with doors and windows stays.
+    if (twin && w.openings.length > l.walls[twin]!.openings.length) { delete l.walls[twin]; seen.set(key, id); } else delete l.walls[id];
   }
 }
 
@@ -412,6 +434,6 @@ export function editLevel(b: Building, index: number, fn: (l: Level) => void | b
   const before = structuredClone(l);
   if (fn(l) === false) return false;
   heal(l, before, b);
-  follow(before, l);
+  follow(before, l, index === 0 ? -(b.origin[1] + l.elevation) : null);
   return true;
 }

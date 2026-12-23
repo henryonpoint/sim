@@ -235,7 +235,11 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
           for (const [a, c, lo, hi] of around(u0 - 0.02, u1 + 0.02, -0.02, H + 0.02, holes)) shell.quad(finish, [[a, lo, back], [c, lo, back], [c, hi, back], [a, hi, back]], [0, 0, 1], [[a, lo], [c, lo], [c, hi], [a, hi]]);
         });
       } else {
-        outside.within(frame, () => skin(outside, finish, half, u0, u1, -SKIRT, H + 0.02, holes));
+        outside.within(frame, () => {
+          skin(outside, finish, half, u0, u1, -SKIRT, H + 0.02, holes);
+          // Backing, so no pinhole between boards shows the lit room at night.
+          for (const [a, c, lo, hi] of around(u0, u1, -SKIRT, H, holes)) outside.quad(finish, [[a, lo, half - 0.01], [c, lo, half - 0.01], [c, hi, half - 0.01], [a, hi, half - 0.01]], [0, 0, 1], [[a, lo], [c, lo], [c, hi], [a, hi]]);
+        });
         parts.within(frame, () => {
           // Corner boards, only where lap siding turns outward.
           if (isLap(finish)) {
@@ -329,6 +333,8 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
     };
     flat(shell, f.floor, room, y, true, down);
     flat(ceiling, f.ceiling, room, y + level.wallHeight, false, up);
+    // Backed like the walls, so no hairline gap shows a bright spot.
+    flat(ceiling, f.ceiling, room, y + level.wallHeight + 0.012, false, up);
     flat(collider, SOLID, room, y, true, down);
     flat(lid, SOLID, room, y + level.wallHeight + 0.07, true, up);
     flat(blocker, SOLID, room, y - 0.02, true, down);

@@ -38,9 +38,13 @@ What this means for the editor:
 - Furnish tool: 53 pieces with pictures and search. 29 kinds are made in code (`src/catalog/furniture.ts`): beds, kitchen, bath, dining, storage, lights, rugs. Each part (wood, fabric, metal, stone) can be recolored.
 - Pieces snap to walls and to each other, chairs face the table, small things ride along with what they stand on. Solid pieces stay out of walls, doorways, windows, stairs and each other; Alt overrides (`src/edit/furnish.ts`).
 - Beds to lie in. A room is named after the first telling piece put in it.
-- Furniture follows its house: pieces move with their wall, ceiling lamps with the ceiling, and nothing is left floating or stuck in a wall.
+- Furniture follows its house: pieces move with their wall, ceiling lamps with the ceiling, curtains with their window wall. A piece whose room becomes lawn is set on the grass; upstairs it steps into the nearest room, or is put away with a message.
 - A new house gets a walk to the street, planting along the front, a colored front door, trim boards and attic vents without being asked. The walk and planting move when the house changes (`src/edit/front.ts`).
-- Saving looks after itself: damaged homes are mended when opened, a home changed in two tabs is kept twice, and a home that could not be saved is not closed.
+- Walls that are pulled into, or dragged across, other walls are joined there, so rooms on both sides survive (`weld` in `src/edit/plan.ts`).
+- Stairs follow the ceiling height, go when the floor above goes, and refuse an edit that would run a wall through them (`src/edit/stairs.ts`).
+- Doors and windows refuse a place where furniture stands, and say which piece is in the way.
+- Soft contact shadows under furniture, one draw per floor (`src/catalog/contacts.ts`). Evenings are dimmer, so lamps make pools of light.
+- Saving looks after itself: an edit made just before the page closes is kept, damaged homes are mended when opened, a home changed in two tabs is kept twice, and a home that could not be saved is not closed.
 - Touch: tools act when the finger lifts, and two fingers only move the view. Phones show one panel at a time.
 - Catalog pictures: run `tools/thumbs.js` in the page kept by `tools/page.sh`, then `python3 tools/thumbs.py`.
 
@@ -62,6 +66,9 @@ Measuring light adds calls while it runs; it is paced by the time it takes. One 
 5. People living in the world, first and third person.
 
 ## Known problems
+- House fronts are flat: no porches, bays or separate roofs yet. This is the biggest weakness outdoors.
+- At dusk the lawn is too dark and a few light specks remain on siding at low quality.
+- At reduced resolution, thin moldings and ceiling edges show dotted highlights.
 - Two outside doors on one side of a house get one walk. Walks and planting cannot be edited by hand yet.
 - Phone layout was checked in an emulated phone only, never on a real one.
 - Older furniture models can only be recolored where they were made for it (sofa, cushions, lamps, frames). Repeated pieces are not drawn together yet.

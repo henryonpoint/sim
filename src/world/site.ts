@@ -67,7 +67,7 @@ export function buildSite(lot: LotDoc): Site {
       const t = (k + 0.5) / n;
       if (houses.some((h) => contains(h, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]))) continue;
       const m = new Matrix4().makeRotationY(angle).setPosition(a[0] + (b[0] - a[0]) * t, Math.sin(k * 7.3) * 0.0025, a[1] + (b[1] - a[1]) * t);
-      sink.within(m, () => box(sink, p.finish, [0, -0.03, 0], [p.width, 0.1, len / n - 0.008], 0.007, 2, k * 1.37 + 0.2));
+      sink.within(m, () => box(sink, p.finish, [0, -0.018, 0], [p.width, 0.1, len / n - 0.008], 0.007, 2, k * 1.37 + 0.2));
     }
     patch([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], [p.width / 2 + 0.005, len / 2], angle);
   }

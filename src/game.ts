@@ -18,7 +18,7 @@ import { contains, interiorPoint, segmentDistance, type DetectedRoom } from './m
 import type { LotDoc, Vec2 } from './model/types';
 import { Bus } from './sim/bus';
 import { WorldClock } from './sim/clock';
-import { homes, lastHome, type HomeEntry } from './storage/homes';
+import { draft, homes, lastHome, type HomeEntry } from './storage/homes';
 import type { Settings } from './storage/settings';
 import { useUi } from './ui/store';
 import { Grounds } from './world/grounds';
@@ -143,7 +143,10 @@ export class Game {
   private async openHome(): Promise<LotDoc> {
     const ask = this.query.get('template');
     const last = ask ? null : lastHome.get();
-    const found = last ? await homes.load(last).catch(() => null) : null;
+    const stored = last ? await homes.load(last).catch(() => null) : null;
+    const left = last ? draft.take(last) : null;
+    const found = left && (!stored || left.changed > stored.changed) ? left : stored;
+    if (found && found === left) await homes.save(left).catch(() => {});
     if (found) {
       try {
         const doc = loadLot(found.doc);
@@ -394,6 +397,7 @@ export class Game {
     };
     apply(ui.settings);
     addEventListener('visibilitychange', () => { if (document.hidden && this.saving) void this.save(); });
+    addEventListener('pagehide', () => { if (useEdit.getState().saved === 'saving') { draft.keep({ ...this.home, changed: Date.now(), doc: this.lot }); lastHome.set(this.home.id); } });
     let quality = ui.settings.quality;
     useUi.subscribe((s) => {
       apply(s.settings);
@@ -435,6 +439,8 @@ export class Game {
     const room = this.building ? undefined : this.engine.ambient.rooms[this.engine.ambient.roomIndexAt(p.x, p.y, p.z)]?.room;
     let want = 1;
     this.engine.indoors = !!room;
+    // After dark, light that bounced off every wall would drown the pools the lamps make.
+    this.engine.ambient.indoorGain.value = 0.4 + 0.6 * Math.min(1, this.engine.sky.light.total[1] / 3);
     // A lamplit room is about 0.32 bright; from the dark outside it should glow, not burn out.
     if (!room && !this.building) want = Math.min(1, 2.6 / Math.max(1e-3, this.engine.exposure.value * 0.32));
     this.house.film.glow.value = room ? 0 : Math.min(1, (1 - this.filmTone) * 1.2);

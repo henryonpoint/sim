@@ -37,7 +37,7 @@ const KEY = 0.36;
 /** Indoors nearly everything in view is pale, so the average has to sit higher for white to look white. */
 const KEY_INDOORS = 0.56;
 /** By lamplight a room should feel like evening, not like a shop. */
-const KEY_EVENING = 0.37;
+const KEY_EVENING = 0.3;
 
 export class Engine {
   readonly scene = new Scene();

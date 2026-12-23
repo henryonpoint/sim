@@ -46,6 +46,24 @@ export const homes: HomeStorage = new BrowserHomes();
 
 const LAST = 'simulation.home';
 export const lastHome = {
-  get: (): string | null => { try { return localStorage.getItem(LAST); } catch { return null; } },
-  set: (id: string) => { try { localStorage.setItem(LAST, id); } catch { /* private browsing */ } },
+  // Each tab remembers its own home; a new tab starts with the latest.
+  get: (): string | null => { try { return sessionStorage.getItem(LAST) ?? localStorage.getItem(LAST); } catch { return null; } },
+  set: (id: string) => { try { sessionStorage.setItem(LAST, id); localStorage.setItem(LAST, id); } catch { /* private browsing */ } },
+};
+
+const DRAFT = 'simulation.draft';
+/**
+ * The one save that can still finish while a page is closing. Browsers may drop
+ * the slower kind, so an edit made just before leaving is kept here until next time.
+ */
+export const draft = {
+  keep: (e: HomeEntry) => { try { localStorage.setItem(DRAFT, JSON.stringify(e)); } catch { /* full or private: the normal save still runs */ } },
+  take: (id: string): HomeEntry | null => {
+    try {
+      const e = JSON.parse(localStorage.getItem(DRAFT) ?? 'null') as HomeEntry | null;
+      if (e?.id !== id) return null;
+      localStorage.removeItem(DRAFT);
+      return e;
+    } catch { return null; }
+  },
 };

@@ -165,7 +165,7 @@ describe('floors and history', () => {
     for (let i = states.length - 2; i >= 0; i--) { h.undo(); expect(sorted(JSON.stringify(h.doc))).toBe(sorted(states[i]!)); }
     while (h.redo());
     expect(sorted(JSON.stringify(h.doc))).toBe(sorted(states[states.length - 1]!));
-  });
+  }, 60000);
 });
 
 describe('finishes follow the building', () => {

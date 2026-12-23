@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import empty from '../src/content/empty-lot.json';
+import cottage from '../src/content/cottage.json';
 import { blocked } from '../src/edit/furnish';
 import { History } from '../src/edit/history';
-import { addOpening, addRoom, addWall, editLevel, moveWall, removeWall, restack } from '../src/edit/plan';
+import { addLevel, addOpening, addRoom, addWall, editLevel, moveNode, moveWall, removeWall, restack } from '../src/edit/plan';
+import { runFor, stairSound, tidyStairs } from '../src/edit/stairs';
+import { detectRooms } from '../src/model/rooms';
 import { loadLot, validateLot } from '../src/model/lot';
 import type { Level, PlacedObject } from '../src/model/types';
 import { dist } from '../src/model/walls';
@@ -97,4 +100,82 @@ it('a run of color changes is one step back', () => {
   expect(h.doc).toEqual({ c: 'a', d: 0 });
   h.redo();
   expect(h.doc.c).toBe('f');
+});
+
+describe('walls that meet other walls', () => {
+  const two = () => { const lot = loadLot(empty); const b = lot.buildings[0]!; editLevel(b, 0, (l) => { addRoom(l, [-5, -4], [1, 4]); }); editLevel(b, 0, (l) => { addRoom(l, [1, -4], [5, 4]); }); return { lot, b, l: b.levels[0]! }; };
+  const total = (l: Level) => detectRooms(l).reduce((t, r) => t + r.area, 0);
+  it('pulls any wall in or out and keeps every room', () => {
+    for (const [x, z] of [[-2, -4], [3, -4], [-2, 4], [3, 4], [-5, 0], [5, 0], [1, 0]] as const) for (const by of [-1, -0.6, 0.6, 1]) {
+      const { lot, b, l } = two();
+      editLevel(b, 0, (v) => { moveWall(v, wallAt(v, x, z), by); });
+      expect([x, z, by, detectRooms(l).length]).toEqual([x, z, by, 2]);
+      expect(Math.abs(total(l) - 80)).toBeLessThan(12);
+      expect(validateLot(lot)).toEqual([]);
+    }
+  });
+  it('joins a wall that is dragged across another', () => {
+    const { lot, b, l } = two();
+    editLevel(b, 0, (v) => { moveNode(v, Object.entries(v.nodes).find(([, n]) => n[0] === 5 && n[1] === 4)![0], [-2, -2]); });
+    expect(detectRooms(l).length).toBeGreaterThan(1);
+    expect(validateLot(lot)).toEqual([]);
+  });
+});
+
+describe('ground under furniture', () => {
+  it('follows rooms that come and go', () => {
+    const { b, l } = start();
+    put(l, 'chair', 'armchair', [3, 0, 2]);
+    put(l, 'lamp', 'pendant', [3, l.wallHeight, 2]);
+    editLevel(b, 0, (x) => { removeWall(x, wallAt(x, 3, 0)); });
+    expect(l.objects.chair!.position[1]).toBeCloseTo(-0.45);
+    expect(l.objects.lamp).toBeUndefined();
+    editLevel(b, 0, (x) => { addWall(x, [0, 0], [6, 0]); });
+    expect(l.objects.chair!.position[1]).toBe(0);
+  });
+});
+
+describe('stairs', () => {
+  const house = () => {
+    const s = start();
+    editLevel(s.b, 0, (l) => { addRoom(l, [0, 0], [9, 6]); });
+    const s0 = s.b.levels[0]!;
+    s0.stairs = { s: { position: [4.5, 5], rotation: Math.PI / 2, width: 0.95, run: runFor(s0)[1], finishes: {} } } as never;
+    addLevel(s.b);
+    return s.b;
+  };
+  it('stop a wall from running through them', () => {
+    const b = house();
+    expect(stairSound(b, 0, b.levels[0]!.stairs!.s!)).toBe(true);
+    const next = structuredClone(b);
+    editLevel(next, 0, (l) => { moveWall(l, Object.entries(l.walls).filter(([, w]) => l.nodes[w.a]![1] === 6 && l.nodes[w.b]![1] === 6)[0]![0], -1); });
+    editLevel(next, 0, (l) => { addWall(l, [4.5, 4], [4.5, 6]); });
+    expect(tidyStairs(b, next)).toBe(false);
+  });
+  it('get longer under a higher ceiling and go when they lead nowhere', () => {
+    const b = house();
+    const tall = structuredClone(b);
+    tall.levels[0]!.wallHeight = 3.6;
+    restack(tall);
+    expect(tidyStairs(b, tall)).toBe(true);
+    expect(tall.levels[0]!.stairs!.s!.run).toBeGreaterThan(b.levels[0]!.stairs!.s!.run);
+    const low = structuredClone(b);
+    low.levels.pop();
+    tidyStairs(b, low);
+    expect(low.levels[0]!.stairs).toEqual({});
+  });
+});
+
+describe('the cottage', () => {
+  it('keeps curtains and rods on the wall they hang on', () => {
+    const b = loadLot(cottage).buildings[0]!;
+    const l = b.levels[0]!;
+    const was = structuredClone(l.objects);
+    const front = Object.entries(l.walls).find(([, w]) => l.nodes[w.a]![1] === 2.4 && l.nodes[w.b]![1] === 2.4)![0];
+    editLevel(b, 0, (x) => { moveWall(x, front, l.nodes[l.walls[front]!.a]![0] < l.nodes[l.walls[front]!.b]![0] ? 1 : -1); });
+    const by = l.objects.rodS!.position[2] - was.rodS!.position[2];
+    expect(Math.abs(by)).toBeCloseTo(1);
+    for (const k of ['cur1', 'cur2']) expect(l.objects[k]!.position[2] - was[k]!.position[2]).toBeCloseTo(by);
+    expect(l.objects.cur3!.position).toEqual(was.cur3!.position);
+  });
 });

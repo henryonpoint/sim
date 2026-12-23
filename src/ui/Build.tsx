@@ -37,6 +37,13 @@ export function BuildMode({ game }: { game: Game }) {
   const s = useEdit();
   const metric = useUi((u) => u.settings.metric);
   const covered = useUi((u) => u.panel === 'homes');
+  // On a phone the panel takes the lower part of the screen, so the plan moves up out of its way.
+  const panel = covered || ['door', 'window', 'furnish', 'paint'].includes(s.tool) || (!!s.picked && s.picked.kind !== 'node');
+  useEffect(() => {
+    if (!panel || innerWidth > 860) return;
+    game.editor.nudge(0.3);
+    return () => game.editor.nudge(-0.3);
+  }, [panel, game]);
   return (
     <>
       <Overlay game={game} />
@@ -293,7 +300,7 @@ function Inspector({ game, metric }: { game: Game; metric: boolean }) {
     if (!st) return null;
     title = 'Stairs';
     turn = 'Turn';
-    body = <Size label="Width" value={st.width} metric={metric} onSet={(m) => e.edit('stair width', (x) => { x.stairs![p.id]!.width = Math.max(0.7, Math.min(3, m)); })} />;
+    body = <Size label="Width" value={st.width} metric={metric} onSet={(m) => e.widenStair(p.id, m)} />;
   } else if (p.kind === 'object') {
     const o = l.objects[p.id];
     if (!o) return null;

@@ -43,7 +43,7 @@ export class Grounds {
 
     engine.scene.add(this.siteGroup);
 
-    const ground = new Mesh(new PlaneGeometry(700, 700).rotateX(-Math.PI / 2), this.groundMaterial());
+    const ground = new Mesh(new PlaneGeometry(700, 700, 56, 56).rotateX(-Math.PI / 2), this.groundMaterial());
     ground.receiveShadow = true;
     showIn(ground, 'view');
     // For bounced light the lawn is calmer in color: eyes balance out the green it would throw on the ceiling.

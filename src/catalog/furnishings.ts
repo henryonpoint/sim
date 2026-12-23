@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VIEW_LAYER, showIn, type Engine } from '../engine/engine';
 import { STYLE } from '../config';
+import { Contacts, type Contact } from './contacts';
 import { MATERIALS } from '../engine/materials';
 import t from '../engine/tsl';
 import type { Glow } from '../engine/lamps';
@@ -52,11 +53,13 @@ interface Piece {
   /** Largest side, meters. */
   size: number;
   casts: boolean;
+  contact: Omit<Contact, 'at' | 'level'> | null;
 }
 
 /** Everything placed in the buildings: models, made-to-measure parts, lamps and seats. */
 export class Furnishings {
   private readonly pieces = new Map<string, Piece>();
+  private readonly contacts = new Contacts();
   private readonly loading = new Map<string, string>();
   private readonly loader: GLTFLoader;
   private readonly models = new Map<string, Promise<Object3D>>();
@@ -105,6 +108,9 @@ export class Furnishings {
     await Promise.all(jobs);
     if (changed) {
       this.version++;
+      if (!this.contacts.group.parent) this.engine.scene.add(this.contacts.group);
+      this.contacts.set([...this.pieces].flatMap(([at, p]) => (p.contact ? [{ ...p.contact, at, level: p.level }] : [])));
+      this.contacts.setCut(this.cut);
       const all = [...this.pieces.values()].flatMap((p) => p.proxies);
       this.stand.geometry.dispose();
       this.stand.geometry = all.length ? mergeGeometries(all) : new BufferGeometry();
@@ -126,6 +132,7 @@ export class Furnishings {
 
   setCut(level: number | null): void {
     this.cut = level;
+    this.contacts.setCut(level);
     for (const p of this.pieces.values()) p.group.visible = level === null || p.level <= level;
   }
 
@@ -154,6 +161,7 @@ export class Furnishings {
     p.group.visible = !!place;
     if (!place) return;
     p.group.matrix.copy(place);
+    this.contacts.move(at, place);
     p.group.updateMatrixWorld(true);
   }
 
@@ -215,7 +223,13 @@ export class Furnishings {
     if (!spec) throw new Error(`Unknown item: ${o.item}`);
     const { engine } = this;
     const place = Furnishings.placeOf(b, level.elevation, o);
-    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], own: [], lamp: null, center: new Vector3(...middle(o.item)).applyMatrix4(place), size: Math.max(...spec.size), casts: true };
+    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], own: [], lamp: null, center: new Vector3(...middle(o.item)).applyMatrix4(place), size: Math.max(...spec.size), casts: true, contact: null };
+    if ((spec.mount ?? 'floor') === 'floor' && spec.category && spec.size[1]! > 0.15) {
+      const [x, , z] = middle(o.item);
+      // Things on legs darken the floor less than things that sit flat on it.
+      const open = !!spec.seats || !!spec.top;
+      piece.contact = { place, center: [x, z], size: [spec.size[0]! * (open ? 0.92 : 0.98), spec.size[2]! * (open ? 0.92 : 0.98)], dark: open ? 0.6 : 0.7 };
+    }
     const { group } = piece;
     const lamp = spec.light ? this.makeLamp(id, o, spec, place) : null;
     piece.lamp = lamp;
