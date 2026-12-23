@@ -3,6 +3,21 @@
 ## Direction
 Changed by the owner during Phase 0: a polished, stylized game look (The Sims, GTA) instead of strict realism. Light stays physical; surfaces are cleaner and colors richer. All of it is tuned in `STYLE` in `src/config.ts`.
 
+## Scope the owner has asked for
+- Homes of every style and size: small cottages, modern, Italian villas, giant houses.
+- Tall buildings, up to skyscrapers with working elevators.
+- Driveways, landscaping, streets and street lamps, all editable.
+- A generated neighborhood, so not everything is made by hand. Any home in it can be opened and edited.
+- Describe a building in words and have it built.
+
+What this means for the editor:
+- Generated and described buildings must produce the same building document the editor edits. No fake shells.
+- Any number of floors from the start, with floors that can repeat, so a tower is not hundreds of separate copies.
+- Curved walls and arches, flat and low hip roofs, columns and balconies are needed for villas and modern homes.
+- Streets, driveways and planting belong to a neighborhood document that holds many lots.
+- Distant buildings need lighter versions.
+- Open question: describing in free words needs an AI service, and the site is static with no server. Decide how to reach one before building it.
+
 ## Done (Phase 0, not finished)
 - One furnished cottage on a lot, built from a plain JSON document.
 - Sun path for Houston, sky, bounced light, dusk, night, lamps.
