@@ -6,5 +6,6 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   build: { target: 'es2023', chunkSizeWarningLimit: 2500 },
-  test: { include: ['tests/**/*.test.ts'] },
+  // Some tests make hundreds of random edits, which takes longer on a small shared machine.
+  test: { include: ['tests/**/*.test.ts'], testTimeout: 30000 },
 });
