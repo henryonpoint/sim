@@ -18,8 +18,8 @@ Changed by the owner during Phase 0: a polished, stylized game look (The Sims, G
 ## Known problems
 - Nothing is live: the Pages step of the deployment fails until Pages is switched on.
 - Frame rate has never been measured on a real graphics card. The build machine draws in software.
-- WebGPU was checked at low quality only. Medium and ultra are unchecked.
-- On low quality, soft bands of light and dark show on some walls.
+- WebGPU was checked at low quality only. High was looked at on WebGL 2 only. Medium and ultra are unchecked.
+- A bright band runs across the lower half of the walls by day, on low and high quality. It comes from how bounced light is blended between sample points. Fix this first.
 - Trees and shrubs have no lighter versions for distance beyond the far oak model.
 - Unused textures (soil) are still shipped.
 - Poly Haven licenses are not confirmed at the source.

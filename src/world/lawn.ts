@@ -1,5 +1,5 @@
 import {
-  BufferAttribute, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshStandardNodeMaterial, Vector3, type Texture,
+  BufferAttribute, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, Mesh, MeshPhysicalNodeMaterial, Vector3, type Texture,
 } from 'three/webgpu';
 import t, { type N } from '../engine/tsl';
 import { showIn } from '../engine/engine';
@@ -86,7 +86,7 @@ export class Lawn {
     const offsets = new InstancedBufferAttribute(new Float32Array(cap * 2), 2);
     g.setAttribute('tile', offsets);
     g.instanceCount = 0;
-    const m = new MeshStandardNodeMaterial({ side: DoubleSide, roughness: 0.62 });
+    const m = new MeshPhysicalNodeMaterial({ side: DoubleSide, roughness: 0.85, specularIntensity: 0.12 });
     const info = attribute('info', 'vec4');
     const tile = attribute('tile', 'vec2');
     const root = tile.add(info.zw).toVar();

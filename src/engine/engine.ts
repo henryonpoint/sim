@@ -144,7 +144,7 @@ export class Engine {
 
     // Exposure must not touch alpha, or the output step would undo it before tone mapping.
     const exposed = vec4(color.rgb.mul(this.exposure), 1);
-    const glare = bloom(exposed, 0.22, 0.55, 1.4) as N;
+    const glare = bloom(exposed, 0.12, 0.5, 2.2) as N;
     this.disposables.push(glare);
     // Film look: tone mapping first, then a touch of contrast and color, as a photographer would.
     this.pipeline.outputColorTransform = false;

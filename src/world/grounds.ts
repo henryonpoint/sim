@@ -1,5 +1,5 @@
 import {
-  Color, CylinderGeometry, DoubleSide, Euler, InstancedMesh, Matrix4, Mesh, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material,
+  Color, CylinderGeometry, DoubleSide, Euler, InstancedMesh, Matrix4, Mesh, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material,
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -61,7 +61,7 @@ export class Grounds {
 
   private groundMaterial(): Material {
     const { textures } = this.engine.materials;
-    const m = new MeshStandardNodeMaterial({ roughness: 0.96 });
+    const m = new MeshPhysicalNodeMaterial({ roughness: 0.96, specularIntensity: 0.12 });
     const p = positionWorld.xz;
     const c = texture(textures.get('lawn-c'), p.div(2)).rgb;
     const c2 = texture(textures.get('lawn-c'), p.mul(0.137).add(0.4)).rgb;
@@ -75,7 +75,7 @@ export class Grounds {
   private leafMaterial(kind: string): Material {
     const { textures } = this.engine.materials;
     const map = textures.get(`leaves-${kind}-c`);
-    const m = new MeshStandardNodeMaterial({ side: DoubleSide, roughness: 0.58 });
+    const m = new MeshPhysicalNodeMaterial({ side: DoubleSide, roughness: 0.75, specularIntensity: 0.2 });
     const v = attribute('color', 'vec4');
     const c = texture(map, uv());
     // Leaves keep their density far away instead of dissolving.
