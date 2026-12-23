@@ -1,6 +1,6 @@
 import { Matrix4, Vector3 } from 'three/webgpu';
 import { MeshSink } from '../build/sink';
-import { box, lathe } from '../build/solids';
+import { box, lathe, sides } from '../build/solids';
 import type { Finish, Vec2 } from '../model/types';
 
 type V3 = [number, number, number];
@@ -100,6 +100,7 @@ export class Kit {
 
   /** A bent tube through points, for taps and frames. */
   pipe(f: Finish, path: V3[], r: number, segments = 12): void {
+    segments = sides(r, segments);
     const pts = path.map((p) => new Vector3(...p)).filter((p, i, l) => !i || p.distanceTo(l[i - 1]!) > 1e-5);
     const dirs = pts.map((p, i) => (pts[i + 1] ?? p).clone().sub(pts[i - 1] ?? p).normalize());
     let x = Math.abs(dirs[0]!.y) > 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 1, 0);
@@ -133,7 +134,7 @@ export class Kit {
 
   /** An oval dish: rim, inside bowl and outside wall. `cut` is the wall thickness at the rim. */
   basin(f: Finish, c: V3, rx: number, rz: number, deep: number, cut: number, outside: Vec2[] | null, power = 2.4): void {
-    const n = 48;
+    const n = 30;
     const ring = (k: number, y: number) => Array.from({ length: n + 1 }, (_, i) => {
       const t = (i / n) * Math.PI * 2;
       const [cs, sn] = [Math.cos(t), Math.sin(t)];

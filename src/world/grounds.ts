@@ -1,10 +1,11 @@
 import {
-  Color, CylinderGeometry, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshLambertNodeMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material,
+  BufferAttribute, CylinderGeometry, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshLambertNodeMaterial, Object3D, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material,
 } from 'three/webgpu';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import species from '../content/plants.json';
-import { showIn, type Engine } from '../engine/engine';
+import { inView, type Engine } from '../engine/engine';
 import t from '../engine/tsl';
 import { contains, segmentDistance } from '../model/rooms';
 import type { LotDoc, Vec2 } from '../model/types';
@@ -46,16 +47,20 @@ export class Grounds {
 
     const ground = new Mesh(new PlaneGeometry(700, 700, 56, 56).rotateX(-Math.PI / 2), this.groundMaterial());
     ground.receiveShadow = true;
-    showIn(ground, 'view');
+    inView(ground);
     // For bounced light the lawn is calmer in color: eyes balance out the green it would throw on the ceiling.
     // Many small squares, not one sheet: triangles this large are clipped badly in the capture views and shine through walls.
-    const bounce = new Mesh(new PlaneGeometry(90, 90, 36, 36).rotateX(-Math.PI / 2), new MeshStandardNodeMaterial({ roughness: 1, color: new Color(0.165, 0.17, 0.14) }));
-    bounce.receiveShadow = true;
-    showIn(bounce, 'bake');
+    const lawn = new PlaneGeometry(90, 90, 24, 24).rotateX(-Math.PI / 2);
     // Trees and houses around the lot hide the brightest band of sky; without them rooms get a hard line of light.
-    const horizon = new Mesh(new CylinderGeometry(42, 42, 9, 24, 1, true).translate(0, 4.5, 0), new MeshStandardNodeMaterial({ roughness: 1, side: DoubleSide, color: new Color(0.1, 0.115, 0.075) }));
-    showIn(horizon, 'bake');
-    engine.scene.add(ground, bounce, horizon);
+    const trees = new CylinderGeometry(42, 42, 9, 24, 1, true).translate(0, 4.5, 0);
+    for (const [g, c] of [[lawn, [0.165, 0.17, 0.14]], [trees, [0.1, 0.115, 0.075]]] as const) g.setAttribute('color', new BufferAttribute(new Float32Array(g.attributes.position!.count * 3).map((_, i) => c[i % 3]!), 3));
+    // The ring is seen from inside.
+    trees.scale(-1, 1, 1);
+    trees.computeVertexNormals();
+    const around = new Mesh(mergeGeometries([lawn, trees]), engine.roughMaterial);
+    around.receiveShadow = true;
+    engine.rough.add(around);
+    engine.scene.add(ground);
 
     const q = engine.quality.name;
     this.lawn = new Lawn(tex.noise, { x: lot.size[0] / 2 + 14, z0: -lot.size[1] / 2 - 8, z1: lot.size[1] / 2 + 6 },
@@ -80,9 +85,10 @@ export class Grounds {
     for (const { finish, geometry } of site.sink.build()) {
       const m = new Mesh(geometry, this.engine.materials.get(finish));
       m.castShadow = m.receiveShadow = true;
-      showIn(m, 'view');
+      inView(m);
       this.siteGroup.add(m);
     }
+    this.engine.refreshSun();
     this.siteSolid = site.collider.build().map((g) => g.geometry);
     this.houses = site.houses;
     this.bare = site.bare;
@@ -156,8 +162,9 @@ export class Grounds {
       if (Math.abs(x) < hx + 6 && Math.abs(z) < hz + 6) continue;
       put(i % 4 === 1 ? 'tall' : 'round', x, z, 0.95 + rnd() * 0.7);
     }
-    for (let i = 0; i < count * 2; i++) {
-      const a = (i / count) * Math.PI + rnd() * 0.05;
+    const bushes = Math.round(count * 1.3);
+    for (let i = 0; i < bushes; i++) {
+      const a = (i / bushes) * Math.PI * 2 + rnd() * 0.05;
       const d = 62 + rnd() * 34;
       put('bush', Math.sin(a) * d, Math.cos(a) * d, 4 + rnd() * 3.5);
     }
@@ -169,7 +176,7 @@ export class Grounds {
         const mesh = new InstancedMesh(g, m, at[kind].length);
         at[kind].forEach((x, i) => mesh.setMatrixAt(i, x));
         mesh.computeBoundingSphere();
-        showIn(mesh, 'view');
+        inView(mesh);
         this.engine.scene.add(mesh);
       }
     }
@@ -220,12 +227,13 @@ export class Grounds {
         this.planted.push({ mesh: m, at, tall: g.tall });
         m.castShadow = m.receiveShadow = true;
         m.computeBoundingSphere();
-        showIn(m, 'view');
+        inView(m);
         m.visible = !(g.tall && this.off);
         engine.scene.add(m);
       });
     }
     this.clear();
+    this.engine.refreshSun();
     this.engine.lamps.refreshShadows();
   }
 

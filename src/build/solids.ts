@@ -4,6 +4,10 @@ import type { MeshSink } from './sink';
 
 type V3 = [number, number, number];
 
+const FINE = 0.004;
+/** Round things get as many sides as their size can show. */
+export const sides = (radius: number, most: number) => Math.min(most, Math.max(6, Math.round(7 + radius * 100)));
+
 /**
  * A box with softly rounded edges. Real edges catch light; perfectly sharp
  * ones are the quickest way to make a room look fake.
@@ -14,6 +18,8 @@ export function box(
 ): void {
   const h: V3 = [size[0] / 2, size[1] / 2, size[2] / 2];
   r = Math.min(r, h[0] * 0.9, h[1] * 0.9, h[2] * 0.9);
+  // Edges this fine are thinner than a dot on the screen from two steps away, and take three quarters of the triangles.
+  if (r <= FINE) r = 0;
   // A unique spot in the texture for every board, so no two look cut from the same plank.
   const seed = shift || center[0] * 7.31 + center[1] * 3.77 + center[2] * 5.13;
   const uv = (p: V3, axis: number): Vec2 => {
@@ -195,6 +201,7 @@ export function around(
 
 /** Turns a silhouette (radius, height) into a round solid, for knobs, lamps and pots. */
 export function lathe(s: MeshSink, f: Finish, profile: Vec2[], at: V3, segments = 32): void {
+  segments = sides(Math.max(...profile.map((p) => p[0])), segments);
   const flat = profile.slice(1).map((q, i): Vec2 => {
     const p = profile[i]!;
     const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;

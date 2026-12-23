@@ -19,3 +19,5 @@ CC0 1.0, read on 2026-12-23 in `LICENSE.ASSETS.md` of https://github.com/makehum
 ## Other
 - Figtree typeface, SIL Open Font License 1.1 (license file read in the package).
 - Basis Universal transcoder, shipped with three.js.
+
+Some of the models above were given fewer triangles with `tools/models/slim.mjs`; nothing else about them changed.

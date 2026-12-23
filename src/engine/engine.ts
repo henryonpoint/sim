@@ -1,13 +1,11 @@
 import {
-  AgXToneMapping, DirectionalLight, GPUTimer, HalfFloatType, NearestFilter, PCFShadowMap, PerspectiveCamera, QuadMesh, NodeMaterial, RGFormat, RenderPipeline,
-  RenderTarget, Scene, UnsignedByteType, Vector3, WebGPURenderer, type Object3D,
+  AgXToneMapping, Box3, DirectionalLight, Matrix4, GPUTimer, HalfFloatType, NearestFilter, PCFShadowMap, PerspectiveCamera, QuadMesh, NodeMaterial, RGFormat, RenderPipeline,
+  MeshLambertNodeMaterial, RenderTarget, Scene, UnsignedByteType, Vector3, DataUtils, WebGPURenderer, type Object3D,
 } from 'three/webgpu';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
-import { SunLight } from 'three/addons/lights/SunLight.js';
-import { SunLightNode } from 'three/addons/lights/SunLightNode.js';
-import { AmbientField } from './ambient';
+import { AmbientField, FieldLight } from './ambient';
 import { LampRig } from './lamps';
 import { Materials } from './materials';
 import { QUALITY, isLight, type Quality, type QualityName } from './quality';
@@ -18,21 +16,26 @@ import { STYLE } from '../config';
 
 const { Fn, Loop, builtinAOContext, float, log2, max, mix, mrt, normalView, packNormalToRGB, pass, sample, screenUV, texture, unpackRGBToNormal, uv, renderOutput, vec2, vec3, vec4, velocity, uniform } = t;
 
-/**
- * Two versions of the world. The player's camera sees only VIEW. Bounced light
- * is baked from BAKE, where furniture is a rough stand-in and the outside of
- * the house is missing, so re-lighting a room costs a handful of draws.
- */
-const BAKE_LAYER = 0;
 export const VIEW_LAYER = 1;
-/** People move, so they are left out of the lamp shadows, which are drawn once and kept. */
+/** Whatever darkens the sun and the lamps. Kept apart from VIEW, so furniture out of sight still casts when shadows are drawn again. */
+const CAST_LAYER = 2;
+/** People move, so they are left out of the shadows, which are drawn once and kept. */
 export const PEOPLE_LAYER = 3;
-export function showIn(o: Object3D, where: 'both' | 'view' | 'bake'): void {
-  o.layers.disableAll();
-  if (where !== 'view') o.layers.enable(BAKE_LAYER);
-  if (where !== 'bake') o.layers.enable(VIEW_LAYER);
+/** Plain solids that only hold back light. */
+const BLOCK_LAYER = 4;
+export const CAST_MASK = (1 << CAST_LAYER) | (1 << BLOCK_LAYER);
+/** Marks something as part of the picture the player sees, and as something that casts if it does. */
+export function inView(o: Object3D): void {
+  o.layers.set(VIEW_LAYER);
+  if (o.castShadow) o.layers.enable(CAST_LAYER);
 }
-export const VIEW_MASK = 1 << VIEW_LAYER;
+/** Leaves something out of the picture and out of the shadows, because it is drawn as part of something else. */
+export function stepAside(o: Object3D, aside: boolean): void {
+  if (aside) { o.layers.disable(VIEW_LAYER); o.layers.disable(CAST_LAYER); return; }
+  o.layers.enable(VIEW_LAYER);
+  if (o.castShadow) o.layers.enable(CAST_LAYER);
+}
+export const blockOnly = (o: Object3D) => o.layers.set(BLOCK_LAYER);
 
 /** How bright an average scene should look. Homes are mostly pale walls, which should read as pale. */
 const KEY = 0.36;
@@ -41,16 +44,25 @@ const KEY_INDOORS = 0.56;
 /** By lamplight a room should feel like evening, not like a shop. */
 const KEY_EVENING = 0.3;
 
+const STEP = Math.cos((0.3 * Math.PI) / 180);
+const STEP_LIGHT = Math.cos((0.6 * Math.PI) / 180);
+const _dir = new Vector3();
+
 export class Engine {
   readonly scene = new Scene();
+  /**
+   * A second, much simpler world, used only to measure bounced light: plain colored
+   * shapes for each floor, blocks for furniture, and the same sun, sky and lamps.
+   * Measuring looks at it from hundreds of places, so it has to be a handful of draws.
+   */
+  readonly rough = new Scene();
+  readonly roughMaterial = new MeshLambertNodeMaterial({ vertexColors: true });
   readonly camera = new PerspectiveCamera(62, 1, 0.06, 900);
   readonly renderer: WebGPURenderer;
   readonly materials = new Materials();
-  readonly sun = new SunLight(0xffffff, 1);
-  /**
-   * The same sun, for light captures only. The player's shadows are fitted to one
-   * view; hundreds of capture points need one map that is right from everywhere.
-   */
+  /** Its shadows cover the whole lot in one drawing, which is kept until something moves. */
+  readonly sun = new DirectionalLight(0xffffff, 1);
+  /** The same sun, for light captures only: it sees the rough stand-ins the captures see. */
   readonly bakeSun = new DirectionalLight(0xffffff, 1);
   sky!: Sky;
   ambient!: AmbientField;
@@ -71,14 +83,13 @@ export class Engine {
   /** Player's own brightness preference, in stops. */
   exposureBias = 0;
   private key = Math.log2(KEY);
-  private sunKey = '';
+  private readonly sunAt = new Vector3();
   private aoNode: N = null;
   private disposables: { dispose(): void }[] = [];
 
   constructor(canvas: HTMLCanvasElement, name: QualityName, forceWebGL: boolean) {
     this.quality = QUALITY[name];
     this.renderer = new WebGPURenderer({ canvas, antialias: false, forceWebGL, powerPreference: 'high-performance' });
-    (SunLight as N).registerNode(SunLightNode);
   }
 
   get backend(): 'WebGPU' | 'WebGL 2' {
@@ -95,32 +106,31 @@ export class Engine {
     this.sky = new Sky(r, this.quality.sky);
     this.sky.update([0.5, 0.6, 0.6]);
     this.ambient = new AmbientField(r, this.sky.environment);
-    this.lamps = new LampRig(this.scene, this.ambient, ...this.quality.lamps, isLight(this.quality));
+    this.lamps = new LampRig(this.scene, this.rough, this.ambient, ...this.quality.lamps, isLight(this.quality));
     this.scene.backgroundNode = this.sky.backgroundNode;
-    this.scene.add(this.ambient, this.sun);
-    showIn(this.ambient, 'both');
-    showIn(this.sun, 'view');
-    this.scene.add(this.bakeSun, this.bakeSun.target);
-    showIn(this.bakeSun, 'bake');
+    this.scene.add(this.ambient, this.sun, this.sun.target);
+    inView(this.ambient);
+    inView(this.sun);
+    this.rough.backgroundNode = this.sky.backgroundNode;
+    this.rough.add(new FieldLight(this.ambient), this.bakeSun, this.bakeSun.target);
     const b = this.bakeSun.shadow;
     this.bakeSun.castShadow = true;
     b.autoUpdate = false;
     b.needsUpdate = true;
     Object.assign(b.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 120 });
+    b.camera.layers.enable(BLOCK_LAYER);
     b.mapSize.setScalar(this.quality.bakeShadow);
     b.bias = -0.0004;
     b.normalBias = 0.02;
     this.camera.layers.set(VIEW_LAYER);
     this.camera.layers.enable(PEOPLE_LAYER);
-    const s = this.sun.shadow as N;
+    const s = this.sun.shadow;
     this.sun.castShadow = true;
     s.autoUpdate = false;
-    s.camera.far = 70;
-    // Only what the player can see casts here; hidden furniture and light-only stand-ins do not.
-    for (const c of [s.camera, s.getCamera(0), s.getCamera(1)]) c.layers.mask = VIEW_MASK | (1 << PEOPLE_LAYER);
-    s.normalBias = 0.012;
-    s.bias = -0.0002;
-    s.radius = 1.6;
+    s.camera.layers.mask = CAST_MASK;
+    s.normalBias = 0.02;
+    s.bias = -0.0003;
+    s.radius = 1.4;
     s.mapSize.setScalar(this.quality.shadow);
     this.buildPipeline();
     this.resize();
@@ -132,8 +142,7 @@ export class Engine {
     this.disposables.forEach((d) => d.dispose());
     this.disposables = [];
     this.sun.shadow.mapSize.setScalar(this.quality.shadow);
-    (this.sun.shadow as N).map?.dispose();
-    (this.sun.shadow as N).map = null;
+    this.fitSun();
     this.buildPipeline();
     this.resize();
   }
@@ -175,11 +184,11 @@ export class Engine {
 
     // Exposure must not touch alpha, or the output step would undo it before tone mapping.
     const exposed = vec4(color.rgb.mul(this.exposure), 1);
-    const glare = bloom(exposed, 0.12, 0.5, 2.2) as N;
-    this.disposables.push(glare);
+    const glare = q.bloom ? bloom(exposed, 0.12, 0.5, 2.2) as N : null;
+    if (glare) this.disposables.push(glare);
     // Film look: tone mapping first, then a touch of contrast and color, as a photographer would.
     this.pipeline.outputColorTransform = false;
-    const shown = renderOutput(q.bloom ? vec4(exposed.rgb.add(glare.rgb), 1) : exposed).toVar();
+    const shown = renderOutput(glare ? vec4(exposed.rgb.add(glare.rgb), 1) : exposed).toVar();
     const curve = mix(shown.rgb, shown.rgb.mul(shown.rgb).mul(float(3).sub(shown.rgb.mul(2))), STYLE.contrast).toVar();
     const gray = curve.dot(vec3(0.2126, 0.7152, 0.0722));
     this.pipeline.outputNode = vec4(mix(vec3(gray), curve, STYLE.saturation).clamp(0, 1), 1);
@@ -215,16 +224,16 @@ export class Engine {
 
   /** Points the sun and repaints the sky. Returns true when the light really changed. */
   setSun(dir: [number, number, number]): boolean {
-    const key = dir.map((v) => v.toFixed(3)).join();
-    if (key === this.sunKey) return false;
-    this.sunKey = key;
+    // While time runs the sun moves in small steps the eye cannot follow; each one repaints the sky and redraws every shadow.
+    if (this.sunAt.dot(_dir.set(...dir)) > (isLight(this.quality) ? STEP_LIGHT : STEP)) return false;
+    this.sunAt.copy(_dir);
     this.sky.update(dir);
     const { sun } = this.sky.light;
     const peak = Math.max(...sun);
     const moon = peak < 0.02;
     // After dusk the same light stands in for the moon, high in the south-east.
     const d = moon ? new Vector3(0.45, 0.75, 0.5).normalize() : new Vector3(...dir);
-    this.sun.position.copy(d);
+    this.sunFrom.copy(d);
     if (moon) {
       this.sun.color.setRGB(0.62, 0.75, 1);
       this.sun.intensity = 0.0035 * (this.sky as N).night.value;
@@ -241,6 +250,7 @@ export class Engine {
     this.bakeSun.shadow.needsUpdate = true;
     this.bakeSun.color.copy(this.sun.color);
     this.bakeSun.intensity = this.sun.intensity;
+    this.fitSun();
     return true;
   }
 
@@ -259,19 +269,47 @@ export class Engine {
     this.bakeSun.shadow.needsUpdate = true;
   }
 
-  /** Indoors, shadow detail is spent close by, so window bars stay crisp on the floor. */
   indoors = false;
+
+  /** The part of the world the sun's shadows have to cover. */
+  private readonly lit = new Box3(new Vector3(-20, 0, -20), new Vector3(20, 9, 20));
+  coverSun(x: number, z: number, top: number): void {
+    this.lit.min.set(-x, -0.5, -z);
+    this.lit.max.set(x, top, z);
+    this.fitSun();
+  }
+  /** Wraps the shadow map as tightly around the lot as the sun's direction allows. */
+  private fitSun(): void {
+    const { sun, lit } = this;
+    const c = sun.shadow.camera;
+    lit.getCenter(sun.target.position);
+    sun.position.copy(sun.target.position).addScaledVector(this.sunFrom, 80);
+    sun.updateMatrixWorld();
+    sun.target.updateMatrixWorld();
+    const look = new Matrix4().lookAt(sun.position, sun.target.position, c.up).setPosition(sun.position).invert();
+    const box = new Box3();
+    const p = new Vector3();
+    for (const x of [lit.min.x, lit.max.x]) for (const y of [lit.min.y, lit.max.y]) for (const z of [lit.min.z, lit.max.z]) box.expandByPoint(p.set(x, y, z).applyMatrix4(look));
+    Object.assign(c, { left: box.min.x, right: box.max.x, bottom: box.min.y, top: box.max.y, near: Math.max(0.1, -box.max.z - 1), far: -box.min.z + 1 });
+    c.updateProjectionMatrix();
+    // One dot of the map covers this many meters. Surfaces the sun only grazes need about that much slack, or they shade themselves in stripes.
+    sun.shadow.normalBias = (1.9 * Math.max(c.right - c.left, c.top - c.bottom)) / this.quality.shadow;
+    this.sunStale = true;
+  }
+  /** Points at the sun. */
+  readonly sunFrom = new Vector3(0, 1, 0);
+  private sunStale = true;
+  private sunAge = 99;
+  /** Something that holds back the sun has moved. */
+  refreshSun(): void { this.sunStale = true; }
 
   render(dt: number): void {
     this.frame++;
-    const reach = (this.sun.shadow as N).camera;
-    const want = this.indoors ? 20 : isLight(this.quality) ? 45 : 75;
-    if (Math.abs(reach.far - want) > 0.05) reach.far += (want - reach.far) * Math.min(1, dt * 5);
-    // Sun shadows are a second and third drawing of the whole scene; every other frame is enough.
-    if (this.frame % (isLight(this.quality) ? 3 : 2) === 0 || this.frame < 4) (this.sun.shadow as N).needsUpdate = true;
+    // Drawing the sun's shadows is a second drawing of the whole lot. While a door swings or time runs, every few frames is enough.
+    if (this.sunStale && ++this.sunAge > (isLight(this.quality) ? 5 : 3)) { this.sun.shadow.needsUpdate = true; this.sunStale = false; this.sunAge = 0; }
     this.adapt(dt);
     this.pipeline.render();
-    if (this.frame % 6 === 0 && !this.metering) void this.measure();
+    if (this.frame % 12 === 0 && !this.metering) void this.measure();
   }
 
   private async measure(): Promise<void> {
@@ -284,7 +322,6 @@ export class Engine {
     try {
       const px = (await r.readRenderTargetPixelsAsync(this.meter, 0, 0, 16, 10)) as Uint16Array | Float32Array;
       const values: [number, number][] = [];
-      const { DataUtils } = await import('three/webgpu');
       for (let y = 0; y < 10; y++) for (let x = 0; x < 16; x++) {
         const raw = px[(y * 16 + x) * 4]!;
         const v = px instanceof Uint16Array ? DataUtils.fromHalfFloat(raw) : raw;

@@ -102,6 +102,13 @@ export class Sight {
     return Math.hypot(p[0] - a[0] - d[0] * t, p[1] - a[1] - d[1] * t);
   }
 
+  /** These rooms and every room next to them, whether the doors between stand open or not. */
+  near(rooms: Iterable<number>): Set<number> {
+    const out = new Set<number>();
+    for (const r of rooms) { if (r === OUTDOORS) continue; out.add(r); for (const { to } of this.doors.get(r) ?? []) if (to !== OUTDOORS) out.add(to); }
+    return out;
+  }
+
   /** A room and those its light can reach through two openings at most. */
   around(room: number, open: (door: string) => boolean): Set<number> {
     const out = new Set([room]);

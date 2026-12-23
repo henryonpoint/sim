@@ -12,6 +12,7 @@ import { isLight, type QualityName } from './engine/quality';
 import { Start, Unreachable } from './engine/start';
 import { Controls } from './live/controls';
 import { Player } from './live/player';
+import { Shade } from './live/shade';
 import { Body, loadPeople } from './live/body';
 import { hitBox, type Usable } from './live/things';
 import { ITEMS } from './catalog/items';
@@ -153,7 +154,7 @@ export class Game {
   async start(): Promise<void> {
     this.guard();
     const ui = useUi.getState();
-    const step = async (progress: number, label: string) => { ui.set({ progress, step: label }); await breathe(); };
+    const step = async (progress: number, label: string) => { performance.mark(label); ui.set({ progress, step: label }); await breathe(); };
     const { engine } = this;
 
     await step(0.05, 'Opening the sky');
@@ -165,7 +166,7 @@ export class Game {
     this.lot.buildings.forEach(joinDoors);
     await loadPeople();
     this.me = new Body({ body: 'man', skin: '#dba27c', hair: '#5a3623', hairdo: 'swept', eyes: '#4f8f6e', top: '#3f7f8c', wears: 'tee', legs: '#3b4d6b', below: 'jeans', shoes: '#e9e4da' });
-    engine.scene.add(this.me.group);
+    engine.scene.add(this.me.group, this.shade.mesh);
     // The first capture after a change also draws the sun's shadows, which need the whole house.
     engine.ambient.isolate = (room) => (engine.bakeSun.shadow.needsUpdate ? () => {} : this.house.isolate(room));
     engine.materials.ambient = engine.ambient;
@@ -204,19 +205,21 @@ export class Game {
     await step(0.82, 'Letting the light in');
     if (!this.fixedCamera) this.player.apply(engine.camera);
     engine.lamps.update(engine.camera.position);
-    engine.ambient.invalidate(this.query.has('fast') ? 2 : 4);
+    engine.ambient.invalidate(this.query.has('fast') ? 2 : this.bounces);
     // Only the rooms in view have to be right at the start. The rest are measured while the player looks around.
     const eye = engine.camera.position;
     const near = this.house.sight.from([eye.x, eye.y, eye.z], this.house.isOpen);
     const passes = this.fixedCamera ? 4 : isLight(engine.quality) ? 1 : 2;
     const total = Math.max(1, engine.ambient.lacking(near, passes));
-    for (let left = total; left > 0; left = engine.ambient.lacking(near, passes)) {
-      engine.ambient.step(engine.scene, isLight(engine.quality) ? 12 : 32, 10, eye, near);
+    // `dark` skips this wait, for timing the frames that follow.
+    for (let left = this.query.has('dark') ? 0 : total; left > 0; left = engine.ambient.lacking(near, passes)) {
+      engine.ambient.step(engine.rough, isLight(engine.quality) ? 12 : 32, 10, eye, near);
       ui.set({ progress: 0.84 + 0.1 * (1 - left / total) });
       await breathe();
     }
     await step(0.94, 'Opening the door');
     await engine.warm();
+    performance.mark('Compiled');
     ui.set({ progress: 0.97 });
     engine.camera.updateMatrixWorld();
     this.grounds.tick(0, engine.camera.position);
@@ -373,7 +376,7 @@ export class Game {
       this.stale = false;
       this.solidify();
       engine.bakeSun.shadow.needsUpdate = true;
-      engine.ambient.invalidate(4);
+      engine.ambient.invalidate(this.bounces);
     }
     engine.lamps.refreshShadows();
     this.stepIn(false, spot);
@@ -382,12 +385,13 @@ export class Game {
   }
 
   private sightKey = '';
+  private turn = 0;
   private readonly looked = new Vector3(1e9, 0, 0);
   /** Leaves out furniture and doors nobody can see from here. */
   private see(): void {
     const { engine, house, furnishings } = this;
     if (this.building) {
-      if (this.sightKey !== 'plan') { this.sightKey = 'plan'; house.show(null); furnishings.show(null, () => true, true); }
+      if (this.sightKey !== 'plan') { this.sightKey = 'plan'; house.show(null); furnishings.apart(); }
       return;
     }
     const eye = engine.camera.position;
@@ -398,22 +402,42 @@ export class Game {
     this.sightKey = key;
     this.looked.copy(eye);
     const seen = house.sight.from([eye.x, eye.y, eye.z], house.isOpen);
+    this.inSight = new Set(seen);
     for (const r of at) seen.add(r);
     house.show(seen, eye);
-    furnishings.show(eye, (p) => seen.has(house.sight.roomAt([p.x, p.y, p.z])), house.sight.roomAt([eye.x, eye.y, eye.z]) >= 0);
+    furnishings.show(eye, seen, (p) => house.sight.roomAt([p.x, p.y, p.z]), house.sight.roomAt([eye.x, eye.y, eye.z]) >= 0);
     if (moved && engine.lamps.burning) engine.lamps.refreshShadows();
   }
 
+  /** How many times light is followed from wall to wall. After the second time the difference is hard to see. */
+  private get bounces(): number { return isLight(this.engine.quality) ? 2 : 3; }
+  private readonly litBy = new Vector3();
+  private litWith = 0;
+  /** Bounced light is measured again once the sun has moved enough to matter, not at every small step. */
+  private sunMoved(): void {
+    const { engine, clock } = this;
+    const total = engine.sky.light.total[1];
+    const turned = this.litBy.angleTo(engine.sunFrom) > 0.045 || Math.abs(total - this.litWith) > 0.12 * Math.max(total, this.litWith);
+    if (clock.speed && !turned) return;
+    this.litBy.copy(engine.sunFrom);
+    this.litWith = total;
+    engine.ambient.invalidate(clock.speed ? 1 : this.bounces);
+  }
+
   private pace = 4;
-  /** Measures light a little every frame, never so much that walking stutters. */
+  private inSight = new Set<number>();
+  /** Measures light a little every frame, never so much that walking stutters: rooms in sight first, the rest in the background. */
   private relight(dt: number): void {
     const { engine } = this;
     const most = engine.quality.probeBudget;
+    const here = engine.ambient.lacking(this.inSight, 99) > 0;
+    // Nobody is waiting for the other rooms.
+    if (!here && dt > 0.021 && !this.query.has('fast')) { if (this.turn) return; this.pace = 1; }
     const start = performance.now();
-    engine.ambient.step(engine.scene, this.query.has('fast') ? most : Math.round(this.pace), dt, engine.camera.position);
+    engine.ambient.step(engine.rough, this.query.has('fast') ? most : Math.max(1, Math.round(here ? this.pace : this.pace / 2)), dt, engine.camera.position, here ? this.inSight : undefined);
     const spent = performance.now() - start;
-    if (spent > 5 || dt > 0.024) this.pace = Math.max(1, this.pace * 0.85);
-    else if (spent < 3.5) this.pace = Math.min(most, this.pace * 1.05 + 0.02);
+    if (spent > 4 || dt > 0.024) this.pace = Math.max(1, this.pace * 0.85);
+    else if (spent < 3) this.pace = Math.min(most, this.pace * 1.05 + 0.02);
   }
 
   private solidify(): void {
@@ -536,20 +560,38 @@ export class Game {
   set(change: Partial<Settings>): void { useUi.getState().setting(change); }
   toggleView(): void { const { settings, setting } = useUi.getState(); setting({ third: !settings.third }); }
 
+  private readonly shade = new Shade();
+  private inSun = false;
+  private sunLook = 0;
   private wearBody(dt: number): void {
     const { me, player } = this;
     me.visible = !this.building && player.outside;
+    this.shade.mesh.visible = me.visible && !player.rest;
+    if (!me.visible) return;
+    // On light settings the simpler figure takes over a few steps from the camera, where the difference cannot be seen.
+    me.far = isLight(this.engine.quality) && this.engine.camera.position.distanceTo(player.feet) > 3.2;
     me.act = player.rest ? (player.rest.pitch > 0.2 ? 'lie' : 'sit') : 'none';
     const at = player.rest ? player.rest.position : player.feet;
     me.update(dt, player.rest ? 0 : Math.hypot(player.velocity.x, player.velocity.z), !player.grounded);
     me.stand(at.x, player.rest ? at.y : player.ground, at.z, player.rest ? player.rest.yaw : player.facing);
+    const sun = this.engine.sunFrom;
+    // Whether the sun reaches the body changes slowly enough to ask a few times a second.
+    if ((this.sunLook -= dt) < 0) { this.sunLook = 0.12; this.inSun = sun.y > 0.06 && player.clear(new Vector3(at.x, at.y + 1.1, at.z), sun); }
+    if (!player.rest) this.shade.lay(at.x, player.ground, at.z, sun, this.inSun ? 1 : 0, dt);
   }
 
+  private readonly ray = new Ray();
   private aim(): void {
     const { camera } = this.engine;
-    const ray = new Ray(this.player.eyes.clone(), camera.getWorldDirection(new Vector3()));
+    const ray = this.ray;
+    ray.origin.copy(this.player.eyes);
+    camera.getWorldDirection(ray.direction);
     let best: { u: Usable; d: number } | null = null;
-    for (const u of [...this.house.doors.flatMap((d) => d.leaves.map((l) => l.usable)), ...this.furnishings.usables]) {
+    for (const list of [this.house.usables, this.furnishings.usables]) for (const u of list) {
+      // Most things are far out of reach; a quick look at where they stand saves the exact test.
+      const m = u.box.matrix.elements;
+      const far = u.reach + Math.hypot(...u.box.center) + Math.hypot(...u.box.size) / 2;
+      if ((m[12]! - ray.origin.x) ** 2 + (m[14]! - ray.origin.z) ** 2 > far * far) continue;
       const d = hitBox(ray, u.box, 0.03);
       if (d !== null && d < u.reach && (!best || d < best.d)) best = { u, d };
     }
@@ -612,9 +654,9 @@ export class Game {
       if (Math.floor(clock.hour) !== this.lastHour) { this.lastHour = Math.floor(clock.hour); this.bus.emit('time:hour', { hour: this.lastHour, day: clock.day }); }
     }
     this.greet();
-    if (engine.setSun(clock.sun())) engine.ambient.invalidate(clock.speed ? 1 : 3);
-    for (const d of this.house.doors) if (d.swing.tick(dt)) { this.house.hang(d); if (!d.swing.moving) { if (!d.auto && d.swing.target) { engine.ambient.invalidate(2); engine.bakeSun.shadow.needsUpdate = true; } engine.lamps.refreshShadows(); if (!d.swing.target) d.auto = false; } }
-    if (this.furnishings.tick(dt)) engine.ambient.invalidate(3);
+    if (engine.setSun(clock.sun())) this.sunMoved();
+    for (const d of this.house.doors) if (d.swing.tick(dt)) { this.house.hang(d); engine.refreshSun(); if (!d.swing.moving) { if (!d.auto && d.swing.target) { const ends = this.house.sight.joins.get(d.key); engine.ambient.invalidate(2, ends && this.house.sight.near(ends)); engine.bakeSun.shadow.needsUpdate = true; } engine.lamps.refreshShadows(); if (!d.swing.target) d.auto = false; } }
+    for (const p of this.furnishings.tick(dt)) engine.ambient.invalidate(2, this.house.sight.near([this.house.sight.roomAt([p.x, p.y, p.z])]));
     this.grounds.tick(dt, engine.camera.position);
 
     if (this.building) {
@@ -629,8 +671,10 @@ export class Game {
     }
     this.wearBody(dt);
     this.govern(dt);
-    if (ui.phase === 'playing' && !this.building) this.aim();
-    this.see();
+    // What is in reach and in sight changes slowly; each is looked at on every third frame, never on the same one.
+    this.turn = (this.turn + 1) % 3;
+    if (ui.phase === 'playing' && !this.building && this.turn === 0) this.aim();
+    if (this.turn === 1 || this.building || this.looked.distanceToSquared(engine.camera.position) > 0.25) this.see();
     engine.lamps.update(this.building ? this.editor.cam.target : engine.camera.position);
     this.updateFilm(dt);
     engine.camera.updateMatrixWorld();

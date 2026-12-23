@@ -1,5 +1,5 @@
 import { Group, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshBasicNodeMaterial, PlaneGeometry, Vector3 } from 'three/webgpu';
-import { showIn } from '../engine/engine';
+import { inView } from '../engine/engine';
 import t from '../engine/tsl';
 
 const { attribute, length, max, smoothstep, uv, vec2 } = t;
@@ -41,7 +41,7 @@ export class Contacts {
       mesh.computeBoundingSphere();
       mesh.userData.level = level;
       mesh.renderOrder = 1;
-      showIn(mesh, 'view');
+      inView(mesh);
       this.group.add(mesh);
       this.meshes.push(mesh);
     }

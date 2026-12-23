@@ -2,7 +2,7 @@ import {
   BufferAttribute, DataTexture, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshLambertNodeMaterial, RedFormat, UnsignedByteType, Vector3, type Texture,
 } from 'three/webgpu';
 import t, { type N } from '../engine/tsl';
-import { showIn } from '../engine/engine';
+import { inView } from '../engine/engine';
 import type { Vec2 } from '../model/types';
 
 const {
@@ -126,7 +126,7 @@ export class Lawn {
     const mesh = new Mesh(g, m);
     mesh.frustumCulled = false;
     mesh.receiveShadow = true;
-    showIn(mesh, 'view');
+    inView(mesh);
     this.meshes.push(mesh);
     return { mesh, offsets, inner, outer };
   }

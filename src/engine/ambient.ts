@@ -13,7 +13,7 @@ import { drawRoomMap } from './roommap';
 const {
   Fn, If, cameraWorldMatrix, clearcoatNormalView, clearcoatRoughness, float, floor, getParallaxCorrectNormal, int, ivec2, mix,
   normalView, normalWorld, pmremTexture, positionViewDirection, positionWorld, pow4, renderGroup, roughness, smoothstep,
-  texture, texture3D, uniform, uniformArray, vec3,
+  texture, texture3D, uniform, uniformArray, vec3, vec4,
 } = t;
 
 const calm = (c: N): N => mix(vec3(c.dot(vec3(0.2126, 0.7152, 0.0722))), c, STYLE.bounceColor);
@@ -224,9 +224,9 @@ export class AmbientField extends Light {
     for (const m of this.mirrors) m.id.value = m.room ? this.rooms.indexOf(m.room) + 1 : -1;
   }
 
-  /** Something changed: bring bounced light up to date over the next moments. */
-  invalidate(passes = 4): void {
-    for (const r of this.rooms) { if (!r.pending) r.passes = 0; r.pending = Math.max(r.pending, passes); }
+  /** Something changed: bring bounced light up to date over the next moments, everywhere or only in some rooms. */
+  invalidate(passes = 3, only?: Set<number>): void {
+    for (const [i, r] of this.rooms.entries()) { if (only && !only.has(i)) continue; if (!r.pending) r.passes = 0; r.pending = Math.max(r.pending, passes); }
   }
   invalidateNew(passes = 4): void {
     for (const r of this.rooms) if (!r.ready) { r.passes = 0; r.pending = Math.max(r.pending, passes); }
@@ -339,7 +339,12 @@ export class AmbientField extends Light {
     const z = uvw.z.mul(res.z).add(1).toVar();
     const slice = (i: number): N => {
       const at = vec3(x, y, z.add(deep.mul(i)).div(ATLAS[2]));
-      return mix(this.atlasNode[0].sample(at).level(0), this.atlasNode[1].sample(at).level(0), blend).toVar();
+      // Two measurements exist only while one fades into the next; the rest of the time a single read is enough.
+      const out = vec4(0).toVar();
+      If(blend.lessThan(0.001), () => { out.assign(this.atlasNode[0].sample(at).level(0)); })
+        .ElseIf(blend.greaterThan(0.999), () => { out.assign(this.atlasNode[1].sample(at).level(0)); })
+        .Else(() => { out.assign(mix(this.atlasNode[0].sample(at).level(0), this.atlasNode[1].sample(at).level(0), blend)); });
+      return out;
     };
     // The soft part of the light only: which side is brighter. Finer detail is invisible on matte walls and costs twice as much.
     const [s0, s1, s2] = [0, 1, 2].map(slice) as [N, N, N];
@@ -396,16 +401,21 @@ function blackPanorama(): DataTexture {
   return _black;
 }
 
-class AmbientFieldNode extends AnalyticLightNode<AmbientField> {
+/** The same light for a second scene; a light can only be in one. */
+export class FieldLight extends Light {
+  constructor(readonly field: AmbientField) { super(0xffffff, 1); (this as { type: string }).type = 'FieldLight'; }
+}
+
+class AmbientFieldNode extends AnalyticLightNode<Light> {
   static get type() { return 'AmbientFieldNode'; }
 
-  constructor(light: AmbientField | null = null) {
-    super(light as AmbientField);
+  constructor(light: Light | null = null) {
+    super(light as Light);
     this.updateType = NodeUpdateType.NONE;
   }
 
   override setup(builder: N): null {
-    const field = this.light as AmbientField;
+    const field = this.light instanceof FieldLight ? this.light.field : this.light as AmbientField;
     if (builder.material.isMeshLambertNodeMaterial) { builder.context.irradiance.addAssign(field.irradianceAt(positionWorld, normalWorld)); return null; }
     const reflectAt = (n: N, rough: N) => {
       const r = positionViewDirection.negate().reflect(n);
@@ -420,3 +430,4 @@ class AmbientFieldNode extends AnalyticLightNode<AmbientField> {
 }
 
 (AmbientField as N).registerNode(AmbientFieldNode);
+(FieldLight as N).registerNode(AmbientFieldNode);

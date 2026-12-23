@@ -86,8 +86,22 @@ Measured before the new person was added (about 14,000 triangles close up). The 
 - 19 pieces for outside: pools, loungers, parasol, garden seating, fire pit that can be lit, fountain, cypress, pots, hedge, garden lamps.
 - `node tools/play-homes.cjs villa|modern` walks through a whole home: front steps, every room, stairs, balcony, pool edge.
 
+## Done: a faster game
+Asked for by the owner: much faster, even at a small cost in looks.
+- The sun's shadows are one drawing of the lot, kept until something moves. They were drawn again every second or third frame. People bring their own shadow (`src/live/shade.ts`).
+- Lamps are added up in one go. On low and medium they cast no shadows; the cones of light above and below a shade are calculated instead (`src/engine/lamps.ts`).
+- Bounced light is measured in a separate, very simple copy of the house (`engine.rough`), rooms in sight first.
+- Furniture of a room is drawn together while walking (`src/catalog/batches.ts`), and one by one while building.
+- 19 models have about a third of their triangles (`tools/models/slim.mjs`). Trim and handles are simpler; small things far away are left out.
+- `node tools/bench.cjs villa low '&webgl'` measures all this.
+
+| Italian villa, low quality | front yard | living room | garden |
+| --- | --- | --- | --- |
+| Draws, before and now | 390, 239 | 235, 120 | 349, 241 |
+| Thousand triangles, before and now | 971, 410 | 954, 312 | 1023, 371 |
+
 ## Next
-0. The world, from the owner's pictures: a map with a river, streets and lots, homes that can each be opened and edited, a small main street, and people who live there.
+0. More fun in building and playing: the owner said not to dwell on lighting. Then the world, from the owner's pictures: a map with a river, streets and lots, homes that can each be opened and edited, a small main street, and people who live there.
 1. Choosing and changing your own person. Things to do with a bed, fridge, shower, television.
 2. Curved walls, turning stairs, taller buildings.
 3. Streets, driveways, street lamps, landscaping, generated neighborhoods.
@@ -105,7 +119,7 @@ Measured before the new person was added (about 14,000 triangles close up). The 
 - Two outside doors on one side of a house get one walk. Walks and planting cannot be edited by hand yet.
 - Phone layout was checked in an emulated phone only, never on a real one.
 - Phones start on WebGL 2 with the low picture. A start that crashes, hangs or is thrown out by the browser is remembered, and the next one is lighter (`src/engine/start.ts`). Checked in WebKit (Safari's engine) and an emulated phone, both with software drawing. In software drawing the WebGPU path still loses the graphics device on the first full picture; the cause is unknown, and it falls back by itself.
-- Older furniture models can only be recolored where they were made for it (sofa, cushions, lamps, frames). Repeated pieces are not drawn together yet.
+- Older furniture models can only be recolored where they were made for it (sofa, cushions, lamps, frames).
 - Lower floors can have their own roof, but parts of one floor cannot be roofed separately yet.
 - In a very big house, light in far rooms takes a while to settle after an edit. The room you are in goes first.
 - Frame rate has never been measured on a real graphics card. The build machine draws in software.
@@ -124,6 +138,6 @@ Measured before the new person was added (about 14,000 triangles close up). The 
 - three.js 0.188.0, pinned.
 - Exposure multiplies color only, never alpha: otherwise the output step undoes it before tone mapping.
 - Anything seen by the light captures is built from small triangles. One giant ground sheet shone through walls and lit the lower half of every room.
-- Light captures have their own sun with one fixed shadow map; the player's sun shadows follow the camera.
-- Furniture is replaced by rough stand-ins when bounced light is baked, to keep re-lighting cheap.
+- Bounced light is measured in its own scene with its own sun. Anything new that should bounce or block light has to be put there too.
+- Bounced lamp light is turned up by hand (`BOUNCE` in `src/engine/lamps.ts`): the simple scene gives less of it than the full one did.
 - Lawn bounce light is less green than the lawn, so rooms stay neutral.

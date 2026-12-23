@@ -1,4 +1,4 @@
-import { Box3, Line3, Matrix4, PerspectiveCamera, Ray, Vector3, type BufferGeometry } from 'three/webgpu';
+import { Box3, DoubleSide, Line3, Matrix4, PerspectiveCamera, Ray, Vector3, type BufferGeometry } from 'three/webgpu';
 import { MeshBVH } from 'three-mesh-bvh';
 import { hitBox } from './things';
 
@@ -79,6 +79,11 @@ export class Player {
   look(dx: number, dy: number): void {
     this.yaw -= dx;
     this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch - dy));
+  }
+
+  /** True when nothing stands between this spot and the light. */
+  clear(from: Vector3, toward: Vector3): boolean {
+    return !this.bvh?.raycastFirst(new Ray(from, toward), DoubleSide);
   }
 
   private groundBelow(fromY: number): number | null {

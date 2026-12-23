@@ -110,7 +110,7 @@ export class Body {
     for (const g of dress(look)) {
       const m = new SkinnedMesh(g, shared);
       m.bind(skeleton, new Matrix4());
-      m.castShadow = m.receiveShadow = true;
+      m.receiveShadow = true;
       m.frustumCulled = false;
       m.layers.set(PEOPLE_LAYER);
       this.meshes.push(m);
@@ -121,6 +121,7 @@ export class Body {
     this.group.scale.setScalar(look.tall ?? 1);
   }
 
+  get visible(): boolean { return this.group.visible; }
   set visible(on: boolean) { this.group.visible = on; }
   /** Swaps to the light version when nobody can tell. */
   set far(on: boolean) { this.meshes[0]!.visible = !on; this.meshes[1]!.visible = on; }

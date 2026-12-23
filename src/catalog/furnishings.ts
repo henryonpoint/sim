@@ -1,14 +1,15 @@
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, Euler, Group, Matrix4, Mesh, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, Quaternion, Vector3,
+  Box3, BoxGeometry, BufferAttribute, BufferGeometry, Color, CylinderGeometry, DoubleSide, Euler, Group, Matrix4, Mesh, MeshBasicNodeMaterial, MeshPhysicalNodeMaterial, Quaternion, Vector3,
   type Material, type Object3D,
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { VIEW_LAYER, showIn, type Engine } from '../engine/engine';
+import { VIEW_LAYER, inView, stepAside, type Engine } from '../engine/engine';
+import { tone } from '../engine/tone';
 import { STYLE } from '../config';
+import { Batches, sizeClass } from './batches';
 import { Contacts, type Contact } from './contacts';
-import { MATERIALS } from '../engine/materials';
 import t from '../engine/tsl';
 import type { Glow } from '../engine/lamps';
 import { Eased, type Usable } from '../live/things';
@@ -22,12 +23,9 @@ import { BUILDERS } from './parametric';
 
 const { positionWorld, uniform, vec3 } = t;
 
-/** Average color of the wood pictures, for stand-ins. */
-const WOODS: Record<string, [number, number, number]> = { 'oak-solid': [0.5, 0.33, 0.19], walnut: [0.32, 0.2, 0.13] };
-
 interface Rough { material: string; color: [number, number, number]; position: number[]; index: number[] }
 
-interface Lamp { id: string; glow: Glow; level: Eased; power: { value: number }; full: number; flames: Object3D[] }
+interface Lamp { id: string; glow: Glow; level: Eased; power: { value: number }; full: number; flames: Object3D[]; /** Its lit shade in the simple world where light is measured. */ rough: Mesh | null }
 
 /** Warm-to-cool color of a lamp, linear and scaled so its brightest part is 1. */
 function kelvin(k: number): Color {
@@ -49,10 +47,14 @@ interface Piece {
   /** Shapes and materials made for this piece alone. */
   own: { dispose(): void }[];
   lamp: Lamp | null;
+  meshes: Mesh[];
+  /** Shades, bulbs and pictures: each has a material of its own. */
+  alone: Set<Mesh>;
+  /** The room it stands in, once it is drawn together with its neighbors. */
+  room: number;
   center: Vector3;
   /** Largest side, meters. */
   size: number;
-  casts: boolean;
   contact: Omit<Contact, 'at' | 'level'> | null;
 }
 
@@ -60,25 +62,30 @@ interface Piece {
 export class Furnishings {
   private readonly pieces = new Map<string, Piece>();
   private readonly contacts = new Contacts();
+  private readonly batches: Batches;
+  /** Version the batches were made for; -1 while every piece is drawn by itself. */
+  private together = -1;
+  private list: Usable[] | null = null;
   private readonly loading = new Map<string, string>();
   private readonly loader: GLTFLoader;
   private readonly models = new Map<string, Promise<Object3D>>();
   private readonly rough = new Map<string, Promise<Rough[]>>();
-  private readonly stand = new Mesh(new BufferGeometry(), new MeshStandardNodeMaterial({ vertexColors: true, roughness: 0.85 }));
+  private readonly stand = new Mesh(new BufferGeometry(), undefined as unknown as Material);
   private cut: number | null = null;
   /** Goes up whenever pieces come or go. */
   version = 0;
 
   constructor(readonly engine: Engine, readonly bus: Bus, readonly player: Player) {
     this.loader = new GLTFLoader().setKTX2Loader(engine.materials.textures.ktx2).setMeshoptDecoder(MeshoptDecoder);
+    this.batches = new Batches(engine);
+    this.stand.material = engine.roughMaterial;
     this.stand.castShadow = this.stand.receiveShadow = true;
     this.stand.visible = false;
-    showIn(this.stand, 'bake');
-    engine.scene.add(this.stand);
+    engine.rough.add(this.stand);
   }
 
   private get lamps(): Lamp[] { return [...this.pieces.values()].flatMap((p) => p.lamp ?? []); }
-  get usables(): Usable[] { return [...this.pieces.values()].flatMap((p) => p.usables); }
+  get usables(): Usable[] { return (this.list ??= [...this.pieces.values()].flatMap((p) => p.usables)); }
 
   /** Brings the furniture in line with the document. Only pieces that changed are touched. */
   async sync(lot: LotDoc, progress: (f: number) => void = () => {}): Promise<boolean> {
@@ -108,6 +115,8 @@ export class Furnishings {
     await Promise.all(jobs);
     if (changed) {
       this.version++;
+      this.list = null;
+      if (this.together >= 0) this.apart();
       if (!this.contacts.group.parent) this.engine.scene.add(this.contacts.group);
       this.contacts.set([...this.pieces].flatMap(([at, p]) => (p.contact ? [{ ...p.contact, at, level: p.level }] : [])));
       this.contacts.setCut(this.cut);
@@ -117,6 +126,7 @@ export class Furnishings {
       this.stand.visible = all.length > 0;
       this.engine.lamps.refreshShadows();
       this.engine.bakeSun.shadow.needsUpdate = true;
+      this.engine.refreshSun();
     }
     return changed;
   }
@@ -126,7 +136,7 @@ export class Furnishings {
     p.solids.forEach((g) => g.dispose());
     p.proxies.forEach((g) => g.dispose());
     p.own.forEach((g) => g.dispose());
-    if (p.lamp) this.engine.lamps.glows.delete(p.lamp.glow);
+    if (p.lamp) { this.engine.lamps.glows.delete(p.lamp.glow); p.lamp.rough?.removeFromParent(); p.lamp.rough?.geometry.dispose(); }
   }
   private drop(at: string, p: Piece): void { this.discard(p); this.pieces.delete(at); }
 
@@ -136,21 +146,35 @@ export class Furnishings {
     for (const p of this.pieces.values()) p.group.visible = level === null || p.level <= level;
   }
 
+  /** Every piece draws itself again, as it must while the home is being changed. */
+  apart(): void {
+    if (this.together < 0) return;
+    this.together = -1;
+    this.batches.clear();
+    for (const p of this.pieces.values()) { p.group.layers.enable(VIEW_LAYER); for (const m of p.meshes) stepAside(m, false); }
+  }
+
   /**
-   * Draws only what is in a visible room and big enough to notice. `eye` null shows everything.
-   * Layers rather than visibility, so lit shades still light rooms you cannot see.
+   * Draws only what is in a visible room and big enough to notice, everything of
+   * one material in a room at once. Layers rather than visibility, so lit shades
+   * still light rooms you cannot see and hidden furniture still casts.
    */
-  show(eye: Vector3 | null, inSight: (p: Vector3) => boolean, indoors: boolean): void {
+  show(eye: Vector3, seen: Set<number>, roomOf: (p: Vector3) => number, indoors: boolean): void {
+    if (this.together !== this.version) {
+      this.apart();
+      this.together = this.version;
+      this.batches.build(this.pieces.values(), roomOf);
+      for (const p of this.pieces.values()) { p.room = roomOf(p.center); for (const m of p.meshes) if (!p.alone.has(m)) stepAside(m, true); }
+    }
+    // Small things seen through a window from the yard are not missed; the same things out in the garden would be.
+    const worth = (room: number) => (indoors ? 0.012 : room < 0 ? 0.028 : 0.08);
+    this.batches.show(eye, seen, worth);
     for (const p of this.pieces.values()) {
-      const d = eye ? p.center.distanceTo(eye) : 0;
-      const on = !eye || (p.size / d > (indoors ? 0.006 : 0.045) && inSight(p.center));
-      const casts = !eye || indoors || d < 9;
-      if (on === p.group.layers.isEnabled(VIEW_LAYER) && casts === p.casts) continue;
-      p.casts = casts;
-      p.group.traverse((o) => {
-        if (on) o.layers.enable(VIEW_LAYER); else o.layers.disable(VIEW_LAYER);
-        if (o.userData.casts) o.castShadow = casts;
-      });
+      if (!p.alone.size) continue;
+      const on = seen.has(p.room) && sizeClass(p.size) / p.center.distanceTo(eye) > worth(p.room);
+      if (on === p.group.layers.isEnabled(VIEW_LAYER)) continue;
+      if (on) p.group.layers.enable(VIEW_LAYER); else p.group.layers.disable(VIEW_LAYER);
+      for (const m of p.alone) if (on) m.layers.enable(VIEW_LAYER); else m.layers.disable(VIEW_LAYER);
     }
   }
 
@@ -174,7 +198,7 @@ export class Furnishings {
   async ghost(o: PlacedObject): Promise<Group> {
     const b = { origin: [0, 0, 0], rotation: 0 } as unknown as Building;
     const p = await this.make(b, { elevation: 0 } as Level, 'ghost', { ...o, position: [0, 0, 0], rotation: 0 });
-    if (p.lamp) this.engine.lamps.glows.delete(p.lamp.glow);
+    if (p.lamp) { this.engine.lamps.glows.delete(p.lamp.glow); p.lamp.rough?.removeFromParent(); }
     p.group.userData.free = () => this.discard(p);
     return p.group;
   }
@@ -204,9 +228,8 @@ export class Furnishings {
   private block(size: [number, number, number], at: Matrix4, f: Finish, place: Matrix4): BufferGeometry {
     const g = new BoxGeometry(...size).toNonIndexed().applyMatrix4(at).applyMatrix4(place);
     g.deleteAttribute('uv');
-    const tint = new Color(f.color ?? MATERIALS[f.material]?.color ?? '#999');
-    const c = WOODS[f.material] ? new Color().setRGB(...WOODS[f.material]!).multiply(tint) : tint;
-    g.setAttribute('color', new BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).map((_, i) => c.toArray()[i % 3]!), 3));
+    const c = tone(f).toArray();
+    g.setAttribute('color', new BufferAttribute(new Float32Array(g.getAttribute('position').count * 3).map((_, i) => c[i % 3]!), 3));
     return g;
   }
 
@@ -223,7 +246,7 @@ export class Furnishings {
     if (!spec) throw new Error(`Unknown item: ${o.item}`);
     const { engine } = this;
     const place = Furnishings.placeOf(b, level.elevation, o);
-    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], own: [], lamp: null, center: new Vector3(...middle(o.item)).applyMatrix4(place), size: Math.max(...spec.size), casts: true, contact: null };
+    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], own: [], lamp: null, meshes: [], alone: new Set(), room: -1, center: new Vector3(...middle(o.item)).applyMatrix4(place), size: Math.max(...spec.size), contact: null };
     if ((spec.mount ?? 'floor') === 'floor' && spec.category && spec.size[1]! > 0.15) {
       const [x, , z] = middle(o.item);
       // Things on legs darken the floor less than things that sit flat on it.
@@ -237,11 +260,13 @@ export class Furnishings {
 
     const addMesh = (geometry: BufferGeometry, material: Material, name: string) => {
       const m = new Mesh(geometry, material);
-      m.castShadow = m.userData.casts = name !== 'bulb' && name !== 'art';
+      m.castShadow = name !== 'bulb' && name !== 'art';
       m.receiveShadow = name !== 'bulb';
-      // Lit shades are light sources, so the bake needs the real ones.
-      showIn(m, name === 'shade' ? 'both' : 'view');
+      inView(m);
       group.add(m);
+      piece.meshes.push(m);
+      m.userData.shade = name === 'shade';
+      if (name === 'shade' || name === 'bulb' || name === 'art' || geometry.attributes.tangent) piece.alone.add(m);
       if (name === 'shade' || name === 'bulb' || name === 'art') piece.own.push(material);
       if (spec.kit || spec.build) piece.own.push(geometry);
       return m;
@@ -286,6 +311,7 @@ export class Furnishings {
     group.updateMatrixWorld(true);
     group.traverse((n) => { n.matrixAutoUpdate = false; });
     engine.scene.add(group);
+    if (lamp) this.glowRough(lamp, spec, piece);
 
     const [w, h, d] = spec.size as [number, number, number];
     const [ox, oz] = (spec.offset ?? [0, 0]) as [number, number];
@@ -343,7 +369,7 @@ export class Furnishings {
       position: new Vector3(...(l.at as [number, number, number])).applyMatrix4(place),
     };
     this.engine.lamps.glows.add(glow);
-    const lamp: Lamp = { id, glow, level: new Eased(o.state?.on ?? 0, 0.3), power: uniform(o.state?.on ?? 0), full, flames: [] };
+    const lamp: Lamp = { id, glow, level: new Eased(o.state?.on ?? 0, 0.3), power: uniform(o.state?.on ?? 0), full, flames: [], rough: null };
     this.apply(lamp);
     return lamp;
   }
@@ -368,11 +394,39 @@ export class Furnishings {
     return m;
   }
 
+  /** A lit shade is a light source of its own: a plain glowing copy of it stands in the simple world. */
+  private glowRough(l: Lamp, spec: ItemSpec, piece: Piece): void {
+    const shades = piece.meshes.filter((m) => m.userData.shade);
+    if (!shades.length) return;
+    // The rims: how wide the shade is open at its top and bottom edge. A closed dome lets nothing out upward.
+    const v = new Vector3();
+    const all = shades.flatMap((m) => { const p = m.geometry.attributes.position!; return Array.from({ length: p.count }, (_, i) => { v.fromBufferAttribute(p, i).applyMatrix4(m.matrixWorld).sub(l.glow.position); return [v.y, Math.hypot(v.x, v.z)] as const; }); });
+    const [low, high] = [Math.min(...all.map((q) => q[0])), Math.max(...all.map((q) => q[0]))];
+    const rim = (y: number, way: number) => {
+      const r = Math.min(...all.filter((q) => Math.abs(q[0] - y) < (high - low) * 0.06).map((q) => q[1]));
+      return r < 0.03 || y * way <= 0 ? 1.2 : (y * way) / Math.hypot(y, r);
+    };
+    l.glow.rims = [rim(high, 1), rim(low, -1)];
+    const parts = shades.map((m) => {
+      const box = new Box3().setFromObject(m);
+      const [size, mid] = [box.getSize(new Vector3()), box.getCenter(new Vector3())];
+      return new CylinderGeometry(0.5, 0.5, 1, 8)// A little larger than the lamp's own stand-in, which would swallow it.
+        .scale(size.x * 1.06, size.y * 1.03, size.z * 1.06).translate(mid.x, mid.y, mid.z);
+    });
+    const c = l.glow.color;
+    l.rough = new Mesh(mergeGeometries(parts), new MeshBasicNodeMaterial({ side: DoubleSide }));
+    // The same light as `shade` gives off, evened out over the cloth.
+    l.rough.userData.glow = new Color(c.r, c.g * 0.94, c.b * 0.82).multiplyScalar((spec.light!.lumens / 1000) * 0.22 * 0.6);
+    this.engine.rough.add(l.rough);
+    this.apply(l);
+  }
+
   private apply(l: Lamp): void {
     const v = l.level.smooth;
     l.glow.value = v;
     l.power.value = v;
     for (const m of l.flames) m.visible = v > 0.02;
+    if (l.rough) { l.rough.visible = v > 0.02; (l.rough.material as MeshBasicNodeMaterial).color.copy(l.rough.userData.glow as Color).multiplyScalar(v); }
   }
 
   colliders(): BufferGeometry[] {
@@ -391,12 +445,12 @@ export class Furnishings {
     this.engine.lamps.refreshShadows();
   }
 
-  /** Returns true when a lamp has just finished changing. */
-  tick(dt: number): boolean {
-    let settled = false;
-    for (const l of this.lamps) if (l.level.tick(dt)) {
-      this.apply(l);
-      if (!l.level.moving) settled = true;
+  /** Where lamps have just finished changing. */
+  tick(dt: number): Vector3[] {
+    const settled: Vector3[] = [];
+    for (const p of this.pieces.values()) if (p.lamp?.level.tick(dt)) {
+      this.apply(p.lamp);
+      if (!p.lamp.level.moving) settled.push(p.lamp.glow.position);
     }
     return settled;
   }
