@@ -93,15 +93,15 @@
      "ridge": "auto",
      "finish": {
       "material": "shingles",
-      "color": "#5a5563"
+      "color": "#55565a"
      },
      "trim": {
       "material": "trim-paint",
-      "color": "#e9e5da"
+      "color": "#f0ede5"
      },
      "soffit": {
       "material": "trim-paint",
-      "color": "#e9e5da"
+      "color": "#f0ede5"
      }
     }
    ],

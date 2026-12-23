@@ -1,4 +1,5 @@
 import { LOT_VERSION, type LotDoc } from './types';
+import { tidyOpenings } from './openings';
 import { outlineWalls } from './walls';
 
 type Migration = (doc: any) => any;
@@ -15,9 +16,21 @@ export function loadLot(raw: unknown): LotDoc {
     if (!step) throw new Error(`No migration from lot version ${doc.version}`);
     doc = step(doc);
   }
-  const problems = validateLot(doc);
+  let problems = validateLot(doc);
+  // A save with a small fault is mended, never refused.
+  if (problems.length) { mend(doc); problems = validateLot(doc); }
   if (problems.length) throw new Error(`Lot ${doc.id} is not valid: ${problems.join('; ')}`);
   return doc;
+}
+
+function mend(lot: LotDoc): void {
+  for (const b of lot.buildings) for (const l of b.levels) {
+    for (const [id, w] of Object.entries(l.walls)) {
+      if (!l.nodes[w.a] || !l.nodes[w.b] || w.a === w.b) delete l.walls[id];
+      else if (!(w.thickness > 0)) w.thickness = 0.115;
+    }
+    tidyOpenings(l);
+  }
 }
 
 /** Plain-language problems; an empty list means the document is sound. */

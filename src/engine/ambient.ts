@@ -2,6 +2,7 @@ import {
   AnalyticLightNode, Box3, Color, DataArrayTexture, DataTexture, EquirectangularReflectionMapping, FloatType, HalfFloatType, Light, LinearFilter, NearestFilter, NodeUpdateType, PMREMGenerator,
   RedFormat, RenderTarget3D, RGBAFormat, UnsignedByteType, Vector3, Vector4, type CubeRenderTarget, type Scene, type Texture, type WebGPURenderer,
 } from 'three/webgpu';
+import { STYLE } from '../config';
 import t, { type N } from './tsl';
 import { LightProbeGrid } from 'three/addons/lighting/LightProbeGrid.js';
 import type { RoomVolume, Storey } from '../build/building';
@@ -14,6 +15,8 @@ const {
   normalView, normalWorld, pmremTexture, positionViewDirection, positionWorld, pow4, renderGroup, roughness, smoothstep,
   texture, texture3D, uniform, uniformArray, vec3,
 } = t;
+
+const calm = (c: N): N => mix(vec3(c.dot(vec3(0.2126, 0.7152, 0.0722))), c, STYLE.bounceColor);
 
 /** A surface belongs to the space it faces: look this far off it to find which one. */
 const FACING = 0.09;
@@ -334,7 +337,7 @@ export class AmbientField extends Light {
     };
     const [s0, s1, s2, s3, s4, s5, s6] = [0, 1, 2, 3, 4, 5, 6].map(slice) as [N, N, N, N, N, N, N];
     const sh = array([s0.xyz, vec3(s0.w, s1.xy), vec3(s1.zw, s2.x), s2.yzw, s3.xyz, vec3(s3.w, s4.xy), vec3(s4.zw, s5.x), s5.yzw, s6.xyz]);
-    return mix(vec3(this.guess), getShIrradianceAt(n, sh).max(vec3(0)), a.w).mul(this.indoorGain);
+    return calm(mix(vec3(this.guess), getShIrradianceAt(n, sh).max(vec3(0)), a.w)).mul(this.indoorGain);
   }
 
   irradianceAt(p: N, n: N): N {
@@ -355,7 +358,9 @@ export class AmbientField extends Light {
         const d = getParallaxCorrectNormal(dir, m.size, m.at);
         // Rough reflections see a wide area, so correcting them by position would only distort them.
         const e = mix(d.normalize(), dir, smoothstep(0.35, 0.9, rough)).normalize();
-        out.assign(pmremTexture(m.node, e, rough));
+        const seen = pmremTexture(m.node, e, rough).toVar();
+        // Clear mirrors keep true colors; soft reflections are part of the room's light.
+        out.assign(mix(seen.rgb, calm(seen.rgb), smoothstep(0.1, 0.5, rough)));
       };
       If(id.lessThan(0.5), () => { out.assign(pmremTexture(this.sky, dir, rough)); })
         .ElseIf(id.equal(this.mirrors[0]!.id), () => mirror(this.mirrors[0]!))

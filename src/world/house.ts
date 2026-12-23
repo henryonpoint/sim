@@ -193,7 +193,7 @@ export class HouseView {
   }
 
   private filmFor(p: Portal): Mesh {
-    const m = new Mesh(new PlaneGeometry(p.width, p.height), this.film.material);
+    const m = new Mesh(new PlaneGeometry(p.width, p.height), p.door ? this.film.door : this.film.window);
     const n = new Vector3(...p.normal);
     m.position.set(...p.center).addScaledVector(n, 0.13);
     m.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), n.negate());

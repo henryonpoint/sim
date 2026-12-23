@@ -10,6 +10,8 @@ export interface Command {
   label: string;
   at: number;
   patches: Patch[];
+  /** Quick repeats of the same change, such as dragging through colors, count as one step. */
+  run?: string;
 }
 
 const plain = (v: Json): v is Record<string, Json> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -58,12 +60,21 @@ export class History<T> {
   }
 
   /** Runs an edit on a copy. Nothing is recorded when nothing changed or the edit refuses by returning false. */
-  edit(label: string, fn: (draft: T) => void | false): boolean {
+  edit(label: string, fn: (draft: T) => void | false, run?: string): boolean {
     const draft = structuredClone(this.doc);
     if (fn(draft) === false) return false;
     const patches = diff(this.doc, draft);
     if (!patches.length) return false;
-    const command: Command = { id: `c${Date.now().toString(36)}-${this.count++}`, author: this.author, label, at: Date.now(), patches };
+    const last = this.done[this.done.length - 1];
+    if (run && last?.run === run && !this.undone.length && Date.now() - last.at < 1500) {
+      const start = apply(this.doc, last.patches, true);
+      this.doc = apply(this.doc, patches);
+      last.patches = diff(start, this.doc);
+      last.at = Date.now();
+      this.tell(last);
+      return true;
+    }
+    const command: Command = { id: `c${Date.now().toString(36)}-${this.count++}`, author: this.author, label, at: Date.now(), patches, ...(run ? { run } : {}) };
     this.doc = apply(this.doc, patches);
     this.done.push(command);
     this.undone = [];

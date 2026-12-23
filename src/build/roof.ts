@@ -149,6 +149,14 @@ function pitched(s: MeshSink, roof: Roof, r: Rect, top: number, outside: Finish,
         if (!e.open) return;
         s.within(new Matrix4().makeRotationY(((i ? -1 : 1) * Math.PI) / 2), () => {
           skin(s, outside, L, -W, W, 0.02, ridgeY, [], (y) => { const q = Math.min(W, (ridgeY - y) / pitch); return [-q, q]; });
+          // A louvered attic vent high in a gable tall enough to want one.
+          const lift = ridgeY - 0.95;
+          if (lift > 0.5 && W > 1.8) {
+            const y = lift + 0.12;
+            for (const x of [-0.24, 0.24]) box(s, roof.trim, [x, y, L + 0.022], [0.07, 0.66, 0.036], 0.003, 1);
+            for (const k of [-0.33, 0.33]) box(s, roof.trim, [0, y + k, L + 0.024], [0.6, 0.07, 0.04], 0.003, 0);
+            for (let k = 0; k < 7; k++) s.within(new Matrix4().makeRotationX(0.7).setPosition(0, y - 0.255 + k * 0.085, L + 0.014), () => box(s, roof.trim, [0, 0, 0], [0.42, 0.07, 0.01], 0.001, 0));
+          }
           if (!e.clear) return;
           for (const side of [1, -1]) {
             // The underside of the roof beyond the gable wall.

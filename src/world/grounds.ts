@@ -1,5 +1,5 @@
 import {
-  Color, CylinderGeometry, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material,
+  Color, CylinderGeometry, DoubleSide, Euler, Group, InstancedMesh, Matrix4, Mesh, MeshPhysicalNodeMaterial, MeshStandardNodeMaterial, Object3D, PlaneGeometry, Quaternion, Vector3, type BufferGeometry, type Material,
 } from 'three/webgpu';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -24,7 +24,7 @@ export class Grounds {
   private siteSolid: BufferGeometry[] = [];
   private houses: Vec2[][] = [];
   private bare: Vec2[][] = [];
-  private readonly planted: { mesh: InstancedMesh; at: Matrix4[]; tall: boolean; own: boolean }[] = [];
+  private planted: { mesh: InstancedMesh; at: Matrix4[]; tall: boolean; own: boolean }[] = [];
   private lawn!: Lawn;
   private readonly loader: GLTFLoader;
   private readonly forward = new Vector3();
@@ -60,13 +60,14 @@ export class Grounds {
     this.lawn = new Lawn(tex.noise, { x: lot.size[0] / 2 + 14, z0: -lot.size[1] / 2 - 8, z1: lot.size[1] / 2 + 6 },
       q === 'low' ? 0.35 : q === 'medium' ? 0.65 : 1, q === 'low' ? 9 : q === 'medium' ? 14 : 20);
     engine.scene.add(...this.lawn.meshes);
-    await this.plant();
+    await Promise.all([this.plant(true), this.plant(false)]);
     this.sync(lot);
   }
 
   /** Rebuilds steps, walks and fences after an edit, and clears the lawn and shrubs from under the house. */
   sync(lot: LotDoc): void {
     this.lot = lot;
+    if (this.plantKey && JSON.stringify(lot.plants) !== this.plantKey) void this.plant(true);
     const key = JSON.stringify([lot.paths, lot.fences, lot.buildings.map((b) => [b.origin, b.rotation, b.steps, b.levels[0]?.elevation, b.levels[0]?.nodes, b.levels[0]?.walls])]);
     if (key === this.siteKey) return;
     this.siteKey = key;
@@ -84,6 +85,11 @@ export class Grounds {
     this.houses = site.houses;
     this.bare = site.bare;
     this.lawn.setBare(site.bare);
+    this.clear();
+  }
+
+  /** Takes plants away from under the house. */
+  private clear(): void {
     const gone = new Matrix4().makeScale(0, 0, 0);
     for (const p of this.planted) {
       if (!p.own) continue;
@@ -140,8 +146,15 @@ export class Grounds {
     return m;
   }
 
-  private async plant(): Promise<void> {
+  private readonly models = new Map<string, Promise<Object3D>>();
+  private readonly leaf = new Map<string, Material>();
+  private plantKey = '';
+
+  /** `own` plants the lot's own list again; otherwise the land around it is planted, once. */
+  private async plant(own: boolean): Promise<void> {
     const { engine } = this;
+    const key = JSON.stringify(this.lot.plants);
+    if (own) this.plantKey = key;
     const groups = new Map<string, { model: string; leaves: string; at: Matrix4[]; far: boolean; tall: boolean }>();
     const put = (model: string, leaves: string, x: number, z: number, scale: number, turn: number, far = false, tall = false) => {
       const key = far ? `${model}|far` : model;
@@ -149,7 +162,7 @@ export class Grounds {
       g.at.push(new Matrix4().compose(new Vector3(x, 0, z), new Quaternion().setFromEuler(new Euler(0, turn, 0)), new Vector3(scale, scale, scale)));
       groups.set(key, g);
     };
-    for (const p of this.lot.plants) {
+    if (own) for (const p of this.lot.plants) {
       const s = SPECIES[p.species];
       if (!s) throw new Error(`Unknown plant: ${p.species}`);
       put(s.models[(p.variant ?? 0) % s.models.length]!, s.leaves, ...p.position, p.scale, p.rotation, false, !!s.trunk);
@@ -158,7 +171,7 @@ export class Grounds {
     let seed = 41;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
     const [hx, hz] = [this.lot.size[0] / 2, this.lot.size[1] / 2];
-    const count = engine.quality.name === 'low' ? 60 : 110;
+    const count = own ? 0 : engine.quality.name === 'low' ? 60 : 110;
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + rnd() * 0.12;
       const d = 34 + rnd() * rnd() * 60 + (i % 3) * 7;
@@ -174,10 +187,21 @@ export class Grounds {
       put(i % 2 ? 'shrub-a' : 'shrub-b', 'holly', Math.sin(a) * d, Math.cos(a) * d, 4 + rnd() * 4.5, rnd() * 6.3, true);
     }
     const bark = engine.materials.get({ material: 'bark' }, true);
-    const leaf = new Map<string, Material>();
-    await Promise.all([...groups.values()].map(async (g) => {
-      const scene = (await this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/models/${g.model}.glb`)).scene;
+    const { leaf } = this;
+    const made = await Promise.all([...groups.values()].map(async (g) => {
+      let job = this.models.get(g.model);
+      if (!job) this.models.set(g.model, (job = this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/models/${g.model}.glb`).then((m) => m.scene)));
+      const scene = await job;
       scene.updateMatrixWorld(true);
+      return { g, scene };
+    }));
+    if (own) {
+      // A newer edit may have planted something else while the models loaded.
+      if (key !== this.plantKey) return;
+      for (const p of this.planted.filter((q) => q.own)) { p.mesh.removeFromParent(); p.mesh.dispose(); }
+      this.planted = this.planted.filter((q) => !q.own);
+    }
+    for (const { g, scene } of made) {
       scene.traverse((n) => {
         const src = n as Mesh;
         if (!src.isMesh) return;
@@ -191,9 +215,11 @@ export class Grounds {
         m.receiveShadow = true;
         m.computeBoundingSphere();
         showIn(m, 'view');
+        m.visible = !(g.tall && this.off);
         engine.scene.add(m);
       });
-    }));
+    }
+    if (own) { this.clear(); this.engine.lamps.refreshShadows(); }
   }
 
   colliders(): BufferGeometry[] {

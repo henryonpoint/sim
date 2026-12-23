@@ -1,6 +1,7 @@
 import type { Group } from 'three/webgpu';
 import openings from '../content/openings.json';
-import { blocked, carry, nameAfter, riders } from './furnish';
+import { blocked, carry, follow, nameAfter, restOn, riders, stairsHit } from './furnish';
+import { dressFront } from './front';
 import { Furnishings } from '../catalog/furnishings';
 import { ITEMS } from '../catalog/items';
 import type { Engine } from '../engine/engine';
@@ -8,7 +9,7 @@ import { contains, detectRooms, footprints, type DetectedRoom } from '../model/r
 import type { Building, Finish, Level, LotDoc, Opening, PlacedObject, Stair, Vec2 } from '../model/types';
 import { add, dist, dot, leftOf, sub, unit } from '../model/walls';
 import { History } from './history';
-import { addLevel, addOpening, addRoom, addWall, editLevel, findOpening, fitOpening, moveNode, moveWall, project, removeWall, restack, uid, wallLength } from './plan';
+import { addLevel, addOpening, addRoom, addWall, editLevel, findOpening, fitOpening, moveNode, moveWall, project, removeWall, restack, roomFinish, BATH_FLOOR, BATH_PAINT, PAINT, uid, wallLength } from './plan';
 import { useEdit, type OpeningKind, type Pick, type Tool } from './state';
 import { gridStep, length, readLength } from './units';
 import { PlanCamera } from './view';
@@ -112,12 +113,12 @@ export class Editor {
     const ghost = { item: id, group: null as Group | null, position: [0, 0, 0] as PlacedObject['position'], rotation: 0, ok: false };
     this.ghostItem = ghost;
     void this.furnishings.ghost({ item: id, position: [0, 0, 0], rotation: 0 }).then((g) => {
-      if (this.ghostItem !== ghost) return g.removeFromParent();
+      if (this.ghostItem !== ghost) return g.userData.free();
       ghost.group = g;
       g.visible = false;
     });
   }
-  private dropGhost(): void { this.ghostItem?.group?.removeFromParent(); this.ghostItem = null; this.ghostOpening = null; this.ghostStair = null; }
+  private dropGhost(): void { this.ghostItem?.group?.userData.free(); this.ghostItem = null; this.ghostOpening = null; this.ghostStair = null; }
 
   frame(): void {
     // Opens on the whole house, not on wherever the last one was.
@@ -125,17 +126,18 @@ export class Editor {
     if (!pts.length) { this.cam.target.set(0, 0, 0); this.cam.span = 16; return; }
     const [xs, zs] = [pts.map((p) => p[0]), pts.map((p) => p[1])];
     const [w, h] = [Math.max(...xs) - Math.min(...xs), Math.max(...zs) - Math.min(...zs)];
-    const aspect = this.canvas.clientWidth / this.canvas.clientHeight;
     this.cam.target.set((Math.max(...xs) + Math.min(...xs)) / 2, 0, (Math.max(...zs) + Math.min(...zs)) / 2 + h * 0.06);
-    this.cam.span = Math.max(6, h * 1.65, (w * 1.9) / aspect);
+    // Wide screens keep a panel on each side; the house fits between them.
+    const free = this.canvas.clientWidth > 860 ? this.canvas.clientWidth - 620 : this.canvas.clientWidth;
+    this.cam.span = Math.max(6, h * 1.65, (w * 1.08 * this.canvas.clientHeight) / Math.max(200, free));
   }
 
   /* ——— Changing the document ——— */
-  edit(label: string, fn: (l: Level, b: Building) => void | boolean): boolean {
+  edit(label: string, fn: (l: Level, b: Building) => void | boolean, run?: string): boolean {
     const i = this.index;
-    return this.history.edit(label, (d) => { const b = d.buildings[0]!; return editLevel(b, i, (l) => fn(l, b)) ? undefined : false; });
+    return this.history.edit(label, (d) => { const b = d.buildings[0]!; if (!editLevel(b, i, (l) => fn(l, b))) return false; dressFront(d); return undefined; }, run);
   }
-  editBuilding(label: string, fn: (b: Building) => void | false): boolean { return this.history.edit(label, (d) => fn(d.buildings[0]!)); }
+  editBuilding(label: string, fn: (b: Building) => void | false): boolean { return this.history.edit(label, (d) => { if (fn(d.buildings[0]!) === false) return false; dressFront(d); return undefined; }); }
   undo(): void { this.cancel(); const l = this.history.undo(); if (l) this.say(`Undid: ${l}`); }
   redo(): void { this.cancel(); const l = this.history.redo(); if (l) this.say(`Redid: ${l}`); }
 
@@ -150,20 +152,23 @@ export class Editor {
   removeFloor(): void {
     if (this.building.levels.length < 2) return;
     const i = this.index;
-    this.editBuilding('remove a floor', (b) => { b.levels.splice(i, 1); restack(b); });
+    this.editBuilding('remove a floor', (b) => { const ground = b.levels[0]!.elevation; b.levels.splice(i, 1); restack(b, ground); });
   }
   setWallHeight(h: number): void {
     const i = this.index;
     this.editBuilding('ceiling height', (b) => {
       const l = b.levels[i]!;
+      const before = structuredClone(l);
       const tallest = Math.max(0, ...Object.values(l.walls).flatMap((w) => w.openings.map((o) => o.sill + o.height + 0.06)));
       l.wallHeight = Math.max(h, tallest);
+      follow(before, l);
       restack(b);
     });
   }
 
   remove(p: Pick | null = this.state.picked): void {
     if (!p) return;
+    if (this.drag) this.cancel();
     if (p.kind === 'wall') this.edit('delete a wall', (l) => removeWall(l, p.id));
     if (p.kind === 'opening') this.edit('delete an opening', (l) => { const w = l.walls[p.wall]; if (w) w.openings = w.openings.filter((o) => o.id !== p.id); });
     if (p.kind === 'object') this.edit('remove furniture', (l) => { const o = l.objects[p.id]; if (!o) return false; for (const k of riders(l, p.id)) l.objects[k]!.position[1] = o.position[1]; delete l.objects[p.id]; return true; });
@@ -182,8 +187,20 @@ export class Editor {
 
   rotate(by = Math.PI / 4): void {
     const p = this.state.picked;
+    if (this.drag?.kind === 'object') { this.turn += by; this.refresh(); return; }
     if (this.ghostItem || this.ghostStair || this.state.tool === 'stairs') { this.turn += this.state.tool === 'stairs' ? Math.PI / 2 : by; this.refresh(); return; }
-    if (p?.kind === 'object') this.edit('turn furniture', (l) => { const o = l.objects[p.id]; if (o) carry(l, p.id, { position: [...o.position], rotation: wrap(o.rotation + by) }); });
+    if (p?.kind === 'object') this.edit('turn furniture', (l) => {
+      const o = l.objects[p.id];
+      if (!o) return false;
+      // The next direction with room for it, stepping off a wall when that is what it takes.
+      const was = blocked(l, o.item, o, p.id);
+      for (let k = 1; k <= 8; k++) for (const r of [0, 0.12, 0.25, 0.4, 0.6]) for (let d = 0; d < (r ? 8 : 1); d++) {
+        const to = { position: [o.position[0] + Math.cos((d * Math.PI) / 4) * r, o.position[1], o.position[2] + Math.sin((d * Math.PI) / 4) * r] as PlacedObject['position'], rotation: wrap(o.rotation + by * k) };
+        if (was || !blocked(l, o.item, to, p.id, this.below)) { carry(l, p.id, to); return true; }
+      }
+      this.say('There is no room to turn it here');
+      return false;
+    });
     if (p?.kind === 'stair') this.edit('turn stairs', (l) => { const s = l.stairs?.[p.id]; if (!s) return false; const f = this.fitStair({ ...s, rotation: s.rotation + Math.PI / 2 }); if (!this.stairFits) return false; l.stairs![p.id] = Math.abs(Math.sin(f.rotation - s.rotation)) < 0.5 ? this.fitStair({ ...s, rotation: s.rotation + Math.PI }) : f; return true; });
     if (p?.kind === 'opening') this.edit('flip the door', (l) => {
       const f = findOpening(l, p.id)?.opening;
@@ -205,9 +222,15 @@ export class Editor {
       // Beside it first, then in front or behind, wherever there is room.
       const home = [...o.position] as PlacedObject['position'];
       const tries = [[w, 0], [-w, 0], [0, d + 0.02], [0, -d - 0.02], [2 * w, 0], [-2 * w, 0]].map(([x, z]) => [home[0] + x! * c + z! * s, home[1], home[2] - x! * s + z! * c] as PlacedObject['position']);
-      o.position = tries.find((q) => !blocked(l, o.item, { position: q, rotation: o.rotation }) && this.rooms.some((r) => contains(r.polygon, [q[0], q[2]]))) ?? [home[0] + 0.4, home[1], home[2] + 0.4];
+      const table = ITEMS[o.item]!.mount === 'table';
+      const spot = [...tries, ...(table ? [] : [[0.6, 0.6], [-0.6, 0.6], [0.6, -0.6], [-0.6, -0.6]].map(([x, z]) => [home[0] + x! * (w + 0.4), home[1], home[2] + z! * (d + 0.4)] as PlacedObject['position']))]
+        .find((q) => !blocked(l, o.item, { position: q, rotation: o.rotation }, null, this.below) && this.rooms.some((r) => contains(r.polygon, [q[0], q[2]])) && (!table || Math.abs(restOn(l, [q[0], q[2]]) - home[1]) < 0.01));
+      if (!spot) return false;
+      o.position = spot;
       l.objects[id] = o;
+      return true;
     });
+    if (!this.level.objects[id]) return this.say('There is no room beside it for a copy');
     this.state.set({ picked: { kind: 'object', id } });
   }
 
@@ -369,13 +392,20 @@ export class Editor {
     this.loose = e.altKey;
     if (e.pointerType === 'touch') {
       this.touches.set(e.pointerId, [e.clientX, e.clientY]);
-      if (this.touches.size === 2) { this.drag = null; this.pinch = this.spread(); return; }
+      if (this.touches.size === 2) { if (this.drag) this.cancel(); this.armed = false; this.pinch = this.spread(); return; }
     }
     this.canvas.setPointerCapture(e.pointerId);
     this.locate(e);
     this.follow();
     if (e.button === 2 && this.cam.tilted) { this.drag = { kind: 'orbit', x: e.clientX, y: e.clientY }; return; }
     if (e.button !== 0) { if (e.button === 2 && this.chain.length) return this.endChain(); this.drag = { kind: 'pan', x: e.clientX, y: e.clientY }; return; }
+    const { tool } = this.state;
+    // A finger acts when it lifts, so it can aim first and a pinch never builds anything.
+    if (e.pointerType === 'touch' && tool !== 'select' && tool !== 'room' && !(tool === 'furnish' && !this.ghostItem)) { this.armed = true; return; }
+    this.act(e);
+  }
+  private armed = false;
+  private act(e: PointerEvent): void {
     const { tool } = this.state;
     if (tool === 'select') this.drag = { kind: 'wait', pick: this.hover, x: e.clientX, y: e.clientY };
     else if (tool === 'room') this.drag = { kind: 'room', from: this.snapped!.point };
@@ -455,7 +485,7 @@ export class Editor {
       return;
     }
     if (d?.kind === 'opening') { const f = findOpening(l, d.id)!; const w = l.walls[f.wall]!; d.at = fitOpening(l, w, this.even(w, project(l, w, p).along - d.grab), f.opening.width, d.id); return; }
-    if (d?.kind === 'object') { const o = l.objects[d.id]!; d.at = this.settle(o.item, sub(this.low, d.grab), o.position[1], d.id); this.dragBad = !this.loose && !!blocked(l, o.item, d.at, d.id);
+    if (d?.kind === 'object') { const o = l.objects[d.id]!; d.at = this.settle(o.item, sub(this.low, d.grab), o.position[1], d.id); this.dragBad = !this.loose && !!(blocked(l, o.item, d.at, d.id, this.below) ?? this.airborne(o.item, d.at.position));
       // What stands on it comes along.
       const moved = { objects: { ...l.objects, [d.id]: { ...o } } } as Level;
       const with_ = riders(l, d.id);
@@ -473,7 +503,7 @@ export class Editor {
       const s = this.settle(g.item, this.low, null, null);
       g.position = s.position;
       g.rotation = s.rotation;
-      g.why = this.loose ? null : blocked(l, g.item, s);
+      g.why = this.loose ? null : blocked(l, g.item, s, null, this.below) ?? this.airborne(g.item, s.position);
       g.ok = true;
       if (g.group) { g.group.visible = true; g.group.matrix.copy(Furnishings.placeOf(this.building, l.elevation, s)); g.group.updateMatrixWorld(true); }
       return;
@@ -484,6 +514,7 @@ export class Editor {
   private up(e: PointerEvent): void {
     this.touches.delete(e.pointerId);
     if (this.pinch) { if (!this.touches.size) this.pinch = null; return; }
+    if (this.armed) { this.armed = false; this.locate(e); this.follow(); this.act(e); if (this.drag?.kind === 'pan') this.drag = null; return; }
     const d = this.drag;
     this.drag = null;
     if (!d) return;
@@ -498,7 +529,7 @@ export class Editor {
     if (d.kind === 'opening' && d.at !== null) this.edit('move an opening', (l) => { const f = findOpening(l, d.id)!; f.opening.offset = d.at!; l.walls[f.wall]!.openings.sort((a, b) => a.offset - b.offset); });
     if (d.kind === 'object' && d.at) {
       const at = d.at;
-      const why = this.loose ? null : blocked(this.level, this.level.objects[d.id]!.item, at, d.id);
+      const why = this.loose ? null : blocked(this.level, this.level.objects[d.id]!.item, at, d.id, this.below) ?? this.airborne(this.level.objects[d.id]!.item, at.position);
       if (why) { this.drag = d; this.cancel(); this.say(why); } else this.edit('move furniture', (l) => carry(l, d.id, at));
     }
     if (d.kind === 'stair') this.edit('move stairs', (l) => { l.stairs![d.id] = d.at; });
@@ -579,8 +610,15 @@ export class Editor {
     const existing = Object.values(l.walls).flatMap((w) => w.openings).find((o) => o.kind === 'window')?.finishes.frame;
     const frame: Finish = s.frame ? { material: 'trim-paint', color: s.frame } : existing ?? trim;
     const height = Math.min(s.height, l.wallHeight - 0.08 - s.sill);
+    // A front door gets a color of its own; doors between rooms match the trim.
+    const w = l.walls[g.wall]!;
+    const [p, q] = [l.nodes[w.a]!, l.nodes[w.b]!];
+    const d = unit(sub(q, p));
+    const mid = add(p, d, g.offset + s.width / 2);
+    const outer = this.rooms.length > 0 && [1, -1].some((k) => !this.rooms.some((r) => contains(r.polygon, add(mid, leftOf(d), 0.3 * k))));
+    const leaf = outer && s.leaf === '#efece4' && s.style !== 'glass' ? '#b4553a' : s.leaf;
     const o: Omit<Opening, 'id' | 'offset'> = {
-      kind: s.kind, style: s.style, width: s.width, height, sill: s.sill, finishes: { frame: { ...frame }, ...(s.leaf ? { leaf: { material: 'door-paint', color: s.leaf } } : {}) },
+      kind: s.kind, style: s.style, width: s.width, height, sill: s.sill, finishes: { frame: { ...frame }, ...(leaf ? { leaf: { material: 'door-paint', color: leaf } } : {}) },
       ...(s.grid ? { grid: [...s.grid] as [number, number] } : {}), ...(s.kind === 'door' ? { hinge: 'start' as const, swing: 'right' as const } : {}),
     };
     this.edit(s.kind === 'window' ? 'add a window' : 'add a door', (x) => { addOpening(x, g.wall, g.offset + s.width / 2, o); });
@@ -624,16 +662,34 @@ export class Editor {
       p[along] = Math.max(lo + run / 2 + 0.005, Math.min(hi - run / 2 - 0.005, p[along]));
       return { ...s, rotation: wrap(rotation), run, position: p };
     };
+
     const fit = attempt(s.rotation) ?? attempt(s.rotation + Math.PI / 2);
     this.stairFits = !!fit;
+    const up = this.building.levels[this.index + 1];
+    this.stairHit = fit && !this.loose ? stairsHit(l, fit) ?? (up ? stairsHit(up, fit, true) : null) : null;
+    if (this.stairHit) this.stairFits = false;
     return fit ?? s;
   }
   stairFits = true;
+  private stairHit: string | null = null;
+  private get below(): Level | null { return this.building.levels[this.index - 1] ?? null; }
+  private indoors(p: Vec2): boolean {
+    return this.rooms.some((r) => contains(r.polygon, p)) || Object.values(this.level.walls).some((w) => project(this.level, w, p).off <= w.thickness / 2);
+  }
+  /** Floor height under a spot: the room's floor, or the lawn outside the ground floor. */
+  private groundAt(p: Vec2): number { return this.index === 0 && !this.indoors(p) ? -this.building.origin[1] - this.level.elevation : 0; }
+  private airborne(item: string, at: PlacedObject['position']): string | null {
+    const mount = ITEMS[item]!.mount ?? 'floor';
+    if (mount === 'wall' || this.indoors([at[0], at[2]])) return null;
+    if (mount === 'ceiling') return 'There is no ceiling here';
+    return this.index > 0 ? 'There is no floor here' : null;
+  }
   private get above(): DetectedRoom[] | undefined { const l = this.building.levels[this.index + 1]; return l && detectRooms(l); }
   private placeStair(): void {
     const s = this.ghostStair;
     if (!s) return;
     if (!this.rooms.some((r) => contains(r.polygon, s.position))) return this.say('Stairs go inside a room');
+    if (this.stairHit) return this.say(`${this.stairHit} is in the way`);
     if (!this.stairFits) return this.say(`This room is too small for stairs. They need about ${length(Math.round((this.level.wallHeight + this.level.slabThickness) / 0.18 - 1) * 0.2 + 2 * LANDING, this.metric())} in one direction`);
     const id = uid('s');
     const i = this.index;
@@ -657,7 +713,7 @@ export class Editor {
     if (mount === 'wall' || (!this.loose && mount === 'floor' && spec.back)) {
       // Turn the back to the nearest wall face and rest against it.
       let best: { off: number; at: Vec2; n: Vec2; free: [number, number] } | null = null;
-      for (const r of this.rooms) { if (!contains(r.polygon, p) && mount !== 'wall') continue; for (const e of this.edgesOf(r)) {
+      for (const r of this.rooms) { if (!contains(r.polygon, p) && mount !== 'wall') continue; for (const e of straight(this.edgesOf(r))) {
         const len = dist(e.from, e.to);
         if (len < Math.min(w, 0.3)) continue;
         const dir = unit(sub(e.to, e.from));
@@ -690,18 +746,10 @@ export class Editor {
         break;
       }
     }
-    let y = 0;
-    if (mount === 'table') {
-      // Small things sit on whatever is under them.
-      for (const [id, o] of Object.entries(l.objects)) {
-        const s = ITEMS[o.item];
-        if (!s || id === self || !s.top) continue;
-        const [x, z] = inFrame(p, [o.position[0], o.position[2]], o.rotation);
-        const [sx, sz] = (s.offset ?? [0, 0]) as [number, number];
-        if (Math.abs(x - sx) < s.size[0]! / 2 && Math.abs(z - sz) < s.size[2]! / 2) y = Math.max(y, o.position[1] + s.top);
-      }
-    }
-
+    // Off the edge of the house, things stand on the lawn.
+    const ground = this.groundAt(q);
+    let y = ground;
+    if (mount === 'table') y = restOn(l, p, self, ground);
     return { position: [q[0], y, q[1]], rotation: wrap(rotation) };
   }
   /** Lines a piece up edge to edge with its neighbor on the same wall, so cabinets make one run. */
@@ -726,7 +774,7 @@ export class Editor {
     return best?.at ?? at;
   }
   /** Gives one part of a piece a new finish. */
-  dress(id: string, slot: string, finish: Finish): void { this.edit('change a finish', (l) => { const o = l.objects[id]; if (o) o.finishes = { ...o.finishes, [slot]: { ...finish } }; }); }
+  dress(id: string, slot: string, finish: Finish): void { this.edit('change a finish', (l) => { const o = l.objects[id]; if (o) o.finishes = { ...o.finishes, [slot]: { ...finish } }; }, `${id}/${slot}`); }
   private placeItem(again: boolean): void {
     const g = this.ghostItem;
     if (!g?.ok) return;
@@ -737,6 +785,11 @@ export class Editor {
       const room = this.rooms.find((r) => contains(r.polygon, at));
       const kept = room && l.rooms.find((r) => contains(room.polygon, r.anchor));
       if (room && kept) kept.name = nameAfter(kept.name, g.item, Object.values(l.objects).filter((o) => contains(room.polygon, [o.position[0], o.position[2]])).map((o) => o.item), l.rooms.map((r) => r.name)) ?? kept.name;
+      if (kept && /^Bathroom/.test(kept.name) && JSON.stringify(kept.floor) === JSON.stringify(roomFinish().floor)) kept.floor = { ...BATH_FLOOR };
+      // White fixtures need something to stand out against.
+      if (room && kept && /^Bathroom/.test(kept.name)) for (const e of [...room.edges, ...room.holeEdges.flat()]) { const w = l.walls[e.wall]; if (w && JSON.stringify(w[e.side]) === JSON.stringify(PAINT)) w[e.side] = { ...BATH_PAINT }; }
+      // "Bedroom 2" becomes "Bedroom" once the first one has turned into something else.
+      for (const r of l.rooms) { const [, base] = /^(Bedroom|Living room|Dining room|Family room|Bathroom|Closet) \d+$/.exec(r.name) ?? []; if (base && !l.rooms.some((q) => q.name === base)) r.name = base; }
       l.objects[id] = { item: g.item, position: [...g.position], rotation: g.rotation, ...(ITEMS[g.item]?.light ? { state: { on: 1 } } : {}) };
     });
     if (again) return;
@@ -746,7 +799,7 @@ export class Editor {
 
   /* ——— Keys ——— */
   private key(e: KeyboardEvent): void {
-    if ((e.target as HTMLElement).closest?.('input,select,textarea')) return;
+    if ((e.target as HTMLElement).closest?.('input:not([type=color]):not([type=range]),select,textarea')) return;
     if (e.key === 'Alt') { this.loose = true; e.preventDefault(); }
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.code === 'KeyZ') { e.preventDefault(); return e.shiftKey ? this.redo() : this.undo(); }
@@ -777,6 +830,15 @@ export class Editor {
   setTilt(on: boolean): void { this.cam.wantLean = on ? 0.85 : 0; this.cam.wantYaw = on ? 0.6 : Math.round(this.cam.yaw / (Math.PI * 2)) * Math.PI * 2; this.state.set({ tilted: on }); }
 
   footprint(): Vec2[][] { return footprints(this.level); }
+}
+
+/** Joins room edges that run on in one line, such as either side of a T-junction. */
+function straight(edges: { from: Vec2; to: Vec2 }[]): { from: Vec2; to: Vec2 }[] {
+  const out: { from: Vec2; to: Vec2 }[] = [];
+  const runsOn = (p: { from: Vec2; to: Vec2 }, q: { from: Vec2; to: Vec2 }) => dist(p.to, q.from) < 0.02 && dot(unit(sub(p.to, p.from)), unit(sub(q.to, q.from))) > 0.9999;
+  for (const e of edges) { const last = out[out.length - 1]; if (last && runsOn(last, e)) last.to = e.to; else out.push({ from: e.from, to: e.to }); }
+  if (out.length > 2 && runsOn(out[out.length - 1]!, out[0]!)) out[0]!.from = out.pop()!.from;
+  return out;
 }
 
 function removeWallOnly(l: Level, id: string): void { removeWall(l, id); }

@@ -226,10 +226,12 @@ export class Materials {
       const c = texture(cMap!, p.div(size * 0.6)).g;
       const w = this.wear(6.5);
       const near = smoothstep(0.02, 0.004, fwidth(p.x));
+      // Far off, single shingles are finer than a pixel: settle to their average instead of shimmering.
+      const fine = smoothstep(0.2, 0.05, max(fwidth(p.x), fwidth(p.y))).toVar();
       const slit = smoothstep(0.0, 0.02, abs(x.sub(cut))).oneMinus().mul(near).mul(0.5);
       const rise = fract(p.y.div(0.143).add(0.001));
-      m.colorNode = base.mul(mix(0.68, 1.26, hash(id))).mul(mix(vec3(1.05, 1, 0.94), vec3(0.96, 1, 1.05), hash(id.add(3))))
-        .mul(c.sub(0.12).mul(1.6).add(0.95).clamp(0.6, 1.5)).mul(w.x.sub(0.5).mul(0.25).add(1)).mul(slit.oneMinus()).mul(smoothstep(0.82, 1.0, rise).mul(0.45).oneMinus());
+      m.colorNode = base.mul(mix(0.97, mix(0.68, 1.26, hash(id)), fine)).mul(mix(vec3(1.02, 1, 0.98), mix(vec3(1.05, 1, 0.94), vec3(0.96, 1, 1.05), hash(id.add(3))), fine))
+        .mul(c.sub(0.12).mul(1.6).add(0.95).clamp(0.6, 1.5)).mul(w.x.sub(0.5).mul(0.25).add(1)).mul(slit.oneMinus()).mul(mix(0.05, smoothstep(0.82, 1.0, rise).mul(0.45), fine).oneMinus());
       m.normalNode = asNormal(slope(s));
       m.roughnessNode = float(rough);
       return;

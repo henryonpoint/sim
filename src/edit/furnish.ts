@@ -1,9 +1,11 @@
 import { ITEMS, middle } from '../catalog/items';
-import type { Level, PlacedObject, Vec2 } from '../model/types';
+import { contains, detectRooms } from '../model/rooms';
+import type { Level, PlacedObject, Vec2, Wall } from '../model/types';
 
 type Spot = Pick<PlacedObject, 'position' | 'rotation'>;
 interface Box { at: Vec2; x: Vec2; w: number; d: number; low: number; high: number }
 
+const WALL = 'A wall is in the way';
 const turn = (v: Vec2, a: number): Vec2 => { const [c, s] = [Math.cos(a), Math.sin(a)]; return [v[0] * c + v[1] * s, -v[0] * s + v[1] * c]; };
 
 function boxOf(item: string, s: Spot, trim = 0.02): Box {
@@ -25,7 +27,7 @@ function meet(a: Box, b: Box): boolean {
 }
 
 /** Why a piece can't stand somewhere, or null when it can. Chairs may tuck under tables and desks. */
-export function blocked(l: Level, item: string, spot: Spot, self: string | null = null): string | null {
+export function blocked(l: Level, item: string, spot: Spot, self: string | null = null, below: Level | null = null): string | null {
   const spec = ITEMS[item]!;
   const mount = spec.mount ?? 'floor';
   const me = boxOf(item, spot);
@@ -40,7 +42,7 @@ export function blocked(l: Level, item: string, spot: Spot, self: string | null 
     const [a, b] = [l.nodes[w.a]!, l.nodes[w.b]!];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const x: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
-    if (body && meet(me, { at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], x, w: len / 2, d: w.thickness / 2, low: 0, high: l.wallHeight })) return 'A wall is in the way';
+    if (body && meet(me, { at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], x, w: len / 2, d: w.thickness / 2, low: 0, high: l.wallHeight })) return WALL;
     for (const o of w.openings) {
       const m = o.offset + o.width / 2;
       // Doorways need room to walk through. Tall things may not cover a window, and wall pieces cover nothing.
@@ -54,7 +56,33 @@ export function blocked(l: Level, item: string, spot: Spot, self: string | null 
     const foot = turn([0, s.run / 2 + 0.3], s.rotation);
     if (meet(me, { at: [s.position[0] + foot[0], s.position[1] + foot[1]], x, w: s.width / 2, d: 0.3, low: 0, high: 2 })) return 'That would block the stairs';
   }
+  if (body) for (const s of Object.values(below?.stairs ?? {})) {
+    if (meet(me, { at: s.position, x: turn([1, 0], s.rotation), w: s.width / 2, d: s.run / 2, low: 0, high: 2 })) return 'The stairs come up here';
+  }
   return null;
+}
+
+/** Whether a flight of stairs would run into furniture, and which piece. */
+export function stairsHit(l: Level, s: { position: Vec2; rotation: number; width: number; run: number }, hole = false): string | null {
+  const box: Box = { at: s.position, x: turn([1, 0], s.rotation), w: s.width / 2, d: s.run / 2, low: 0, high: hole ? 2 : l.wallHeight };
+  for (const o of Object.values(l.objects)) {
+    const spec = ITEMS[o.item];
+    if (spec?.category && (spec.mount ?? 'floor') === 'floor' && spec.size[1]! > 0.05 && meet(boxOf(o.item, o), box)) return spec.name;
+  }
+  return null;
+}
+
+/** Height of whatever a small thing would stand on at this spot. */
+export function restOn(l: Level, p: Vec2, self: string | null = null, floor = 0): number {
+  let y = floor;
+  for (const [id, o] of Object.entries(l.objects)) {
+    const s = ITEMS[o.item];
+    if (!s?.top || id === self) continue;
+    const b = boxOf(o.item, o, 0);
+    const v: Vec2 = [p[0] - b.at[0], p[1] - b.at[1]];
+    if (Math.abs(v[0] * b.x[0] + v[1] * b.x[1]) < b.w && Math.abs(-v[0] * b.x[1] + v[1] * b.x[0]) < b.d) y = Math.max(y, o.position[1] + s.top);
+  }
+  return y;
 }
 
 /** Small things standing on a piece. They go where it goes. */
@@ -64,7 +92,7 @@ export function riders(l: Level, id: string): string[] {
   if (!s?.top) return [];
   const b = boxOf(o.item, o, 0);
   return Object.entries(l.objects).filter(([k, r]) => {
-    if (k === id || ITEMS[r.item]?.mount !== 'table' || r.position[1] < 0.02) return false;
+    if (k === id || ITEMS[r.item]?.mount !== 'table' || r.position[1] < o.position[1] + 0.01) return false;
     const v: Vec2 = [r.position[0] - b.at[0], r.position[2] - b.at[1]];
     return r.position[1] < o.position[1] + s.top! + 0.03 && r.position[1] > o.position[1] && Math.abs(v[0] * b.x[0] + v[1] * b.x[1]) <= b.w && Math.abs(-v[0] * b.x[1] + v[1] * b.x[0]) <= b.d;
   }).map(([k]) => k);
@@ -89,7 +117,79 @@ const telling = (item: string) => TELLS.find(([r]) => r.test(item))?.[1];
 /** The first telling piece in a room gives it a name, unless someone named it already. Returns the new name or null. */
 export function nameAfter(name: string, item: string, others: string[], used: string[]): string | null {
   const base = telling(item);
-  if (!base || !/^(Closet|Bathroom|Bedroom|Living room)( \d+)?$/.test(name) || name.replace(/ \d+$/, '') === base || others.some(telling)) return null;
+  if (!base || !/^(Closet|Bathroom|Bedroom|Living room|Dining room|Family room|Room)( \d+)?$/.test(name) || name.replace(/ \d+$/, '') === base || others.some(telling)) return null;
   if (!used.includes(base)) return base;
   for (let i = 2; ; i++) if (!used.includes(`${base} ${i}`)) return `${base} ${i}`;
+}
+
+interface Face { id: string; wall: Wall; a: Vec2; x: Vec2; n: Vec2; length: number; along: number; off: number }
+
+/** The wall face a piece rests against: how far along it, and how far its middle is from the center line. */
+function faceOf(l: Level, o: PlacedObject): Face | null {
+  const spec = ITEMS[o.item]!;
+  const flat = spec.mount === 'wall';
+  if (!flat && !(spec.back && (spec.mount ?? 'floor') === 'floor')) return null;
+  const n = turn([0, 1], o.rotation);
+  let best: Face | null = null;
+  for (const [id, wall] of Object.entries(l.walls)) {
+    const [a, b] = [l.nodes[wall.a]!, l.nodes[wall.b]!];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const x: Vec2 = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    if (Math.abs(x[0] * n[0] + x[1] * n[1]) > 0.02) continue;
+    const v: Vec2 = [o.position[0] - a[0], o.position[2] - a[1]];
+    const along = v[0] * x[0] + v[1] * x[1];
+    const off = v[0] * n[0] + v[1] * n[1];
+    const back = off - wall.thickness / 2 - (flat ? 0 : spec.size[2]! / 2 - (spec.offset?.[1] ?? 0));
+    if (along < -0.05 || along > length + 0.05 || back < -0.03 || back > 0.06) continue;
+    if (!best || off < best.off) best = { id, wall, a, x, n, length, along, off };
+  }
+  return best;
+}
+
+/** After walls or heights change, furniture keeps its place: against its wall, under the ceiling, out of the walls. */
+export function follow(before: Level, l: Level): void {
+  const held = new Set<string>();
+  for (const [id, o] of Object.entries(l.objects)) {
+    const spec = ITEMS[o.item];
+    const old = before.objects[id];
+    if (!spec) continue;
+    if (spec.mount === 'ceiling') { o.position[1] = l.wallHeight; continue; }
+    if (spec.mount === 'wall') { const top = middle(o.item)[1] + spec.size[1]! / 2; if (spec.category && before.wallHeight !== l.wallHeight) o.position[1] = Math.max(0, Math.min(o.position[1], l.wallHeight - top - 0.02)); }
+    // Something the edit itself put down stays where it was put.
+    if (!old || held.has(id) || JSON.stringify(old.position) !== JSON.stringify(o.position) || old.rotation !== o.rotation) continue;
+    const was = faceOf(before, old);
+    if (!was || faceOf(l, o)?.wall.thickness === was.wall.thickness) continue;
+    const w = l.walls[was.id];
+    const [a, b] = w ? [l.nodes[w.a]!, l.nodes[w.b]!] : [null, null];
+    if (!w || !a || !b) {
+      // Its wall is gone. What hung there comes down; what stood there stays standing.
+      if (spec.mount === 'wall') { for (const k of riders(l, id)) l.objects[k]!.position[1] = 0; delete l.objects[id]; }
+      continue;
+    }
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const x: Vec2 = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    const side = Math.sign(-was.n[0] * was.x[1] + was.n[1] * was.x[0]);
+    const n: Vec2 = [-x[1] * side, x[0] * side];
+    const half = Math.min(spec.size[0]! / 2, length / 2);
+    // Measured from the end that stayed put, so a longer wall does not slide its furniture.
+    const still = Math.hypot(b[0] - before.nodes[was.wall.b]![0], b[1] - before.nodes[was.wall.b]![1]) < 1e-6 && Math.hypot(a[0] - was.a[0], a[1] - was.a[1]) > 1e-6;
+    const along = Math.max(half, Math.min(length - half, still ? length - (was.length - was.along) : was.along));
+    const off = was.off + (w.thickness - was.wall.thickness) / 2;
+    const to: Spot = { position: [a[0] + x[0] * along + n[0] * off, o.position[1], a[1] + x[1] * along + n[1] * off], rotation: Math.atan2(n[0], n[1]) };
+    for (const k of riders(l, id)) held.add(k);
+    carry(l, id, to);
+  }
+  // Anything a wall now runs through steps aside, to the room it was in if it can.
+  if (JSON.stringify([before.nodes, before.walls]) === JSON.stringify([l.nodes, l.walls])) return;
+  const rooms = detectRooms(l);
+  for (const [id, o] of Object.entries(l.objects)) {
+    if (!before.objects[id] || blocked(l, o.item, o, id) !== WALL || blocked(before, o.item, o, id) === WALL) continue;
+    const home = rooms.filter((r) => contains(r.polygon, [o.position[0], o.position[2]]));
+    find: for (let r = 0.1; r < 2.5; r += 0.1) for (let k = 0; k < 8; k++) {
+      const p: Vec2 = [o.position[0] + Math.cos((k * Math.PI) / 4) * r, o.position[2] + Math.sin((k * Math.PI) / 4) * r];
+      if (home.length && !home.some((h) => contains(h.polygon, p))) continue;
+      const to: Spot = { position: [p[0], o.position[1], p[1]], rotation: o.rotation };
+      if (!blocked(l, o.item, to, id)) { carry(l, id, to); break find; }
+    }
+  }
 }

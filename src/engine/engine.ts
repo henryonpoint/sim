@@ -34,6 +34,10 @@ export const VIEW_MASK = 1 << VIEW_LAYER;
 
 /** How bright an average scene should look. Homes are mostly pale walls, which should read as pale. */
 const KEY = 0.36;
+/** Indoors nearly everything in view is pale, so the average has to sit higher for white to look white. */
+const KEY_INDOORS = 0.56;
+/** By lamplight a room should feel like evening, not like a shop. */
+const KEY_EVENING = 0.37;
 
 export class Engine {
   readonly scene = new Scene();
@@ -60,9 +64,10 @@ export class Engine {
   /** Average scene brightness as an eye would judge it, in log2. */
   private seen = 0;
   private hasSeen = false;
-  private readonly exposure = uniform(1);
+  readonly exposure = uniform(1);
   /** Player's own brightness preference, in stops. */
   exposureBias = 0;
+  private key = Math.log2(KEY);
   private sunKey = '';
   private aoNode: N = null;
   private disposables: { dispose(): void }[] = [];
@@ -297,10 +302,11 @@ export class Engine {
     // Eyes adjust to brightness faster than to darkness.
     const rate = this.target > this.seen ? 2.6 : 1.3;
     this.seen += (this.target - this.seen) * (1 - Math.exp(-dt * rate));
+    this.key += (this.wantKey() - this.key) * (1 - Math.exp(-dt * 2));
     const avg = Math.max(-10.5, Math.min(5.5, this.seen));
     // Night should still read as night: hold back as the scene gets darker.
     const ease = 0.3 * Math.max(0, -3.2 - avg);
-    this.exposure.value = 2 ** (Math.log2(KEY) - avg - ease + this.exposureBias);
+    this.exposure.value = 2 ** (this.key - avg - ease + this.exposureBias);
   }
 
   /** Draws once unseen and reads the brightness, so the first visible frame is already exposed correctly. */
@@ -311,8 +317,15 @@ export class Engine {
     this.settleExposure();
   }
 
+  private wantKey(): number {
+    if (!this.indoors) return Math.log2(KEY);
+    const day = Math.min(1, this.sky.light.total[1] / 3);
+    return Math.log2(KEY_EVENING + (KEY_INDOORS - KEY_EVENING) * day);
+  }
+
   /** Jumps straight to the right exposure, for loading and photos. */
   settleExposure(): void {
+    this.key = this.wantKey();
     this.seen = this.target;
   }
 

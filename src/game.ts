@@ -148,9 +148,10 @@ export class Game {
       try {
         const doc = loadLot(found.doc);
         this.home = { id: found.id, name: found.name };
+        this.written = found.changed;
         useUi.getState().set({ home: found.name });
         return doc;
-      } catch (e) { console.error('That home could not be opened', e); }
+      } catch (e) { console.error('That home could not be opened', e); setTimeout(() => this.editor.say(`"${found.name}" could not be opened. It is still kept in My homes`), 4000); }
     }
     const t = TEMPLATES[ask ?? 'cottage'] ?? TEMPLATES.cottage!;
     this.home = { id: uid('home'), name: t.name };
@@ -158,15 +159,27 @@ export class Game {
     return loadLot(t.doc);
   }
 
-  private async save(): Promise<void> {
+  /** When this tab last wrote the open home. */
+  private written = 0;
+  /** Saves the open home. False when the browser refused. */
+  private async save(): Promise<boolean> {
     clearTimeout(this.saving);
     this.saving = 0;
-    const entry: HomeEntry = { ...this.home, changed: Date.now(), doc: this.lot };
     try {
+      // Another tab saved this home since: keep both rather than write over it.
+      const there = this.written ? await homes.load(this.home.id) : null;
+      if (there && there.changed > this.written) {
+        this.home = { id: uid('home'), name: `${this.home.name} (copy)` };
+        useUi.getState().set({ home: this.home.name });
+        this.editor.say(`This home was changed in another tab. Yours is now "${this.home.name}"`);
+      }
+      const entry: HomeEntry = { ...this.home, changed: Date.now(), doc: this.lot };
       await homes.save(entry);
+      this.written = entry.changed;
       lastHome.set(entry.id);
       if (!this.saving) useEdit.getState().set({ saved: 'saved' });
-    } catch (e) { console.error(e); useEdit.getState().set({ saved: 'failed' }); }
+      return true;
+    } catch (e) { console.error(e); useEdit.getState().set({ saved: 'failed' }); return false; }
   }
   private saveSoon(): void {
     clearTimeout(this.saving);
@@ -177,9 +190,14 @@ export class Game {
   get homeId(): string { return this.home.id; }
 
   /** Puts the open home away safely and loads another. */
-  async visit(id: string): Promise<void> { if (this.saving) await this.save(); lastHome.set(id); this.reload(); }
+  private async putAway(): Promise<boolean> {
+    const kept = (!this.saving && useEdit.getState().saved !== 'failed') || (await this.save());
+    if (!kept) this.editor.say('This home could not be saved, so it stays open. Free some browser storage and try again');
+    return kept;
+  }
+  async visit(id: string): Promise<void> { if (!(await this.putAway())) return; lastHome.set(id); this.reload(); }
   async startNew(template: string): Promise<void> {
-    if (this.saving) await this.save();
+    if (!(await this.putAway())) return;
     const t = TEMPLATES[template]!;
     const names = new Set((await homes.list()).map((h) => h.name));
     let name = template === 'empty' ? 'New home' : t.name;
@@ -242,8 +260,8 @@ export class Game {
   walk(): void {
     if (!this.building) return;
     const { engine, clock, editor } = this;
-    editor.setTool('select');
     const picked = editor.state.picked;
+    editor.setTool('select');
     const spot = picked?.kind === 'room' ? editor.rooms[picked.id] : undefined;
     useEdit.getState().set({ on: false, picked: null });
     this.shownLevel = -1;
@@ -359,7 +377,8 @@ export class Game {
     controls.onPress = (a) => {
       if (useUi.getState().phase !== 'playing') return;
       if (this.building) { if (a === 'overlay') ui.set({ overlay: !useUi.getState().overlay }); return; }
-      if (a === 'build') this.build();
+      // After this key press is over, or the editor would take it as its own shortcut too.
+      if (a === 'build') setTimeout(() => this.build());
       if (a === 'use') this.use();
       if (a === 'fly') player.flying = !player.flying;
       if (a === 'overlay') ui.set({ overlay: !useUi.getState().overlay });
@@ -416,6 +435,9 @@ export class Game {
     const room = this.building ? undefined : this.engine.ambient.rooms[this.engine.ambient.roomIndexAt(p.x, p.y, p.z)]?.room;
     let want = 1;
     this.engine.indoors = !!room;
+    // A lamplit room is about 0.32 bright; from the dark outside it should glow, not burn out.
+    if (!room && !this.building) want = Math.min(1, 2.6 / Math.max(1e-3, this.engine.exposure.value * 0.32));
+    this.house.film.glow.value = room ? 0 : Math.min(1, (1 - this.filmTone) * 1.2);
     if (room) {
       const out = (this.engine.sky.light.total[1] * 0.2) / Math.PI;
       want = Math.max(0.05, Math.min(1, (this.engine.seenLight * 9) / Math.max(out, 1e-5)));

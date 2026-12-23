@@ -156,7 +156,7 @@ export class Sky {
       sky.assign(mix(sky, cumulus, alpha.mul(reach)));
 
       // Below the horizon: lit ground, so walls get true upward bounce from grass.
-      const ground = vec3(this.groundLight).mul(vec3(0.115, 0.125, 0.07)).div(Math.PI);
+      const ground = vec3(this.groundLight).mul(vec3(0.118, 0.121, 0.098)).div(Math.PI);
       sky.assign(mix(sky, ground, smoothstep(0.0, -0.06, d.y)));
       return vec4(sky, 1);
     })();

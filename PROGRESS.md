@@ -38,6 +38,10 @@ What this means for the editor:
 - Furnish tool: 53 pieces with pictures and search. 29 kinds are made in code (`src/catalog/furniture.ts`): beds, kitchen, bath, dining, storage, lights, rugs. Each part (wood, fabric, metal, stone) can be recolored.
 - Pieces snap to walls and to each other, chairs face the table, small things ride along with what they stand on. Solid pieces stay out of walls, doorways, windows, stairs and each other; Alt overrides (`src/edit/furnish.ts`).
 - Beds to lie in. A room is named after the first telling piece put in it.
+- Furniture follows its house: pieces move with their wall, ceiling lamps with the ceiling, and nothing is left floating or stuck in a wall.
+- A new house gets a walk to the street, planting along the front, a colored front door, trim boards and attic vents without being asked. The walk and planting move when the house changes (`src/edit/front.ts`).
+- Saving looks after itself: damaged homes are mended when opened, a home changed in two tabs is kept twice, and a home that could not be saved is not closed.
+- Touch: tools act when the finger lifts, and two fingers only move the view. Phones show one panel at a time.
 - Catalog pictures: run `tools/thumbs.js` in the page kept by `tools/page.sh`, then `python3 tools/thumbs.py`.
 
 ### Stress test: a mansion of 54 rooms on 3 floors, 162 pieces of furniture (`tests/mansion.ts`)
@@ -58,6 +62,8 @@ Measuring light adds calls while it runs; it is paced by the time it takes. One 
 5. People living in the world, first and third person.
 
 ## Known problems
+- Two outside doors on one side of a house get one walk. Walks and planting cannot be edited by hand yet.
+- Phone layout was checked in an emulated phone only, never on a real one.
 - Older furniture models can only be recolored where they were made for it (sofa, cushions, lamps, frames). Repeated pieces are not drawn together yet.
 - An addition placed right against the cottage has one roof over everything; separate roofs for parts of a house are not there yet.
 - In a very big house, light in far rooms takes a while to settle after an edit. The room you are in goes first.
@@ -67,6 +73,8 @@ Measuring light adds calls while it runs; it is paced by the time it takes. One 
 - Unused textures (soil) are still shipped.
 
 ## Decisions
+- Light bouncing indoors keeps only part of its color (`STYLE.bounceColor`), as eyes do. With all of it, wood floors turned every white wall orange.
+- Rooms are exposed brighter than the outdoors: an average exposure turns a pale room gray.
 - Pages is published by the GitHub Action on every push to main.
 - Stairs need 0.75 m of clear floor at both ends, so a straight flight needs a room about 4.7 m long. Turning stairs would fit smaller rooms; not built yet.
 - A door placed over a window replaces it. A window placed where it does not fit gets narrower.

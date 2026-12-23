@@ -146,18 +146,26 @@ select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid v
 .saved { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
 .saved > button:first-child, .start { display: grid; text-align: left; line-height: 1.3; flex: 1; }
 .homes .text.danger { color: var(--danger); font-size: 0.88em; }
-@media (max-width: 860px) {
-  .topbar { left: 10px; right: 112px; top: 10px; }
-  .corner { right: 10px; top: 10px; }
-  .home { max-width: 110px; }
-  .modes button { padding: 0 12px; }
-  .hint { display: none; }
-  .side, .inspect { left: 10px; right: 10px; top: auto; bottom: 96px; width: auto; max-height: 38dvh; }
-  .floors { bottom: auto; top: 62px; right: 10px; width: 210px; }
-  .dock { bottom: 10px; }
-  .tool { width: 58px; }
-}
 
 .tile img { width: 104px; height: 78px; object-fit: contain; border-radius: 7px; }
 .find { width: 100%; padding: 8px 11px; border-radius: 9px; border: 1px solid var(--line, #0002); background: var(--wash); color: inherit; font: inherit; }
 .parts { display: grid; gap: 10px; }
+
+@media (max-width: 860px) {
+  .topbar { left: 10px; right: 112px; top: 10px; }
+  .corner { right: 10px; top: 10px; }
+  .home { max-width: 130px; min-width: 0; overflow: hidden; }
+  .home strong, .home span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .modes button { padding: 0 12px; }
+  /* Undo and redo take their own row, clear of the buttons on the right. */
+  .steps { position: fixed; left: 10px; top: 62px; }
+  .hint { bottom: 84px; font-size: 0.8em; padding: 5px 13px; }
+  body:has(.side) .hint { display: none; }
+  .note { top: 116px; width: max-content; max-width: calc(100vw - 40px); text-align: center; }
+  .side, .inspect { left: 10px; right: 10px; top: auto; bottom: 84px; width: auto; max-height: 38dvh; }
+  /* One panel at a time: what is picked comes first, and Done goes back. */
+  body:has(.inspect) .side:not(.inspect) { display: none; }
+  .floors { bottom: auto; top: 62px; right: 10px; width: 190px; }
+  .dock { left: 10px; right: 10px; bottom: 10px; transform: none; padding: 5px; gap: 0; }
+  .tool { flex: 1 1 0; width: auto; min-width: 0; padding-left: 0; padding-right: 0; font-size: 0.68em; }
+}

@@ -230,6 +230,9 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
           for (const [a, c, lo, hi] of around(u0, u1, 0, H, holes)) {
             shell.quad(finish, [[a, lo, half], [c, lo, half], [c, hi, half], [a, hi, half]], [0, 0, 1], [[a, lo], [c, lo], [c, hi], [a, hi]]);
           }
+          // The same again just behind, reaching past the edges: hairline gaps between pieces show wall, not daylight.
+          const back = half - 0.012;
+          for (const [a, c, lo, hi] of around(u0 - 0.02, u1 + 0.02, -0.02, H + 0.02, holes)) shell.quad(finish, [[a, lo, back], [c, lo, back], [c, hi, back], [a, hi, back]], [0, 0, 1], [[a, lo], [c, lo], [c, hi], [a, hi]]);
         });
       } else {
         outside.within(frame, () => skin(outside, finish, half, u0, u1, -SKIRT, H + 0.02, holes));
@@ -238,6 +241,18 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
           if (isLap(finish)) {
             if (u0 < -1e-3) box(parts, trim, [u0 + 0.05, (H - SKIRT) / 2, half + 0.012], [0.1 + 0.046, H + SKIRT + 0.02, 0.024], 0.002, 1);
             if (u1 > o.length + 1e-3) box(parts, trim, [u1 - 0.05, (H - SKIRT) / 2, half + 0.012], [0.1 + 0.046, H + SKIRT + 0.02, 0.024], 0.002, 1);
+          }
+          if (isLap(finish)) {
+            const [m, w] = [(u0 + u1) / 2, u1 - u0 + 0.02];
+            // A board under the eaves and one at the foot of the wall finish the siding.
+            if (index === b.levels.length - 1 && !holes.some((h) => h[3] > H - 0.3)) box(parts, trim, [m, H - 0.09, half + 0.02], [w, 0.2, 0.034], 0.003, 0);
+            if (ground) { box(parts, trim, [m, -SKIRT + 0.1, half + 0.02], [w, 0.2, 0.034], 0.003, 0); box(parts, trim, [m, -SKIRT + 0.21, half + 0.028], [w + 0.02, 0.024, 0.05], 0.004, 0); }
+          }
+          // A band where one floor meets the next, with a small drip edge on top.
+          if (!ground) {
+            const [m, w] = [(u0 + u1) / 2, u1 - u0 + 0.03];
+            box(parts, trim, [m, -0.16, half + 0.014], [w, 0.24, 0.03], 0.003, 0);
+            box(parts, trim, [m, -0.03, half + 0.024], [w + 0.02, 0.03, 0.05], 0.004, 0);
           }
           if (ground) box(parts, b.foundation, [(u0 + u1) / 2, -SKIRT - 0.45, half - 0.04], [u1 - u0, 0.92, 0.06], 0.004, 0);
         });

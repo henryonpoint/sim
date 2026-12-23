@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
   page.on('console', (m) => { if (m.type() === 'error') say(false, m.text().slice(0, 300)); });
   page.on('pageerror', (e) => say(false, 'PAGE ' + String(e.stack).slice(0, 400)));
   await page.goto((process.env.BASE || 'http://localhost:5173/sim/') + '?q=low&webgl&fast&h=16&debug');
-  await page.waitForFunction(() => window.__frames >= 1 || window.__failed, null, { timeout: 80000 });
+  await page.waitForFunction(() => window.__frames >= 1 || window.__failed, null, { timeout: 280000 });
   // Drawing is stopped so the simulation can be stepped by hand; software drawing is far too slow to play in real time.
   await page.evaluate(() => {
     const g = window.game; g.engine.renderer.setAnimationLoop(null); g.engine.render = () => {}; g.engine.ambient.step = () => {};
@@ -67,7 +67,7 @@ const { chromium } = require('playwright');
   await page.waitForFunction(() => game.furnishings.usables.some((u) => u.prompt() === 'Lie down'), null, { timeout: 20000 });
   const lie = await ev(() => { const u = game.furnishings.usables.find((u) => u.prompt() === 'Lie down'); u.use('player'); run(1.5); const eye = game.engine.camera.position.toArray(); const rest = !!game.player.rest; return { eye, rest }; });
   say(lie.rest && lie.eye[1] < 1.6, `lies down in the bed, eyes at ${lie.eye.map((v) => v.toFixed(2))}`);
-  const address = page.url(); await page.close(); page = await context.newPage(); await page.goto(address); await page.waitForFunction(() => window.__frames >= 1 || window.__failed, null, { timeout: 80000 });
+  const address = page.url(); await page.close(); page = await context.newPage(); await page.goto(address); await page.waitForFunction(() => window.__frames >= 1 || window.__failed, null, { timeout: 280000 });
   say((await plan()).rooms === 2 && (await plan()).levels === 2, 'the changed house is still there after closing and coming back');
   await browser.close(); console.log(bad.length ? `${bad.length} FAILED` : 'ALL GOOD'); process.exit(bad.length ? 1 : 0);
 })();

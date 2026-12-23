@@ -6,6 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { VIEW_LAYER, showIn, type Engine } from '../engine/engine';
+import { STYLE } from '../config';
 import { MATERIALS } from '../engine/materials';
 import t from '../engine/tsl';
 import type { Glow } from '../engine/lamps';
@@ -44,6 +45,8 @@ interface Piece {
   usables: Usable[];
   solids: BufferGeometry[];
   proxies: BufferGeometry[];
+  /** Shapes and materials made for this piece alone. */
+  own: { dispose(): void }[];
   lamp: Lamp | null;
   center: Vector3;
   /** Largest side, meters. */
@@ -115,6 +118,8 @@ export class Furnishings {
   private discard(p: Piece): void {
     p.group.removeFromParent();
     p.solids.forEach((g) => g.dispose());
+    p.proxies.forEach((g) => g.dispose());
+    p.own.forEach((g) => g.dispose());
     if (p.lamp) this.engine.lamps.glows.delete(p.lamp.glow);
   }
   private drop(at: string, p: Piece): void { this.discard(p); this.pieces.delete(at); }
@@ -162,6 +167,7 @@ export class Furnishings {
     const b = { origin: [0, 0, 0], rotation: 0 } as unknown as Building;
     const p = await this.make(b, { elevation: 0 } as Level, 'ghost', { ...o, position: [0, 0, 0], rotation: 0 });
     if (p.lamp) this.engine.lamps.glows.delete(p.lamp.glow);
+    p.group.userData.free = () => this.discard(p);
     return p.group;
   }
 
@@ -169,6 +175,7 @@ export class Furnishings {
   private async proxy(name: string, place: Matrix4, o: PlacedObject): Promise<BufferGeometry[]> {
     let job = this.rough.get(name);
     if (!job) this.rough.set(name, (job = fetch(`${import.meta.env.BASE_URL}assets/models/proxies/${name}.json`).then((r) => r.json() as Promise<Rough[]>)));
+    job.catch(() => this.rough.delete(name));
     return (await job).map((p) => {
       const [id, tint] = p.material.split('@') as [string, string | undefined];
       const chosen = o.finishes?.[id]?.color ?? tint;
@@ -198,6 +205,8 @@ export class Furnishings {
   private model(name: string): Promise<Object3D> {
     let p = this.models.get(name);
     if (!p) this.models.set(name, (p = this.loader.loadAsync(`${import.meta.env.BASE_URL}assets/models/${name}.glb`).then((g) => g.scene)));
+    // A download that failed is tried again next time.
+    p.catch(() => this.models.delete(name));
     return p;
   }
 
@@ -206,7 +215,7 @@ export class Furnishings {
     if (!spec) throw new Error(`Unknown item: ${o.item}`);
     const { engine } = this;
     const place = Furnishings.placeOf(b, level.elevation, o);
-    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], lamp: null, center: new Vector3(...middle(o.item)).applyMatrix4(place), size: Math.max(...spec.size), casts: true };
+    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], own: [], lamp: null, center: new Vector3(...middle(o.item)).applyMatrix4(place), size: Math.max(...spec.size), casts: true };
     const { group } = piece;
     const lamp = spec.light ? this.makeLamp(id, o, spec, place) : null;
     piece.lamp = lamp;
@@ -219,6 +228,8 @@ export class Furnishings {
       // Lit shades are light sources, so the bake needs the real ones.
       showIn(m, name === 'shade' ? 'both' : 'view');
       group.add(m);
+      if (name === 'shade' || name === 'bulb' || name === 'art') piece.own.push(material);
+      if (spec.kit || spec.build) piece.own.push(geometry);
       return m;
     };
 
@@ -310,7 +321,7 @@ export class Furnishings {
     const full = l.lumens / (4 * Math.PI) / 1000;
     // Eyes settle on lamp light until it looks only gently warm; the full physical orange would read as wrong.
     const glow: Glow = {
-      color: kelvin(l.kelvin).lerp(new Color(1, 1, 1), 0.52), full, value: 0,
+      color: kelvin(l.kelvin).lerp(new Color(1, 1, 1), STYLE.softLamp), full, value: 0,
       position: new Vector3(...(l.at as [number, number, number])).applyMatrix4(place),
     };
     this.engine.lamps.glows.add(glow);

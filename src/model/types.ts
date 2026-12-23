@@ -120,6 +120,8 @@ export interface Building {
 }
 
 export interface Plant {
+  /** Planted by the game along a new house, and kept in step with it. */
+  auto?: boolean;
   species: string;
   position: Vec2;
   scale: number;
@@ -148,6 +150,8 @@ export interface FenceDoc {
 
 export interface PathDoc {
   id: Id;
+  /** Laid by the game for a new house, and kept in step with it. */
+  auto?: boolean;
   points: Vec2[];
   width: number;
   finish: Finish;

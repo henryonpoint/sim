@@ -1,3 +1,5 @@
+import { follow } from './furnish';
+import { tidyOpenings } from '../model/openings';
 import type { Building, Finish, Id, Level, Opening, RoomFinish, Vec2, Wall } from '../model/types';
 import { contains, detectRooms, interiorPoint, signedArea, type DetectedRoom } from '../model/rooms';
 import { add, cross, dist, dot, leftOf, sub, unit } from '../model/walls';
@@ -15,8 +17,8 @@ const MIN_WALL = 0.1;
 let counter = 0;
 export const uid = (prefix: string): Id => `${prefix}${Date.now().toString(36)}${(counter++).toString(36)}`;
 
-const PAINT: Finish = { material: 'paint', color: '#efe9dc' };
-const SIDING: Finish = { material: 'siding', color: '#e4ddcd' };
+export const PAINT: Finish = { material: 'paint', color: '#f1ede4' };
+const SIDING: Finish = { material: 'siding', color: '#a3b5a6' };
 export const TRIM: Finish = { material: 'trim-paint', color: '#efece4' };
 
 export const newWall = (a: Id, b: Id): Wall => ({ a, b, thickness: EXTERIOR, type: 'exterior', left: { ...SIDING }, right: { ...PAINT }, openings: [] });
@@ -292,6 +294,9 @@ const common = (list: Finish[]): Finish | undefined => {
   return top && (JSON.parse(top[0]) as Finish);
 };
 
+export const BATH_PAINT: Finish = { material: 'paint', color: '#a9c1c0' };
+export const BATH_FLOOR: Finish = { material: 'hex-tile', color: '#eeebe3' };
+
 export const roomFinish = (name = 'Room'): Omit<RoomFinish, 'anchor'> => ({
   name, floor: { material: 'oak-floor' }, ceiling: { material: 'paint', color: '#f5f3ee' }, baseboard: { ...TRIM }, crown: { ...TRIM },
 });
@@ -301,6 +306,7 @@ export const roomFinish = (name = 'Room'): Omit<RoomFinish, 'anchor'> => ({
  * walls that became inside or outside get a fitting finish and thickness.
  */
 export function heal(l: Level, before: Level, building: Building): void {
+  tidyOpenings(l);
   const rooms = detectRooms(l);
   const old = detectRooms(before);
   const oldFinish = (r: DetectedRoom) => before.rooms.find((f) => contains(r.polygon, f.anchor));
@@ -322,6 +328,7 @@ export function heal(l: Level, before: Level, building: Building): void {
     if (f) taken.add(f);
     const base = f ? structuredClone(f) : { ...roomFinish(), anchor: [0, 0] as Vec2 };
     if (fresh) base.name = nameFor(r, [...next, ...l.rooms].map((x) => x.name));
+    if (fresh && /^Bathroom/.test(base.name)) base.floor = { ...BATH_FLOOR };
     next.push({ ...base, anchor: interiorPoint(r) });
   });
   l.rooms = next;
@@ -364,7 +371,8 @@ export function heal(l: Level, before: Level, building: Building): void {
 
 function nameFor(r: DetectedRoom, used: string[]): string {
   const a = Math.abs(signedArea(r.polygon));
-  const base = a < 2.2 ? 'Closet' : a < 6 ? 'Bathroom' : a < 18 ? 'Bedroom' : 'Living room';
+  // Every home has one of each big room before it has two of any.
+  const base = a < 2.2 ? 'Closet' : a < 6 ? 'Bathroom' : a < 18 ? 'Bedroom' : ['Living room', 'Dining room', 'Family room'].find((n) => !used.includes(n)) ?? 'Room';
   if (!used.includes(base)) return base;
   for (let i = 2; ; i++) if (!used.includes(`${base} ${i}`)) return `${base} ${i}`;
 }
@@ -392,8 +400,8 @@ export function addLevel(b: Building, copyWalls = true): Level {
 }
 
 /** Restacks floors after one changes height or goes away. */
-export function restack(b: Building): void {
-  let y = b.levels[0]?.elevation ?? 0;
+export function restack(b: Building, ground = b.levels[0]?.elevation ?? 0): void {
+  let y = ground;
   for (const l of b.levels) { l.elevation = y; y += l.wallHeight + l.slabThickness; }
 }
 
@@ -404,5 +412,6 @@ export function editLevel(b: Building, index: number, fn: (l: Level) => void | b
   const before = structuredClone(l);
   if (fn(l) === false) return false;
   heal(l, before, b);
+  follow(before, l);
   return true;
 }
