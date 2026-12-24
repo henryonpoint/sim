@@ -34,6 +34,8 @@ export interface Car extends Spot {
   still: number;
   /** Behind a car of the player's that stands in the road. */
   held?: boolean;
+  /** Parked, and pushed off its spot: from here on it is in the way like any car left standing. */
+  shoved?: boolean;
   /** Set once somebody has driven it: its height, its lean to the side and the turn of its front wheels. */
   y?: number;
   lean?: number;
@@ -113,6 +115,8 @@ export class Traffic {
   parked: Car[] = [];
   /** Cars the player has driven, wherever they were left. */
   own: Car[] = [];
+  /** Cars that stand or drive where no lane expects them. */
+  stray: Car[] = [];
 
   constructor(private readonly ways: Ways, readonly turns: Turns, private readonly rnd: () => number, many: number) {
     for (let i = 0; i < many; i++) {
@@ -177,7 +181,7 @@ export class Traffic {
   private readonly passing = new Map<Car, { lane: Lane; at: { s: number; k: number } }>();
   /** Traffic eases over for a car the player left at the curb, as it does for all others there. */
   private ease(dt: number): void {
-    for (const c of this.own) {
+    for (const c of this.stray) {
       let found: { lane: Lane; s: number } | null = null;
       if (Math.abs(c.speed) < 0.1) for (const lane of this.ways.lanes) {
         const [dx, dz] = [c.x - lane.from[0], c.z - lane.from[1]];
@@ -196,14 +200,15 @@ export class Traffic {
       }
     }
     for (const [c, p] of this.passing) {
-      const stays = this.own.includes(c) && Math.abs(c.speed) < 0.1;
+      const stays = this.stray.includes(c) && Math.abs(c.speed) < 0.1;
       p.at.k = Math.max(0, Math.min(1, p.at.k + (stays ? dt : -dt) / 2.5));
       if (!stays && !p.at.k) { p.lane.left = p.lane.left.filter((q) => q !== p.at); this.passing.delete(c); }
     }
   }
 
   tick(dt: number, people: Someone[]): void {
-    if (this.own.length || this.passing.size) this.ease(dt);
+    this.stray = [...this.own, ...this.parked.filter((c) => c.shoved)];
+    if (this.stray.length || this.passing.size) this.ease(dt);
     for (const c of this.cars) if (!c.off) this.drive(c, dt, people);
   }
 
@@ -258,7 +263,7 @@ export class Traffic {
     }
 
     // Cars that keep to no lane, wherever they are and will be in a moment.
-    for (const o of this.own) {
+    for (const o of this.stray) {
       if ((o.x - c.x) ** 2 + (o.z - c.z) ** 2 > 32 ** 2) continue;
       const f = facing(o.yaw);
       const soon = { ...o, x: o.x + f[0] * o.speed * 0.6, z: o.z + f[1] * o.speed * 0.6 };
@@ -280,7 +285,7 @@ export class Traffic {
     let at = this.spot(c, s);
     // The last word: a car stands still rather than come any closer to somebody.
     if (c.speed > 0 && people.some((p) => { const now = gapTo(at, SIZES[c.kind], p.x, p.z); return now < TOUCH && now < gapTo(c, SIZES[c.kind], p.x, p.z) - 1e-6; })) { c.speed = 0; s = c.s; at = c; }
-    if (c.speed > 0 && this.own.some((o) => touching({ ...at, kind: c.kind }, o, 0.1) && !touching(c, o) && gapTo(o, SIZES[o.kind], at.x, at.z) < gapTo(o, SIZES[o.kind], c.x, c.z))) { c.speed = 0; s = c.s; at = c; }
+    if (c.speed > 0 && this.stray.some((o) => touching({ ...at, kind: c.kind }, o, 0.1) && !touching(c, o) && gapTo(o, SIZES[o.kind], at.x, at.z) < gapTo(o, SIZES[o.kind], c.x, c.z))) { c.speed = 0; s = c.s; at = c; }
     c.roll += (s - c.s) / SIZES[c.kind].wheel;
     c.pitch += (Math.max(-3, Math.min(2.5, (c.speed - was) / dt)) * 0.011 - c.pitch) * (1 - Math.exp(-dt * 7));
     c.braking = push < -0.5 || c.speed < 0.3;

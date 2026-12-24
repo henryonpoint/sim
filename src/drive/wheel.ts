@@ -43,10 +43,11 @@ export class Wheel {
   /** Fetches what driving needs, so that the first ride starts at once. */
   warm(): void { void loadRapier().catch(() => {}); }
 
-  /** Gets into a car. Fails only when its part of the game cannot be downloaded. */
-  async enter(c: Car, view: number): Promise<void> {
+  /** Gets into a car. Fails only when its part of the game cannot be downloaded. `still` is the car the player stands at once that is done, if any. */
+  async enter(view: () => number, still: () => Car | null): Promise<void> {
     const R = await loadRapier();
-    if (this.car || c.off) return;
+    const c = still();
+    if (this.car || !c || c.off) return;
     this.world ??= new CarWorld(R, EDGE);
     const { life } = this.at;
     life.take(c);
@@ -57,7 +58,7 @@ export class Wheel {
     this.surround(true);
     this.world.drive(c);
     this.follow = c.yaw;
-    this.turn = wrap(view - c.yaw);
+    this.turn = wrap(view() - c.yaw);
     this.tilt = 0;
     this.untouched = 0.6;
     this.reach = 2.5;
@@ -105,13 +106,16 @@ export class Wheel {
 
   paint(color: string): void { if (this.car) { this.car.color = color; this.keep(); } }
   /** Another body for the same car. Only at a standstill, and only where it fits. */
-  swap(kind: CarKind): boolean {
+  swap(kind: CarKind): 'done' | 'moving' | 'tight' {
     const { car, world } = this;
-    if (!car || !world || kind === car.kind || Math.abs(car.speed) > 0.6) return false;
+    if (!car || !world || kind === car.kind || Math.abs(car.speed) > 0.6) return 'moving';
+    const at = world.room(kind);
+    if (!at) return 'tight';
+    [car.x, car.z] = at;
     car.kind = kind;
     world.drive(car);
     this.keep();
-    return true;
+    return 'done';
   }
 
   /** One frame at the wheel. True when the player is to get out now. */
@@ -204,7 +208,7 @@ export class Wheel {
     if (this.last) return;
     const read = (): Record<string, unknown> | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null') as Record<string, unknown> | null; } catch { return null; } };
     const k = read();
-    if (!k || typeof k !== 'object' || !(String(k.kind) in SIZES) || typeof k.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(k.color)) return;
+    if (!k || typeof k !== 'object' || !Object.hasOwn(SIZES, String(k.kind)) || typeof k.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(k.color)) return;
     const [x, z, yaw, y] = [k.x, k.z, k.yaw, k.y ?? 0].map(Number) as [number, number, number, number];
     if (![x, z, yaw, y].every(Number.isFinite) || Math.abs(x) > EDGE.x || z < EDGE.north || z > EDGE.south) return;
     const lane = this.at.life.ways.lanes[0]!;
@@ -218,7 +222,7 @@ export class Wheel {
   /** Something was built where a car stood: it goes to the curb. `hits` tells whether a box, in lot terms, runs into the open home. */
   clear(hits: (x: number, z: number, yaw: number, y: number, size: { width: number; height: number; length: number }) => boolean): void {
     const f = this.at.frame();
-    for (const c of this.at.life.traffic.own) if (c !== this.car) { const [x, z] = toLot(f, [c.x, c.z]); if (hits(x, z, c.yaw + f.turn * Math.PI, c.y ?? 0, SIZES[c.kind])) this.at.life.curb(c, c); }
+    for (const c of this.at.life.traffic.own) if (c !== this.car) { const [x, z] = toLot(f, [c.x, c.z]); if (hits(x, z, c.yaw + f.turn * Math.PI, c.y ?? 0, SIZES[c.kind])) { this.at.life.curb(c, c); if (c === this.last) this.keep(); } }
   }
   /** The car follows its owner when they travel by map. */
   fetch(near: Vec2): void {

@@ -31,7 +31,7 @@ const GRIP = 9;
 const UNDER = 0.24;
 const LIFT = 0.38;
 
-interface Loose { car: Car; body: RAPIER.RigidBody; moving: boolean }
+interface Loose { car: Car; body: RAPIER.RigidBody; moving: boolean; /** Where it was found. */ from: [number, number] }
 
 export class CarWorld {
   private readonly world: RAPIER.World;
@@ -110,8 +110,13 @@ export class CarWorld {
   private meet(moving: Car[], parked: Car[]): void {
     const me = this.mine!.car;
     const near = (c: Car, r: number) => c !== me && !c.off && (c.x - me.x) ** 2 + (c.z - me.z) ** 2 < r * r;
-    for (const l of [...this.loose.values()]) if (!near(l.car, 36)) this.forget(l.car);
-    for (const [list, drives] of [[moving, true], [parked, false]] as const) for (const c of list) if (near(c, 28) && !this.loose.has(c)) this.loose.set(c, { car: c, moving: drives, body: this.body(c, drives) });
+    const listed = [new Set(parked), new Set(moving)];
+    for (const l of [...this.loose.values()]) {
+      const t = l.body.translation();
+      // Gone from town, or put somewhere else by someone other than us: its body goes too.
+      if (!near(l.car, 36) || !listed[+l.moving]!.has(l.car) || (!l.moving && Math.hypot(t.x - l.car.x, t.z - l.car.z) > 0.05)) this.forget(l.car);
+    }
+    for (const [list, drives] of [[moving, true], [parked, false]] as const) for (const c of list) if (near(c, 28) && !this.loose.has(c)) this.loose.set(c, { car: c, moving: drives, body: this.body(c, drives), from: [c.x, c.z] });
     for (const { car, body, moving: drives } of this.loose.values()) {
       if (!drives) continue;
       const t = body.translation();
@@ -132,6 +137,22 @@ export class CarWorld {
   free(x: number, y: number, z: number, dx: number, dy: number, dz: number, far: number): number {
     const hit = this.world.castRay(new this.R.Ray({ x, y, z }, { x: dx, y: dy, z: dz }), far, true, this.R.QueryFilterFlags.ONLY_FIXED);
     return hit ? hit.timeOfImpact : far;
+  }
+
+  /** Where the driven car could stand as another kind: where it is or a step aside. Null when there is no room. */
+  room(kind: CarKind): [number, number] | null {
+    if (!this.mine) return null;
+    const { car: c, body } = this.mine;
+    const { length, width, height } = SIZES[kind];
+    const up = (height - UNDER) / 2;
+    const box = new this.R.Cuboid(width / 2 + 0.02, up - 0.02, length / 2 + 0.02);
+    const [s, k] = [Math.sin(c.yaw), Math.cos(c.yaw)];
+    for (const along of [0, 0.5, -0.5, 1, -1, 1.7, -1.7, 2.4, -2.4]) for (const aside of [0, 0.3, -0.3, 0.7, -0.7]) {
+      const at: [number, number] = [c.x + k * aside + s * along, c.z - s * aside + k * along];
+      const y = Math.max(c.y ?? 0, this.ground(at[0], at[1], c.y ?? 0));
+      if (!this.world.intersectionWithShape({ x: at[0], y: y + UNDER + up + 0.02, z: at[1] }, turned(c.yaw), box, undefined, undefined, undefined, body)) return at;
+    }
+    return null;
   }
 
   /** Where somebody can stand beside the car: the driver's side first. */
@@ -190,7 +211,8 @@ export class CarWorld {
     for (const l of this.loose.values()) if (!l.moving) {
       // Parked with the brake on: a nudge moves them a little and no more.
       const [q, a] = [l.body.linvel(), l.body.angvel().y];
-      const e = Math.exp(-dt * 3.2);
+      const v = Math.hypot(q.x, q.z);
+      const e = v > 1e-3 ? Math.max(0, v * Math.exp(-dt * 3.2) - 2.5 * dt) / v : 0;
       l.body.setLinvel({ x: q.x * e, y: 0, z: q.z * e }, false);
       l.body.setAngvel({ x: 0, y: a * Math.exp(-dt * 4), z: 0 }, false);
     }
@@ -209,7 +231,7 @@ export class CarWorld {
     c.roll += (c.speed * dt) / size.wheel;
     this.settle(c, dt, (c.speed - was) / dt, turn);
     body.setTranslation({ x: t.x, y: c.y!, z: t.z }, true);
-    for (const l of this.loose.values()) if (!l.moving && !l.body.isSleeping()) { const p = l.body.translation(); l.car.x = p.x; l.car.z = p.z; l.car.yaw = yawOfTurn(l.body.rotation()); l.car.y = this.ground(p.x, p.z, l.car.y ?? 0); }
+    for (const l of this.loose.values()) if (!l.moving && !l.body.isSleeping()) { const p = l.body.translation(); l.car.x = p.x; l.car.z = p.z; l.car.yaw = yawOfTurn(l.body.rotation()); l.car.y = this.ground(p.x, p.z, l.car.y ?? 0); if (Math.hypot(p.x - l.from[0], p.z - l.from[1]) > 0.3) l.car.shoved = true; }
   }
   /** The car's height and slope from the ground under its wheels, and its lean on the springs. */
   private settle(c: Car, dt: number, push: number, turn: number): void {

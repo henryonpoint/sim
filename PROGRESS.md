@@ -154,6 +154,7 @@ With a brownstone open: up to 386 draw calls from the street. Shops: up to 351. 
 - Houses, fences, trees, lamps and benches stop the car. Parked cars can be nudged. Traffic keeps its distance, waits and honks. People jump aside and say something about it; nobody is ever run over (tested on every step of 90 seconds up and down a busy sidewalk).
 - The car stays where it is left, also after a reload. When its owner travels by map it waits at the nearest free curb. One left in the way of traffic goes to the curb once nobody sees it. The map shows it.
 - Engine, tires, horn and bumps are made in code (`src/drive/sound.ts`) and can be turned off in the settings.
+- An independent review found seven faults, all fixed: invisible cars left behind, being pulled into a car after walking away, traffic driving through pushed cars, a bus thrown when swapped into a tight spot, a stuck touch stick after the map, a car left behind on going home, and a stale saved place.
 - Driving takes about 0.3 ms per frame on the build machine for traffic, people and physics together (99% of frames under 1.5 ms).
 - `node tools/play-drive.cjs` plays all of this.
 

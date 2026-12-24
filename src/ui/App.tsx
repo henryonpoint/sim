@@ -198,6 +198,8 @@ function Stick({ game }: { game: Game }) {
     game.controls.stick = { x, y };
   };
   const end = () => { setKnob({ x: 0, y: 0 }); game.controls.stick = { x: 0, y: 0 }; };
+  // Whatever takes it off the screen, such as the map, also lets go of it.
+  useEffect(() => () => { game.controls.stick = { x: 0, y: 0 }; }, [game]);
   return (
     <div className="stick" ref={ref} onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); move(e); }} onPointerMove={(e) => e.buttons && move(e)} onPointerUp={end} onPointerCancel={end}>
       <i style={{ transform: `translate(${knob.x * 34}px, ${knob.y * 34}px)` }} />
