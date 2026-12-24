@@ -48,6 +48,10 @@ export class Grounds {
     engine.scene.add(this.siteGroup);
 
     const ground = this.ground = new Mesh(new PlaneGeometry(...GROUND, 70, 88).rotateX(-Math.PI / 2), this.groundMaterial());
+    // The outermost row reaches far out, so that the map from above never shows where the grass ends.
+    const rim = ground.geometry.attributes.position!;
+    for (let i = 0; i < rim.count; i++) if (Math.abs(rim.getX(i)) > GROUND[0] / 2 - 0.1 || Math.abs(rim.getZ(i)) > GROUND[1] / 2 - 0.1) rim.setXYZ(i, rim.getX(i) * 3, rim.getY(i), rim.getZ(i) * 3);
+    ground.geometry.computeBoundingSphere();
     ground.receiveShadow = true;
     inView(ground);
     // For bounced light the lawn is calmer in color: eyes balance out the green it would throw on the ceiling.

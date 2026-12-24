@@ -25,6 +25,7 @@ export function MapView({ game }: { game: Game }) {
   const { hood } = game;
 
   const [street, setStreet] = useState(siteOf(hood.here).street);
+  const [all, setAll] = useState(false);
   const chosen = useRef<string | null>(null);
   chosen.current = picked;
 
@@ -124,8 +125,8 @@ export function MapView({ game }: { game: Game }) {
         <input aria-label="Name of the neighborhood" defaultValue={hood.town.name} maxLength={32} onBlur={(e) => { const n = e.target.value.trim(); if (n) hood.rename(n); else e.target.value = hood.town.name; }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
         <p className="faint">Tap a home to visit or change it.</p>
         <div className="jumps" role="group" aria-label="Go to a street">
-          {LIVED.map((q) => <button key={q.id} data-street={q.id} aria-pressed={q.id === street} onClick={() => game.survey(q.id)}>{SHORT[q.id] ?? q.name.replace(' Street', '')}</button>)}
-          <button data-street="all" onClick={() => game.survey(null)}>Whole city</button>
+          {LIVED.map((q) => <button key={q.id} data-street={q.id} aria-pressed={!all && q.id === street} onClick={() => { setAll(false); game.survey(q.id); }}>{SHORT[q.id] ?? q.name.replace(' Street', '')}</button>)}
+          <button data-street="all" aria-pressed={all} onClick={() => { setAll(true); game.survey(null); }}>Whole city</button>
         </div>
         <button className="quiet fresh" disabled={busy} title="Your own homes stay where they are" onClick={() => run(game.newNeighbors(street))}>{busy ? 'Drawing new homes' : `New neighbors on ${STREETS.find((q) => q.id === street)!.name}`}</button>
       </div>}

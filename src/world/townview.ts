@@ -141,8 +141,8 @@ export class TownView {
     for (const c of this.clusters) {
       const far = Math.min(...c.at.map(([x, z]) => Math.hypot(x - eye.x, z - eye.z, up))) * Math.min(1.15, zoom);
       const mine = c.ids.flatMap((id) => { const f = this.fronts.get(id); return f && id !== this.here ? [f] : []; });
-      // What to let go of depends on where the player is, not on how high above the map the camera hangs.
-      const off = Math.min(...c.at.map(([x, z]) => (home ? Math.hypot(x - home[0], z - home[1]) : Math.hypot(x - eye.x, z - eye.z, up)))) * (home ? 1 : Math.min(1.15, zoom));
+      // What is around the player is kept as well, however high above the map the camera hangs.
+      const off = home ? Math.min(far, ...c.at.map(([x, z]) => Math.hypot(x - home[0], z - home[1]))) : far;
       const ready = mine.every((f) => !f.waiting);
       // Homes that were let go of stay in the joined picture until every one of them is back.
       const bare = !!c.mesh && mine.some((f) => f.far && !f.mesh && !f.prior);
