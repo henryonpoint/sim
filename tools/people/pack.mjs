@@ -1,4 +1,4 @@
-// Lightens the parts made by build.py and packs them into one small file. usage: node pack.mjs PEOPLE.json
+// Lightens the parts made by toon.py and packs them into one small file. usage: node pack.mjs PEOPLE.json
 import fs from 'node:fs';
 import path from 'node:path';
 import { MeshoptSimplifier as S } from 'meshoptimizer';
@@ -7,7 +7,7 @@ const OUT = path.resolve(import.meta.dirname, '../../public/assets/people.bin');
 const src = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 await S.ready;
 /** Triangles kept up close and far away. */
-const KEEP = (k) => (k.startsWith('hair') ? (k.endsWith('long') ? [5200, 620] : [4200, 480]) : k === 'head' ? [4200, 700] : k === 'face' ? [5200, 900] : k === 'hands' || k === 'arms' ? [3000, 260] : k === 'shoes' ? [1700, 260] : k === 'legs' || k === 'shins' ? [1000, 160] : [3600, 520]);
+const KEEP = (k) => (k.startsWith('hair') ? (/long|bob/.test(k) ? [5200, 560] : [4200, 460]) : k === 'head' ? [4200, 620] : k === 'face' ? [5600, 900] : k === 'hands' || k === 'arms' ? [3000, 260] : k === 'shoes' ? [2600, 300] : k === 'legs' || k === 'shins' ? [1100, 160] : k === 'top:jacket' || k === 'top:hoodie' ? [5400, 620] : k.startsWith('top') ? [4200, 560] : [2600, 380]);
 const chunks = [];
 let size = 0;
 const put = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength); const at = size; chunks.push(b); const pad = (4 - (b.length % 4)) % 4; if (pad) chunks.push(Buffer.alloc(pad)); size += b.length + pad; return [at, a.length]; };
@@ -20,11 +20,16 @@ for (const [name, p] of Object.entries(src.people)) {
     const pos = new Float32Array(m.v);
     const attr = new Float32Array(n * 5);
     for (let i = 0; i < n; i++) { attr.set([m.n[i * 3], m.n[i * 3 + 1], m.n[i * 3 + 2], m.c[i], m.s[i]], i * 5); }
-    /** Hems and cuffs keep their outline. */
-    const rim = Uint8Array.from(m.k, (k) => (k ? 1 : 0));
-    const cut = (from, want, error, hold = null) => (from.length <= want * 3 ? from : S.simplifyWithAttributes(from, pos, 3, attr, 5, [0.35, 0.35, 0.35, 3, 0.25], hold, want * 3, error, [])[0]);
-    const full = new Uint32Array(m.t);
-    const lods = [cut(full, KEEP(k)[0], 0.05, rim), cut(full, KEEP(k)[1], 0.4)];
+    /** Each shape by itself, with a share of the triangles that goes with its size. */
+    const shapes = new Map();
+    for (let i = 0; i < m.t.length; i += 3) { const k = m.k[m.t[i]]; if (!shapes.has(k)) shapes.set(k, []); shapes.get(k).push(m.t[i], m.t[i + 1], m.t[i + 2]); }
+    const share = [...shapes.values()].map((t) => (t.length / 3) ** 0.8);
+    const all = share.reduce((a, b) => a + b, 0);
+    const cut = (want, error, flags) => [...shapes.values()].flatMap((t, i) => {
+      const n = Math.round((want * share[i]) / all) * 3;
+      return t.length <= n ? t : [...S.simplifyWithAttributes(new Uint32Array(t), pos, 3, attr, 5, [0.35, 0.35, 0.35, 3, 0.25], null, n, error, flags)[0]];
+    });
+    const lods = [cut(KEEP(k)[0], 0.05, []), cut(KEEP(k)[1], 0.25, ['Prune'])];
     const map = new Map();
     const index = lods.map((l) => Uint16Array.from(l, (i) => { if (!map.has(i)) map.set(i, map.size); return map.get(i); }));
     const c = map.size;

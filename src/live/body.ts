@@ -6,10 +6,10 @@ export interface Look {
   body: 'man' | 'woman';
   skin: string;
   hair: string;
-  hairdo: 'swept' | 'curly' | 'long' | 'bun';
+  hairdo: 'swept' | 'crop' | 'curly' | 'long' | 'bob' | 'bun' | 'pony';
   eyes: string;
   top: string;
-  wears: 'tee' | 'sweater';
+  wears: 'tee' | 'sweater' | 'hoodie' | 'jacket';
   legs: string;
   below: 'jeans' | 'shorts' | 'skirt';
   shoes: string;
@@ -239,7 +239,7 @@ export class Body {
     const g = this.group;
     g.rotation.set(0, yaw, 0, 'YXZ');
     g.position.set(x, y, z);
-    if (this.act === 'sit' || this.act === 'bathe' || this.act === 'swing') g.position.y = y - this.eyes + 0.1; // seats were measured for a lower eye
+    if (this.act === 'sit' || this.act === 'bathe' || this.act === 'swing') g.position.y = y - this.hip * (this.look.tall ?? 1) - 0.6; // the hips meet the seat, however tall the head is
     if (this.act === 'lie') {
       g.rotation.x = Math.PI / 2;
       // Head where the eyes are, feet the way they look.
@@ -251,12 +251,17 @@ export class Body {
 /** The color of every slot a part can ask for, and last the one cheeks blush toward. */
 export function tints(look: Look): Color[] {
   const skin = new Color(look.skin);
+  const hair = new Color(look.hair);
+  const paler = (hex: string, k: number, to = '#fff6e6') => new Color(hex).lerp(new Color(to), k);
   const color: Record<string, Color> = {
-    skin, lips: skin.clone().multiplyScalar(0.55).lerp(new Color('#b5383f'), look.body === 'man' ? 0.35 : 0.8), mouth: new Color('#6d2028'), tongue: new Color('#e07a78'), top: new Color(look.top), trim: new Color(look.top).multiplyScalar(0.82), legs: new Color(look.legs), shoes: new Color(look.shoes),
-    sole: new Color('#ece7dc'), hair: new Color(look.hair), white: new Color('#f3efe8'), iris: new Color(look.eyes), pupil: new Color('#17110e'), glint: new Color('#ffffff'),
+    skin, lips: skin.clone().multiplyScalar(0.72).lerp(new Color('#c8404a'), look.body === 'man' ? 0.22 : 0.6), mouth: new Color('#5e1a22'), tongue: new Color('#e5736f'),
+    top: new Color(look.top), trim: new Color(look.top).multiplyScalar(0.78), legs: new Color(look.legs), cuff: paler(look.legs, 0.22), shoes: new Color(look.shoes),
+    sole: new Color('#f2ede3'), hair, brow: hair.clone().multiplyScalar(0.62), lash: new Color('#1d1412'), white: new Color('#fbf8f2'), iris: new Color(look.eyes), pupil: new Color('#100b0a'), glint: new Color('#ffffff'),
   };
   const out = Object.entries(people!.doc.slots).reduce<Color[]>((a, [n, i]) => { a[i] = color[n]!; return a; }, []);
-  return [...out, skin.clone().lerp(new Color('#ee5f58'), 0.45)];
+  // Warm on every skin: a flush, never a stain.
+  const light = skin.r * 0.3 + skin.g * 0.6 + skin.b * 0.1;
+  return [...out, skin.clone().lerp(new Color('#f0605a'), 0.16 + 0.34 * clamp(light / 0.55))];
 }
 
 /** Puts the chosen parts together into one mesh up close and one for far away. `plain` keeps the number of each color slot, its shade and its blush in place of the color. */

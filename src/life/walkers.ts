@@ -52,23 +52,28 @@ export interface Person {
   stuck: number;
 }
 
-const SKINS = ['#f2cdb0', '#e9b48f', '#dba27c', '#c68a5f', '#a56c45', '#83522f', '#5f3a24', '#f0c3a0'];
-const HAIRS = ['#2a1c16', '#3d2718', '#5a3623', '#7d4f2b', '#a8713a', '#d2a65a', '#1d1a1c', '#8f3f25', '#b9b3aa', '#33211a', '#6b4426', '#4a2c1b', '#c08a4a', '#6d4a63'];
-const EYES = ['#4f8f6e', '#5a7fa8', '#6b4a2e', '#3f5f4a', '#7a5a34'];
-const TOPS = ['#3f7f8c', '#d9704f', '#e3b04b', '#7b9e6b', '#c9738d', '#5d6fa3', '#efe4cd', '#9a5b7a', '#4d9a86', '#b9503f', '#8a7fb5', '#f0c9a8'];
-const LEGS = ['#3b4d6b', '#2f3542', '#6b5b4b', '#8a7a5f', '#4d5f52', '#7b4b52', '#c7b48e', '#5b6c8c'];
-const SHOES = ['#e9e4da', '#3a2f2a', '#b9553f', '#4a6a7a', '#d9b45a'];
+const SKINS = ['#f4cbab', '#ecb48c', '#dea077', '#c98a5c', '#a96d42', '#87522f', '#693f27', '#f1c09b'];
+const HAIRS = ['#2e1d17', '#452b1b', '#643c26', '#8a552d', '#b87a3a', '#dcae5c', '#241d20', '#a4482a', '#c9c2b8', '#3a241b', '#74492a', '#c98f4a', '#7a4d72', '#3f6f86'];
+const DARK = ['#2e1d17', '#241d20', '#3a241b', '#452b1b', '#643c26'];
+const EYES = ['#3f8f6c', '#4379ae', '#7a4c28', '#5a3a24', '#8a6430'];
+const TOPS = ['#2f8a96', '#e0663f', '#eab13c', '#6fa35c', '#d6678a', '#4f68ad', '#f3e8d2', '#a4568a', '#3ba38a', '#c74a3a', '#8b7cc4', '#f2b795'];
+const LEGS = ['#35507c', '#2c3344', '#74604a', '#a08a62', '#4a6654', '#8a4c58', '#d3bd90', '#5a74a4'];
+const SHOES = ['#f0ebe0', '#3d3230', '#cc5638', '#3f7288', '#e5b748', '#d6678a'];
 /** Every way people are dressed. Few, so that a crowd takes few draws; the colors do the rest. */
 export const OUTFITS: Pick<Look, 'body' | 'hairdo' | 'wears' | 'below'>[] = [
-  { body: 'woman', hairdo: 'long', wears: 'tee', below: 'skirt' }, { body: 'man', hairdo: 'swept', wears: 'sweater', below: 'jeans' },
+  { body: 'woman', hairdo: 'long', wears: 'tee', below: 'skirt' }, { body: 'man', hairdo: 'swept', wears: 'hoodie', below: 'jeans' },
   { body: 'woman', hairdo: 'bun', wears: 'sweater', below: 'jeans' }, { body: 'man', hairdo: 'curly', wears: 'tee', below: 'shorts' },
-  { body: 'woman', hairdo: 'curly', wears: 'tee', below: 'jeans' }, { body: 'man', hairdo: 'swept', wears: 'tee', below: 'jeans' },
-  { body: 'woman', hairdo: 'long', wears: 'sweater', below: 'jeans' }, { body: 'man', hairdo: 'curly', wears: 'sweater', below: 'jeans' },
+  { body: 'woman', hairdo: 'curly', wears: 'jacket', below: 'jeans' }, { body: 'man', hairdo: 'crop', wears: 'jacket', below: 'jeans' },
+  { body: 'woman', hairdo: 'bob', wears: 'sweater', below: 'skirt' }, { body: 'man', hairdo: 'curly', wears: 'hoodie', below: 'jeans' },
+  { body: 'woman', hairdo: 'pony', wears: 'hoodie', below: 'shorts' }, { body: 'man', hairdo: 'crop', wears: 'sweater', below: 'jeans' },
 ];
 export function dressUp(i: number, rnd: () => number): Look {
   const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)]!;
   const top = pick(TOPS);
-  return { ...OUTFITS[i % OUTFITS.length]!, skin: pick(SKINS), hair: pick(HAIRS), eyes: pick(EYES), top, legs: pick(LEGS.filter((c) => c !== top)), shoes: pick(SHOES), tall: 0.93 + rnd() * 0.15 };
+  const skin = pick(SKINS);
+  // Deeper skin mostly goes with dark hair and brown eyes.
+  const deep = SKINS.indexOf(skin) >= 3 && SKINS.indexOf(skin) <= 6;
+  return { ...OUTFITS[i % OUTFITS.length]!, skin, hair: pick(deep ? DARK : HAIRS), eyes: pick(deep ? EYES.slice(2) : EYES), top, legs: pick(LEGS.filter((c) => c !== top)), shoes: pick(SHOES), tall: 0.93 + rnd() * 0.15 };
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));

@@ -195,7 +195,7 @@ export class Game {
     const street = this.hood.open({ ...this.home, changed: this.written || Date.now(), doc: this.lot, made: this.untouched }, !this.query.has('template'));
     street.then(() => this.hood.begin(4), () => {});
     await loadPeople();
-    this.me = new Body({ body: 'man', skin: '#dba27c', hair: '#5a3623', hairdo: 'swept', eyes: '#4f8f6e', top: '#3f7f8c', wears: 'tee', legs: '#3b4d6b', below: 'jeans', shoes: '#e9e4da', ...useUi.getState().settings.outfit });
+    this.me = new Body({ body: 'man', skin: '#e0a47c', hair: '#523220', hairdo: 'swept', eyes: '#3f8f6c', top: '#2f8a96', wears: 'hoodie', legs: '#35507c', below: 'jeans', shoes: '#f0ebe0', ...useUi.getState().settings.outfit });
     engine.scene.add(this.me.group, this.shade.mesh);
     this.deeds = new Deeds(engine.scene, this.player);
     // The first capture after a change also draws the sun's shadows, which need the whole house.

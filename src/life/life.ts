@@ -346,7 +346,7 @@ export class Life {
     if (!s) return;
     if ((s.left -= dt) < 0 || s.who.off || (s.who.hail <= 0 && s.who.state !== 'dodge')) return this.hush();
     const f = this.figures[s.who.id]!;
-    const p = this.v.set(s.who.x, (s.who.look.body === 'man' ? 1.86 : 1.76) * (s.who.look.tall ?? 1) - 0.42 * Math.max(0, f.low), s.who.z).applyMatrix4(this.group.matrixWorld).project(camera);
+    const p = this.v.set(s.who.x, (s.who.look.body === 'man' ? 1.84 : 1.8) * (s.who.look.tall ?? 1) - 0.42 * Math.max(0, f.low), s.who.z).applyMatrix4(this.group.matrixWorld).project(camera);
     const [w, h] = [innerWidth, innerHeight];
     const [px, py] = [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h];
     const on = p.z < 1 && px > -40 && px < w + 40;

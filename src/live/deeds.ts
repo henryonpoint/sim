@@ -15,9 +15,9 @@ const DISHES = new Set<Food>(['bowl', 'popcorn']);
 /** Things to put on in a clothes shop. */
 export type Outfit = Pick<Look, 'top' | 'wears' | 'legs' | 'below'>;
 export const OUTFITS: Outfit[] = [
-  { top: '#c9694f', wears: 'sweater', legs: '#3f4a5e', below: 'jeans' }, { top: '#e4c06a', wears: 'tee', legs: '#6b7f5a', below: 'shorts' }, { top: '#6f8fb0', wears: 'sweater', legs: '#8a6a4f', below: 'jeans' },
-  { top: '#7d9a68', wears: 'tee', legs: '#c9b48c', below: 'shorts' }, { top: '#a9718c', wears: 'tee', legs: '#39465c', below: 'jeans' }, { top: '#efe6d4', wears: 'sweater', legs: '#5a6f5f', below: 'jeans' },
-  { top: '#d98a4a', wears: 'tee', legs: '#4a5a78', below: 'jeans' }, { top: '#3f7f8c', wears: 'tee', legs: '#3b4d6b', below: 'jeans' },
+  { top: '#e0663f', wears: 'jacket', legs: '#2c3344', below: 'jeans' }, { top: '#eab13c', wears: 'tee', legs: '#4a6654', below: 'shorts' }, { top: '#4f68ad', wears: 'hoodie', legs: '#74604a', below: 'jeans' },
+  { top: '#6fa35c', wears: 'jacket', legs: '#d3bd90', below: 'shorts' }, { top: '#d6678a', wears: 'tee', legs: '#35507c', below: 'jeans' }, { top: '#f3e8d2', wears: 'sweater', legs: '#4a6654', below: 'jeans' },
+  { top: '#c74a3a', wears: 'hoodie', legs: '#2c3344', below: 'shorts' }, { top: '#2f8a96', wears: 'hoodie', legs: '#35507c', below: 'jeans' },
 ];
 
 /**
