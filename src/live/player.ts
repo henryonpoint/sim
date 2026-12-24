@@ -1,5 +1,5 @@
 import type { Act } from './body';
-import { Box3, DoubleSide, Line3, Matrix4, PerspectiveCamera, Ray, Vector3, type BufferGeometry, type Side } from 'three/webgpu';
+import { Box3, DoubleSide, Euler, Line3, Matrix4, PerspectiveCamera, Ray, Vector3, type BufferGeometry, type Side } from 'three/webgpu';
 import { MeshBVH } from 'three-mesh-bvh';
 import { hitBox } from './things';
 
@@ -58,6 +58,8 @@ export class Player {
   /** How far the camera hangs behind, meters. 0 looks through the player's own eyes. */
   boom = 0;
   private reach = 0;
+  /** How far it has moved over to the right, where there is no room behind. */
+  private over = 0;
   /** Height of the ground underfoot, smoothed over steps. */
   get ground(): number { return this.smoothY; }
   /** The body shows only when the camera is far enough back to see it. */
@@ -267,6 +269,32 @@ export class Player {
     );
   }
 
+  /** How far back the camera can go from here. */
+  private room(p: Vector3, back: Vector3): number {
+    let free = this.boom;
+    const ray = new Ray(p, back);
+    const hit = this.meet(ray, 2, 0, free + 0.25);
+    if (hit) free = Math.max(0, hit.distance - 0.22);
+    for (const b of this.boxes) {
+      if (b.thin || (b.solid && !b.solid())) continue;
+      const d = hitBox(ray, b);
+      if (d !== null) free = Math.min(free, Math.max(0, d - 0.2));
+    }
+    return free;
+  }
+  /** While the player is being looked at, the camera stays right in front. */
+  posing = false;
+  /** Turns the view to where the camera has the most room, if it has too little here. */
+  pose(): void {
+    this.boom = Math.max(this.boom, 2.6);
+    const p = this.eyePosition();
+    const of = (yaw: number) => this.room(p, new Vector3(0.12, 0.06, 1).normalize().applyEuler(new Euler(0, yaw, 0, 'YXZ')));
+    let [best, most] = [this.yaw, of(this.yaw)];
+    for (let i = 1; i < 12 && most < 2.4; i++) { const yaw = this.yaw + (i * Math.PI) / 6; const r = of(yaw); if (r > most + 0.1) { best = yaw; most = r; } }
+    this.yaw = best;
+    this.pitch = -0.06;
+  }
+
   /** Where the player's eyes are, whatever the camera does. */
   readonly eyes = new Vector3();
 
@@ -279,22 +307,28 @@ export class Player {
     }
     this.eyes.copy(p);
     camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
-    if (this.boom <= 0 && this.reach < 0.02) { this.reach = 0; camera.position.copy(p); return; }
+    if (this.boom <= 0 && this.reach < 0.02) { this.reach = this.over = 0; camera.position.copy(p); return; }
     // Behind and a touch to the right, pulled in where a wall or ceiling is in the way.
     const back = new Vector3(0.12, 0.06, 1).normalize().applyEuler(camera.rotation);
-    let free = this.boom;
-    if (free > 0) {
-      const ray = new Ray(p, back);
-      const hit = this.meet(ray, 2, 0, free + 0.25);
-      if (hit) free = Math.max(0, hit.distance - 0.22);
-      for (const b of this.boxes) {
-        if (b.thin || (b.solid && !b.solid())) continue;
-        const d = hitBox(ray, b);
-        if (d !== null) free = Math.min(free, Math.max(0, d - 0.2));
-      }
-    }
+    const free = this.boom > 0 ? this.room(p, back) : 0;
     // In at once, so the camera never sits inside a wall; back out gently.
     this.reach = free < this.reach ? (this.boom > 0 ? free : this.reach + (free - this.reach) * (1 - Math.exp(-dt * 14))) : this.reach + (free - this.reach) * (1 - Math.exp(-dt * 5));
     camera.position.copy(p).addScaledVector(back, this.reach);
+    // With a wall close behind, it looks over the shoulder instead of at the back of the head.
+    let over = this.boom > 0 && !this.posing ? 0.46 * Math.min(1, camera.aspect * 0.9) * Math.min(1, Math.max(0, (2 - this.reach) / 1.1)) * Math.min(1, this.reach / 0.5) : 0;
+    if (over > 0.01) {
+      const ray = new Ray(camera.position, new Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw)));
+      const hit = this.meet(ray, 2, 0, over + 0.25);
+      if (hit) over = Math.max(0, hit.distance - 0.24);
+      for (const b of this.boxes) {
+        if (b.thin || (b.solid && !b.solid())) continue;
+        const d = hitBox(ray, b);
+        if (d !== null) over = Math.min(over, Math.max(0, d - 0.2));
+      }
+    }
+    this.over = over < this.over ? over : this.over + (over - this.over) * (1 - Math.exp(-dt * 5));
+    camera.position.x += Math.cos(this.yaw) * this.over;
+    camera.position.z -= Math.sin(this.yaw) * this.over;
+    camera.position.y += this.over * 0.2;
   }
 }

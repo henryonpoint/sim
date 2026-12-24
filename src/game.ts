@@ -1330,6 +1330,9 @@ export class Game {
     else if (!this.fixedCamera) {
       if (ui.phase === 'playing' && !this.away) player.update(dt, this.controls.read());
       // On an upright phone the back of the head would fill the car, so there one looks through their eyes.
+      const posing = ui.panel === 'you' && !player.rest && !this.wheel.car;
+      if (posing && !player.posing) player.pose();
+      player.posing = posing;
       player.boom = ui.settings.third && ui.phase === 'playing' && !player.flying && !(this.cab && engine.camera.aspect < 1) ? this.back : 0;
       player.apply(engine.camera, dt);
     }

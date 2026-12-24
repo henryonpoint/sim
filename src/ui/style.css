@@ -59,6 +59,7 @@ input[type='range'] { width: 100%; height: 22px; accent-color: var(--accent); cu
 .panel header { display: flex; justify-content: space-between; align-items: center; }
 .panel h3 { font-size: 1.1em; font-weight: 600; }
 .text { color: var(--accent); font-weight: 560; padding: 4px 0; justify-self: start; }
+body:has(.panel.you) .prompt { display: none; }
 .you-tabs { display: flex; gap: 6px; }
 .you-tabs button { padding: 6px 12px; border-radius: 999px; }
 .you-tabs button[aria-pressed='true'] { background: var(--accent); color: #fff; }
@@ -179,6 +180,10 @@ select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid v
   /* Two buttons in a row; the third goes below, clear of the choice of modes. */
   .corner { right: 10px; top: 10px; width: 94px; flex-wrap: wrap; justify-content: flex-end; }
   .corner [aria-label='Choose who you are'] { order: 1; }
+  /* Faces go sideways in one low row, so the person being chosen stays in view. */
+  .panel.you { left: 10px; right: 10px; top: 62px; width: auto; padding: 10px 14px; gap: 8px; }
+  .you header { padding-left: 2px; }
+  .you-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 62px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 4px 14px; }
   .home { max-width: 130px; min-width: 0; overflow: hidden; }
   .home strong, .home span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .modes button { padding: 0 12px; }
