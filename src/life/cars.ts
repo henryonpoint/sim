@@ -163,6 +163,7 @@ export class CarView {
 
   private readonly m = new Matrix4();
   private readonly k = new Matrix4();
+  private readonly w = new Matrix4();
   private readonly q = new Quaternion();
   private readonly e = new Euler(0, 0, 0, 'YXZ');
   private readonly v = new Vector3();
@@ -190,18 +191,22 @@ export class CarView {
       if (far > 260 ** 2) continue;
       const b = this.bodies.get(c.kind)!;
       // A little bounce when it brakes or pulls away.
-      m.compose(v.set(c.x, 0.05, c.z), q.setFromEuler(e.set(c.pitch, c.yaw, 0)), s.set(1, 1, 1));
+      m.compose(v.set(c.x, 0.05 + (c.y ?? 0), c.z), q.setFromEuler(e.set(c.pitch, c.yaw, c.lean ?? 0)), s.set(1, 1, 1));
       const i = b.mesh.count++;
       b.mesh.setMatrixAt(i, m);
       this.color.set(c.color);
       b.paint.setXYZW(i, this.color.r, this.color.g, this.color.b, c.id >= 1000 ? -1 : +c.braking);
-      m.compose(v, q.setFromEuler(e.set(0, c.yaw, 0)), s);
+      const own = c.y !== undefined;
+      m.compose(v, q.setFromEuler(own ? e : e.set(0, c.yaw, 0)), s);
       if (far < 110 ** 2) for (const z of size.axles) for (const x of [-1, 1]) {
-        k.makeRotationX(-c.roll).scale(this.v.set(0.2, size.wheel, size.wheel)).setPosition(x * (size.width / 2 - 0.06), size.wheel, z).premultiply(m);
+        k.makeRotationX(-c.roll);
+        // Front wheels turn with the steering.
+        if (c.steer && z < 0) k.premultiply(this.w.makeRotationY(-c.steer));
+        k.scale(this.v.set(0.2, size.wheel, size.wheel)).setPosition(x * (size.width / 2 - 0.06), size.wheel, z).premultiply(m);
         this.wheels.setMatrixAt(this.wheels.count++, k);
       }
       if (far < 150 ** 2) {
-        k.compose(v.set(c.x - (sun.x / flat) * cast, 0.066, c.z - (sun.z / flat) * cast), q, s.set(size.width + 0.55 + cast, 1, size.length + 0.5 + cast));
+        k.compose(v.set(c.x - (sun.x / flat) * cast, 0.066 + (c.y ?? 0), c.z - (sun.z / flat) * cast), q, s.set(size.width + 0.55 + cast, 1, size.length + 0.5 + cast));
         this.shade.setMatrixAt(this.shade.count++, k);
         s.set(1, 1, 1);
         if (dusk > 0.05 && c.id < 1000) { k.makeTranslation(0, 0.02, -size.length / 2 + 0.2).premultiply(m); this.beams.setMatrixAt(this.beams.count++, k); }

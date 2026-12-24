@@ -36,6 +36,7 @@ export function MapView({ game }: { game: Game }) {
       const close = Math.abs(at.n2![0] - at.n1![0]) > CLOSE;
       const rank = (k: string): number => {
         if (k === chosen.current) return 0;
+        if (k === 'car') return 0.5;
         if (k === hood.town.here) return 1;
         const name = k.split('/');
         if (name[1]) return name[1] === '0' ? 2 : 7;
@@ -101,6 +102,7 @@ export function MapView({ game }: { game: Game }) {
   }, [game]);
 
   const plot = picked ? hood.plot(picked) : null;
+  const driving = useUi((u) => !!u.drive);
   const run = (job: Promise<unknown>) => { setBusy(true); void job.catch(console.error).finally(() => setBusy(false)); };
   return (
     <>
@@ -112,6 +114,7 @@ export function MapView({ game }: { game: Game }) {
             {hood.shortOf(p)}
           </button>
         ))}
+        <span ref={sign('car')} className="sign-car">{driving ? 'You' : 'Your car'}</span>
         {STREETS.flatMap((q) => [0, 1, 2].map((i) => <span key={`${q.id}/${i}`} ref={sign(`${q.id}/${i}`)} className="sign-street" aria-hidden={i > 0}>{q.name}</span>))}
       </div>
       {!plot && !moving && <div className="card town" >

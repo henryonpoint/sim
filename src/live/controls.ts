@@ -15,6 +15,10 @@ export class Controls {
   onLock: (locked: boolean) => void = () => {};
   /** Off while something else owns the pointer, such as the plan. */
   active = true;
+  /** Held buttons of the touch interface, at the wheel. */
+  hand = false;
+  hooting = false;
+  get horn(): boolean { return this.hooting || this.keys.has('KeyH'); }
   /** Joystick from the touch interface. */
   stick = { x: 0, y: 0 };
   private drag: { id: number; x: number; y: number; moved: number; touch: boolean } | null = null;

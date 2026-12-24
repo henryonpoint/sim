@@ -1,12 +1,13 @@
 import type { Look } from '../live/body';
-import type { Someone, Turns } from './traffic';
+import { gapTo, SIZES, type InTheWay, type Someone, type Turns } from './traffic';
 import { CURB, facing, footing, HALF_WALK, HALF_ZEBRA, yawOf, type Drive, type Walk, type Ways } from './ways';
-import { STREETS } from '../model/city';
+import { AVENUES, STREETS } from '../model/city';
+import { STREET } from '../model/town';
 import type { Vec2 } from '../model/types';
 
 /** What the body is doing, as far as the picture needs to know. */
 export type Doing = 'walk' | 'stand' | 'talk' | 'wave' | 'sit';
-type State = 'stroll' | 'wait' | 'look' | 'meet' | 'chat' | 'toSeat' | 'seated' | 'rise';
+type State = 'stroll' | 'wait' | 'look' | 'meet' | 'chat' | 'toSeat' | 'seated' | 'rise' | 'dodge';
 
 /** A bench beside the sidewalk, looking away from the road. */
 export interface Bench { x: number; z: number; yaw: number; walk: Walk; s: number; side: number; taken: [Person | null, Person | null] }
@@ -77,7 +78,9 @@ const across = (d: Vec2): Vec2 => [-d[1], d[0]];
 const EDGE = HALF_WALK - 0.2;
 const SEAT_AT = 4.93;
 
-export interface Surroundings { me: Someone | null; /** Whether a spot can change without anybody noticing. */ hidden: (x: number, z: number) => boolean; /** How far people are kept around the player. */ range: number }
+/** A car that may come from anywhere, unlike those that keep to their lanes. */
+export interface Danger { x: number; z: number; yaw: number; speed: number; length: number; width: number; horn: boolean }
+export interface Surroundings { car?: Danger | null; /** Cars left standing where people may want to walk. */ left?: InTheWay[]; /** Told when somebody had to jump aside. */ jumped?: (p: Person) => void; me: Someone | null; /** Whether a spot can change without anybody noticing. */ hidden: (x: number, z: number) => boolean; /** How far people are kept around the player. */ range: number }
 
 /** Benches where the grass strip has nothing else on it. `keep` holds lamps, trees and the like. */
 export function layBenches(w: Ways, drives: Drive[], keep: Vec2[], share = 1): Bench[] {
@@ -290,9 +293,68 @@ export class Walkers {
     return best;
   }
 
+  /** Jumps out of the way of a car. True while busy with that; nobody is ever run over. */
+  private dodge(p: Person, dt: number, env: Surroundings): boolean {
+    const car = env.car!;
+    const [f, r] = [facing(car.yaw), across(facing(car.yaw))];
+    const way = car.speed < 0 ? -1 : 1;
+    const [dx, dz] = [p.x - car.x, p.z - car.z];
+    const a = (dx * f[0] + dz * f[1]) * way;
+    const b = dx * r[0] + dz * r[1];
+    const pace = Math.abs(car.speed);
+    const [front, side] = [car.length / 2, car.width / 2];
+    const jumping = p.state === 'dodge';
+    const reach = front + 0.5 + pace * (car.horn ? 1.9 : 1.25);
+    const risk = pace > 0.8 && a > -front - 0.2 && a < reach && Math.abs(b) < side + (jumping ? 0.95 : 0.6);
+    const close = Math.abs(a) < front + 0.34 && Math.abs(b) < side + 0.34;
+    if (!risk && !close && !jumping) return false;
+    if (p.state === 'seated' || p.state === 'rise') return false;
+    if (!jumping) {
+      if (p.friend) this.part(p);
+      if (p.bench) this.free(p);
+      this.turns.done(p);
+      p.state = 'dodge';
+      p.left = 1.3;
+      p.hail = 0;
+      p.says = false;
+      p.goal = [b < 0 ? -1 : 1, 0];
+      if (risk && a < front + pace) env.jumped?.(p);
+    }
+    const to = p.goal[0];
+    if (risk || close) {
+      const go = Math.min(6.2 * dt, 0.5);
+      p.x += r[0] * to * go; p.z += r[1] * to * go;
+      p.left = Math.max(p.left, 0.8);
+      p.speed = 3.2;
+      turnTo(p, yawOf(r[0] * to, r[1] * to), dt, 14);
+      this.do(p, 'walk');
+      this.pace(p, 4 * dt);
+      // The last word: whatever happened, the car never covers anybody.
+      const [ex, ez] = [p.x - car.x, p.z - car.z];
+      const [ea, eb] = [ex * f[0] + ez * f[1], ex * r[0] + ez * r[1]];
+      if (Math.abs(ea) < front + 0.26 && Math.abs(eb) < side + 0.26) {
+        const out = eb < 0 ? -1 : 1;
+        const [da, db] = [front + 0.26 - Math.abs(ea), side + 0.26 - Math.abs(eb)];
+        if (da < db) { const q = ea < 0 ? -1 : 1; p.x += f[0] * q * da; p.z += f[1] * q * da; } else { p.x += r[0] * out * db; p.z += r[1] * out * db; }
+      }
+    } else {
+      p.speed = 0;
+      turnTo(p, yawOf(car.x - p.x, car.z - p.z), dt, 9);
+      this.do(p, p.left < 0.9 && p.id % 2 ? 'wave' : 'stand');
+      if ((p.left -= dt) < 0) { p.state = 'stroll'; p.stuck = 0; p.rest = 10; this.back(p); }
+    }
+    // A hop that comes down where the feet belong.
+    const road = STREETS.some((s) => Math.abs(p.z - s.z) < STREET.road) && Math.abs(p.x) < AVENUES[1]!.x || AVENUES.some((q) => Math.abs(p.x - q.x) < STREET.road);
+    const y = (road ? 0.05 : 0.11) + (risk ? 0.2 * Math.abs(Math.sin(p.since * 9)) : 0);
+    p.y += (y - p.y) * (1 - Math.exp(-dt * 16));
+    return true;
+  }
+
   private live(p: Person, dt: number, env: Surroundings): void {
     p.since += dt;
     p.rest -= dt;
+    if (env.car && Math.abs(p.x - env.car.x) + Math.abs(p.z - env.car.z) < 60 && this.dodge(p, dt, env)) return;
+    if (p.state === 'dodge') { p.state = 'stroll'; this.back(p); }
     p.gaze = null;
     const me = env.me;
     const far = me ? Math.hypot(me.x - p.x, me.z - p.z) : Infinity;
@@ -385,6 +447,8 @@ export class Walkers {
     const r = across(d);
     const { zebra, length } = p.walk;
     const me = env.me;
+    // A car stands right across the way: they go somewhere else.
+    if (env.left && p.stuck < 1 && env.left.some((o) => { const g = gapTo(o, SIZES[o.kind], p.x, p.z); return g < 1.4 && gapTo(o, SIZES[o.kind], p.x + d[0], p.z + d[1]) < Math.min(g, 0.35); })) { this.turnBack(p); return; }
 
     // Room to pass: look at everyone ahead, then pick the clearest line.
     let want = p.habit;

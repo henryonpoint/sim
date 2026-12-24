@@ -81,6 +81,14 @@ export class Player {
     return best;
   }
 
+  /** Whether a box standing here, turned by `yaw`, runs into something solid on the open lot. */
+  hits(x: number, z: number, yaw: number, y: number, size: { width: number; height: number; length: number }): boolean {
+    const [w, l] = [size.width / 2 - 0.08, size.length / 2 - 0.08];
+    return !!this.bvh?.intersectsBox(new Box3(new Vector3(-w, 0.42, -l), new Vector3(w, size.height - 0.1, l)), new Matrix4().makeRotationY(yaw).setPosition(x, y, z));
+  }
+  /** The solid shape of the open lot. */
+  get solid(): BufferGeometry | null { return this.bvh?.geometry ?? null; }
+
   place(x: number, z: number, yaw: number, y = 2): void {
     this.feet.set(x, y, z);
     this.yaw = this.facing = yaw;

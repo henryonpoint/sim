@@ -1,4 +1,5 @@
-import { along, onLane, onTurn, STOP, BOX, type Bay, type Lane, type Spot, type Turn, type Ways } from './ways';
+import { LANE } from '../model/city';
+import { along, facing, PARK, yawOf, type Drive, onLane, onTurn, STOP, BOX, type Bay, type Lane, type Spot, type Turn, type Ways } from './ways';
 
 /**
  * Cars that drive themselves. A car is plain data (where it is, where it points,
@@ -31,7 +32,15 @@ export interface Car extends Spot {
   hurry: number;
   goes: boolean;
   still: number;
+  /** Behind a car of the player's that stands in the road. */
+  held?: boolean;
+  /** Set once somebody has driven it: its height, its lean to the side and the turn of its front wheels. */
+  y?: number;
+  lean?: number;
+  steer?: number;
 }
+/** A car that does not follow the lanes, such as the player's own. */
+export type InTheWay = Pick<Car, 'kind' | 'x' | 'z' | 'yaw' | 'speed'>;
 /** Somebody a car has to stop for. */
 export interface Someone { x: number; z: number; vx: number; vz: number }
 
@@ -78,6 +87,20 @@ const COLORS = ['#c8644f', '#e0b04c', '#5f8fa6', '#7fa06a', '#e9e2d2', '#8c7aa8'
 const MIX: CarKind[] = ['pip', 'wagon', 'cab', 'pip', 'van', 'pickup', 'wagon', 'bus', 'pip', 'cab', 'van', 'pickup'];
 export const paintOf = (kind: CarKind, k: number): string => (kind === 'cab' ? '#7cc3b2' : kind === 'bus' ? '#e58f5a' : COLORS[Math.floor(k * COLORS.length) % COLORS.length]!);
 
+/** Whether two cars standing like this would touch, with `room` to spare. */
+export function touching(a: Spot & { kind: CarKind }, b: Spot & { kind: CarKind }, room = 0): boolean {
+  const corners = (c: Spot & { kind: CarKind }) => {
+    const [s, k, w, l] = [Math.sin(c.yaw), Math.cos(c.yaw), SIZES[c.kind].width / 2 + room / 2, SIZES[c.kind].length / 2 + room / 2];
+    return [[-w, -l], [w, -l], [w, l], [-w, l]].map(([x, z]) => [c.x + k * x! + s * z!, c.z - s * x! + k * z!] as const);
+  };
+  const [p, q] = [corners(a), corners(b)];
+  return [a.yaw, a.yaw + Math.PI / 2, b.yaw, b.yaw + Math.PI / 2].every((t) => {
+    const on = (l: typeof p) => l.map(([x, z]) => x * Math.cos(t) - z * Math.sin(t));
+    const [m, n] = [on(p), on(q)];
+    return Math.max(...m) > Math.min(...n) && Math.max(...n) > Math.min(...m);
+  });
+}
+
 /** Somebody's body plus the room a driver leaves beside it. */
 const BESIDE = 0.8;
 /** A car never comes closer to anyone than this by its own doing. */
@@ -88,6 +111,8 @@ const SLOW = 2.6;
 export class Traffic {
   readonly cars: Car[] = [];
   parked: Car[] = [];
+  /** Cars the player has driven, wherever they were left. */
+  own: Car[] = [];
 
   constructor(private readonly ways: Ways, readonly turns: Turns, private readonly rnd: () => number, many: number) {
     for (let i = 0; i < many; i++) {
@@ -110,13 +135,29 @@ export class Traffic {
     });
   }
 
+  /** Room at the curb for a car, as near as can be to a spot: clear of crossings, driveways and other cars. */
+  curb(kind: CarKind, near: { x: number; z: number }, drives: Drive[], self?: Car): Spot | null {
+    let best: Spot | null = null;
+    let least = Infinity;
+    const others = [...this.parked, ...this.own].filter((c) => c !== self);
+    for (const l of this.ways.lanes) for (let s = STOP + 7; s < l.length - STOP - 7; s += 1.5) {
+      const [x, z] = [l.from[0] + l.dir[0] * s - l.dir[1] * (PARK - LANE), l.from[1] + l.dir[1] * s + l.dir[0] * (PARK - LANE)];
+      const d = Math.hypot(x - near.x, z - near.z);
+      if (d >= least || drives.some((q) => q.street === l.street && q.south === l.dir[0] > 0 && Math.abs(q.x - x) < q.width / 2 + SIZES[kind].length / 2 + 0.8)) continue;
+      const at = { x, z, yaw: yawOf(l.dir[0], l.dir[1]) };
+      if (others.some((o) => touching({ ...at, kind }, o, 1.2))) continue;
+      best = at; least = d;
+    }
+    return best;
+  }
+
   /** Puts a car on the road where there is room and `fits` agrees. */
   private enter(c: Car, fits: (x: number, z: number) => boolean): boolean {
     for (let k = 0; k < 12; k++) {
       const lane = this.ways.lanes[Math.floor(this.rnd() * this.ways.lanes.length)]!;
       const s = 14 + this.rnd() * (lane.length - 44);
       const at = onLane(lane, s);
-      if (!fits(at.x, at.z) || this.cars.some((o) => !o.off && Math.hypot(o.x - at.x, o.z - at.z) < 16)) continue;
+      if (!fits(at.x, at.z) || this.cars.some((o) => !o.off && Math.hypot(o.x - at.x, o.z - at.z) < 16) || this.own.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 22)) continue;
       Object.assign(c, at, { lane, s, speed: lane.speed * 0.8, off: false, goes: false, still: 0, next: this.choose(lane) });
       return true;
     }
@@ -133,7 +174,36 @@ export class Traffic {
 
   private spot(c: Car, s: number): Spot { return s <= c.lane.length ? onLane(c.lane, s) : onTurn(c.next, s - c.lane.length); }
 
+  private readonly passing = new Map<Car, { lane: Lane; at: { s: number; k: number } }>();
+  /** Traffic eases over for a car the player left at the curb, as it does for all others there. */
+  private ease(dt: number): void {
+    for (const c of this.own) {
+      let found: { lane: Lane; s: number } | null = null;
+      if (Math.abs(c.speed) < 0.1) for (const lane of this.ways.lanes) {
+        const [dx, dz] = [c.x - lane.from[0], c.z - lane.from[1]];
+        const s = dx * lane.dir[0] + dz * lane.dir[1];
+        const out = dz * lane.dir[0] - dx * lane.dir[1];
+        const turn = Math.abs(Math.sin(c.yaw - yawOf(lane.dir[0], lane.dir[1])));
+        const inner = out - SIZES[c.kind].width / 2 - (turn * SIZES[c.kind].length) / 2;
+        if (s > 9 && s < lane.length - 9 && inner > 0.1 && inner < 1.05) found = { lane, s };
+      }
+      const had = this.passing.get(c);
+      if (found && (!had || had.lane !== found.lane || Math.abs(had.at.s - found.s) > 0.5)) {
+        if (had) had.lane.left = had.lane.left.filter((q) => q !== had.at);
+        const at = { s: found.s, k: 0 };
+        found.lane.left.push(at);
+        this.passing.set(c, { lane: found.lane, at });
+      }
+    }
+    for (const [c, p] of this.passing) {
+      const stays = this.own.includes(c) && Math.abs(c.speed) < 0.1;
+      p.at.k = Math.max(0, Math.min(1, p.at.k + (stays ? dt : -dt) / 2.5));
+      if (!stays && !p.at.k) { p.lane.left = p.lane.left.filter((q) => q !== p.at); this.passing.delete(c); }
+    }
+  }
+
   tick(dt: number, people: Someone[]): void {
+    if (this.own.length || this.passing.size) this.ease(dt);
     for (const c of this.cars) if (!c.off) this.drive(c, dt, people);
   }
 
@@ -174,6 +244,7 @@ export class Traffic {
     }
     // One that was let through but is held up before the line gives its turn away.
     c.still = c.speed < 0.1 ? c.still + dt : 0;
+    c.held = false;
     if (c.goes && c.still > 5 && nose < line + 0.3) { c.goes = false; c.still = 0; this.turns.done(c); }
 
     for (const p of people) {
@@ -186,6 +257,21 @@ export class Traffic {
       }
     }
 
+    // Cars that keep to no lane, wherever they are and will be in a moment.
+    for (const o of this.own) {
+      if ((o.x - c.x) ** 2 + (o.z - c.z) ** 2 > 32 ** 2) continue;
+      const f = facing(o.yaw);
+      const soon = { ...o, x: o.x + f[0] * o.speed * 0.6, z: o.z + f[1] * o.speed * 0.6 };
+      for (let d = 0; d < 24; d += 0.8) {
+        const q = along(lane, next, nose + d);
+        if (gapTo(o, SIZES[o.kind], q.x, q.z) >= width / 2 + 0.1 && gapTo(soon, SIZES[o.kind], q.x, q.z) >= width / 2 + 0.1) continue;
+        const g = facing(q.yaw);
+        behind(Math.max(0.05, d), Math.max(0, (f[0] * g[0] + f[1] * g[1]) * o.speed), 1.6);
+        if (d < 4) c.held = Math.abs(o.speed) < 0.3;
+        break;
+      }
+    }
+
     push = Math.max(-9, push);
     const was = c.speed;
     c.speed = Math.max(0, c.speed + push * dt);
@@ -194,6 +280,7 @@ export class Traffic {
     let at = this.spot(c, s);
     // The last word: a car stands still rather than come any closer to somebody.
     if (c.speed > 0 && people.some((p) => { const now = gapTo(at, SIZES[c.kind], p.x, p.z); return now < TOUCH && now < gapTo(c, SIZES[c.kind], p.x, p.z) - 1e-6; })) { c.speed = 0; s = c.s; at = c; }
+    if (c.speed > 0 && this.own.some((o) => touching({ ...at, kind: c.kind }, o, 0.1) && !touching(c, o) && gapTo(o, SIZES[o.kind], at.x, at.z) < gapTo(o, SIZES[o.kind], c.x, c.z))) { c.speed = 0; s = c.s; at = c; }
     c.roll += (s - c.s) / SIZES[c.kind].wheel;
     c.pitch += (Math.max(-3, Math.min(2.5, (c.speed - was) / dt)) * 0.011 - c.pitch) * (1 - Math.exp(-dt * 7));
     c.braking = push < -0.5 || c.speed < 0.3;

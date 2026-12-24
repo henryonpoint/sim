@@ -21,6 +21,9 @@ import { hue } from './world/facade';
 import { hitBox, type Usable } from './live/things';
 import { ITEMS } from './catalog/items';
 import { loadLot } from './model/lot';
+import { Wheel } from './drive/wheel';
+import type { Still } from './drive/physics';
+import type { Car, CarKind } from './life/traffic';
 import { EDGE, STREETS, type Zone } from './model/city';
 import { drawnFrom, frameOf, placeName, plotAt, siteOf, toLot, toTown, type Frame, type Plot } from './model/town';
 import { contains, interiorPoint, segmentDistance, type DetectedRoom } from './model/rooms';
@@ -52,6 +55,9 @@ const SLOW = 'simulation.slow';
 
 const breathe = () => new Promise<void>((r) => setTimeout(r));
 
+/** What each kind of car is called. */
+export const CARS: Record<CarKind, string> = { pip: 'little car', wagon: 'wagon', van: 'camper van', pickup: 'pickup', cab: 'taxi', bus: 'bus' };
+
 /** Ties the document, the simulation, the renderer and the player together. */
 export class Game {
   readonly engine: Engine;
@@ -70,6 +76,8 @@ export class Game {
   readonly hood = new Neighborhood(homes, fromTemplate, TEMPLATE_NAMES);
   streets!: TownView;
   life!: Life;
+  /** The player at the wheel of a car. */
+  wheel!: Wheel;
   private frameAt: Frame = { x: 0, z: 0, turn: 0 };
   private saving = 0;
   private stale = false;
@@ -215,6 +223,8 @@ export class Game {
     if (!this.written && !this.query.has('template')) await this.save();
     this.streets = new TownView(engine, this.grounds.oakLeaves);
     this.life = new Life({ quality: engine.quality.name, sun: () => engine.sunFrom, dusk: () => this.streets.dusk, exposure: () => engine.exposure.value, sunny: (at) => this.player.clear(at, engine.sunFrom) });
+    this.wheel = new Wheel({ life: this.life, frame: () => this.frameAt, stills: (x, z, held) => this.stills(x, z, held) });
+    this.life.onHonk = (kind, far) => this.wheel.sound.honk(kind, far);
     this.streets.group.add(this.life.group);
     this.settle();
 
@@ -392,6 +402,7 @@ export class Game {
   }
   /** Closes the door behind the player: from here on nothing changes in the open home. */
   private leave(name: string): void {
+    this.getOut();
     this.away = this.editor.history.frozen = true;
     useUi.getState().set({ moving: name, prompt: '', panel: 'none' });
   }
@@ -472,6 +483,7 @@ export class Game {
     this.streets.pave(this.hood.here, this.lot, this.frameAt);
     this.streets.stand(this.hood.town, this.frameAt);
     this.life.lay(this.streets.drives, this.streets.posts);
+    if (!this.query.has('nocar')) this.wheel.restore();
     this.player.around = this.streets.around(this.player.feet, true) ?? [];
     this.grounds.settle(this.frameAt);
     const [a, b] = [toLot(this.frameAt, [-EDGE.x, EDGE.north]), toLot(this.frameAt, [EDGE.x, EDGE.south])];
@@ -556,7 +568,7 @@ export class Game {
         const { yaw, pitch } = player;
         player.place(x, z, yaw + (turned ? Math.PI : 0), Math.max(0.6, player.feet.y + 0.3));
         player.pitch = pitch;
-      } else this.arrive();
+      } else { this.arrive(); this.wheel.fetch(this.standing); }
       player.around = this.streets.around(player.feet, true) ?? [];
       if (then === 'build') this.build();
       await this.brighten();
@@ -576,6 +588,7 @@ export class Game {
 
   /** On the front walk, looking at the house. */
   private arrive(): void {
+    this.getOut();
     this.player.flying = false;
     this.player.place(0.4, this.lot.size[1] / 2 - 1.6, 0, 1.2);
     this.player.pitch = 0.02;
@@ -600,6 +613,7 @@ export class Game {
   openMap(): void {
     if (this.mapping || this.away || this.fixedCamera) return;
     if (this.building) this.leavePlan();
+    this.wheel.pause();
     this.controls.free();
     this.player.stand();
     this.mapping = true;
@@ -659,7 +673,9 @@ export class Game {
   /** Where each plot shows on the screen, and the name of each street at its middle and both ends. */
   signs(w: number, h: number): Record<string, Vec2> {
     const at = (p: Vec2, height: number) => this.overview.screen(this.engine.camera, w, h, toLot(this.frameAt, p), height);
+    const car = this.wheel.car ?? this.wheel.last;
     return Object.fromEntries([
+      ...(car ? [['car', at([car.x, car.z], 2)] as const] : []),
       ...this.hood.town.plots.map((p) => [p.id, at(p.at, p.home ? 7 : 1)] as const),
       ...STREETS.flatMap((s) => [0, -63, 63].map((x, i) => [`${s.id}/${i}`, at([x, s.z], 0)] as const)),
     ]);
@@ -704,6 +720,7 @@ export class Game {
     if (this.building || this.fixedCamera) return;
     if (this.mapping) this.closeMap(false);
     const { clock, engine, player } = this;
+    this.getOut();
     this.controls.free();
     player.stand();
     this.deeds.clear();
@@ -905,6 +922,7 @@ export class Game {
     parts.forEach((p) => p.dispose());
     this.player.boxes = [...this.house.doors.flatMap((d) => d.leaves.map((l) => ({ matrix: l.group.matrixWorld, center: l.usable.box.center, size: l.usable.box.size, solid: () => d.swing.value < 0.04 && d.swing.target === 0 }))), ...this.house.lifts.flatMap((l) => l.solids), ...this.life.blockers()];
     this.player.decks = this.house.lifts.map((l) => l.deck);
+    this.wheel.clear((...a) => this.player.hits(...a));
   }
 
   /** Stands the player somewhere sensible: the chosen room, the middle of the view, or the front lawn. */
@@ -949,10 +967,11 @@ export class Game {
   private wire(): void {
     const { controls, player } = this;
     const ui = useUi.getState();
-    controls.onLook = (dx, dy) => player.look(dx, dy);
+    controls.onLook = (dx, dy) => (this.wheel.car ? this.wheel.look(dx, dy) : player.look(dx, dy));
     controls.onZoom = (steps) => {
       if (this.building || this.mapping || useUi.getState().phase !== 'playing') return;
       const { settings, setting } = useUi.getState();
+      if (this.wheel.car) return this.wheel.zoom(steps);
       if (this.cab) { this.chooseFloor(this.cab.pick - steps); return; }
       if (!settings.third) { if (steps > 0) { this.back = 1.2; setting({ third: true }); } return; }
       this.back = Math.min(7, this.back * (steps > 0 ? 1.18 : 0.85));
@@ -967,21 +986,23 @@ export class Game {
       if (a === 'build') setTimeout(() => this.build());
       if (a === 'use') this.use();
       if (a === 'view') this.toggleView();
-      if (a === 'fly') player.flying = !player.flying;
+      if (a === 'fly' && !this.wheel.car) player.flying = !player.flying;
       if (a === 'overlay') ui.set({ overlay: !useUi.getState().overlay });
-      if (a === 'hide') ui.set({ hidden: !useUi.getState().hidden });
+      if (a === 'hide' && !this.wheel.car) ui.set({ hidden: !useUi.getState().hidden });
     };
     addEventListener('resize', () => this.engine.resize());
     const apply = (s: Settings) => {
       player.eyeHeight = s.eyeHeight;
       player.headBob = s.headBob;
       controls.sensitivity = s.sensitivity;
+      this.wheel.sound.on = s.sound;
       this.engine.exposureBias = s.brightness;
-      if (!this.fixedCamera && !this.building && !this.mapping && this.engine.camera.fov !== s.fov) { this.engine.camera.fov = s.fov; this.engine.camera.updateProjectionMatrix(); }
+      if (!this.fixedCamera && !this.building && !this.mapping && !this.wheel.car && this.engine.camera.fov !== s.fov) { this.engine.camera.fov = s.fov; this.engine.camera.updateProjectionMatrix(); }
     };
     apply(ui.settings);
     addEventListener('visibilitychange', () => { if (document.hidden && this.saving) void this.save(); });
-    addEventListener('pagehide', () => { if (useEdit.getState().saved !== 'saved') { draft.keep({ ...this.home, changed: Date.now(), doc: this.lot }); lastHome.set(this.home.id); } });
+    addEventListener('visibilitychange', () => { this.wheel.sound.rest(document.hidden); if (document.hidden && this.wheel.car) this.wheel.keep(); });
+    addEventListener('pagehide', () => { if (this.wheel.car) this.wheel.keep(); if (useEdit.getState().saved !== 'saved') { draft.keep({ ...this.home, changed: Date.now(), doc: this.lot }); lastHome.set(this.home.id); } });
     let quality = ui.settings.quality;
     useUi.subscribe((s) => {
       apply(s.settings);
@@ -1000,14 +1021,85 @@ export class Game {
   setHour(h: number): void { this.clock.hour = h; useUi.getState().set({ hour: h }); }
   setSpeed(s: number): void { this.clock.speed = s; useUi.getState().set({ speed: s }); }
   use(): void {
-    if (this.player.rest) this.player.stand();
+    if (this.wheel.car) this.wheel.ask();
+    else if (this.player.rest) this.player.stand();
     else if (this.cab) this.chooseFloor(this.cab.pick, true);
     else if (this.aimed) this.aimed.use('player');
     else if (this.deeds.hungry) this.deeds.eat();
+    else if (this.ride) void this.getIn(this.ride);
     else if (this.life.near(this.standing)) this.life.hello(this.standing);
     else if (this.next) void this.go(this.next, 'spot');
     else this.deeds.eat();
   }
+
+  /* ——— Driving ——— */
+  /** The car within reach. */
+  private ride: Car | null = null;
+  private starting = false;
+  private open: { geometry: BufferGeometry; frame: Frame } | null = null;
+  /** What a car near a spot in town may run into: the street, and the open lot. */
+  private *stills(x: number, z: number, held: (key: string) => boolean): Generator<Still> {
+    yield* this.streets.stills(x, z, held);
+    const g = this.player.solid;
+    const { frameAt: f } = this;
+    if (!g || Math.hypot(x - f.x, z - f.z) > (held('lot') ? 90 : 70)) return;
+    if (this.open?.geometry !== g || this.open.frame !== f) this.open = { geometry: g, frame: f };
+    yield { key: 'lot', from: this.open, position: () => {
+      const p = g.getAttribute('position');
+      const at = g.index;
+      const out = new Float32Array((at?.count ?? p.count) * 3);
+      for (let i = 0; i < out.length / 3; i++) { const k = at ? at.getX(i) : i; const [a, b] = toTown(f, [p.getX(k), p.getZ(k)]); out[i * 3] = a; out[i * 3 + 1] = p.getY(k); out[i * 3 + 2] = b; }
+      return out;
+    } };
+  }
+  private async getIn(c: Car): Promise<void> {
+    if (this.starting || this.wheel.car) return;
+    this.starting = true;
+    const { player } = this;
+    try {
+      await this.wheel.enter(c, player.yaw - this.frameAt.turn * Math.PI);
+      // The player may have opened the map or the plan while it was still loading.
+      if (this.building || this.mapping || this.away) this.getOut();
+    } catch (e) { console.warn('Driving could not be loaded', e); this.editor.say('The car would not start: part of the game could not be downloaded. Check your connection and try again'); } finally { this.starting = false; }
+    if (!this.wheel.car) return;
+    this.deeds.clear();
+    player.stand();
+    player.flying = false;
+    player.velocity.set(0, 0, 0);
+    this.aimed = this.next = this.ride = null;
+    useUi.getState().set({ prompt: '', panel: 'none' });
+  }
+  /** Out of the car and onto the feet beside it. */
+  private getOut(): void {
+    const out = this.wheel.exit();
+    if (!out) return;
+    const [x, z] = toLot(this.frameAt, out.at);
+    const { player } = this;
+    player.around = this.streets.around(new Vector3(x, 0, z), true) ?? player.around;
+    player.place(x, z, out.yaw + this.frameAt.turn * Math.PI, out.y + 0.5);
+    this.lens();
+    useUi.getState().set({ drive: null, prompt: '', panel: useUi.getState().panel === 'car' ? 'none' : useUi.getState().panel });
+  }
+  private drive(dt: number): void {
+    const { wheel, player, controls, engine } = this;
+    const ui = useUi.getState();
+    const input = controls.read();
+    wheel.horn = controls.horn;
+    const out = wheel.tick(dt, { gas: Math.max(-1, Math.min(1, input.forward)), steer: Math.max(-1, Math.min(1, input.right)), hand: input.jump || controls.hand });
+    const car = wheel.car!;
+    const [x, z] = toLot(this.frameAt, [car.x, car.z]);
+    player.feet.set(x, car.y ?? 0, z);
+    player.eyes.set(x, (car.y ?? 0) + 1.3, z);
+    player.yaw = player.facing = wheel.view;
+    if (out) { this.getOut(); player.apply(engine.camera, dt); return; }
+    wheel.aim(engine.camera, dt, ui.settings.third, !ui.settings.headBob, ui.settings.fov);
+    const speed = Math.round(Math.abs(car.speed) * 4) / 4;
+    const back = car.speed < -0.4;
+    const d = ui.drive;
+    if (!d || d.speed !== speed || d.back !== back || d.kind !== car.kind || d.color !== car.color) ui.set({ drive: { kind: car.kind, color: car.color, speed, back } });
+  }
+  paintCar(color: string): void { this.wheel.paint(color); }
+  swapCar(kind: CarKind): void { if (!this.wheel.swap(kind)) this.editor.say('Stop the car first'); }
 
   /** How far the camera hangs back in third person. */
   private back = 2.7;
@@ -1039,7 +1131,7 @@ export class Game {
 
   private wearBody(dt: number): void {
     const { me, player } = this;
-    me.visible = !this.building && (player.outside || this.mapping);
+    me.visible = !this.building && !this.wheel.car && (player.outside || this.mapping);
     this.shade.mesh.visible = me.visible && !player.rest;
     if (!me.visible) return;
     // On light settings the simpler figure takes over a few steps from the camera, where the difference cannot be seen.
@@ -1065,8 +1157,11 @@ export class Game {
   /** The neighbor's lot the player walked onto. */
   private next: Plot | null = null;
   private aim(): void {
+    if (this.wheel.car) return;
     const { feet } = this.player;
     const at = plotAt(this.hood.town, toTown(this.frameAt, [feet.x, feet.z]), -0.8);
+    this.ride = this.player.rest || this.player.flying || this.busy ? null : this.life.carNear(this.standing);
+    if (this.ride) this.wheel.warm();
     this.next = at && at.id !== this.hood.town.here && !this.busy ? at : null;
     const { camera } = this.engine;
     const ray = this.ray;
@@ -1096,7 +1191,7 @@ export class Game {
     if (best && best.d > 1.7 && best.u.reach > 3 && this.deeds.hungry) best = null;
     const cab = this.cab;
     this.aimed = cab ? null : best?.u ?? null;
-    const prompt = cab ? (cab.ride.to !== null || cab.pick === cab.ride.at ? '' : `Go to floor ${cab.pick + 1}`) : this.player.rest ? this.deeds.prompt(true) ?? 'Get up' : this.aimed?.prompt() ?? this.deeds.prompt(false) ?? (this.life.near(this.standing) ? 'Say hello' : this.next ? (this.next.home ? `Visit ${this.hood.shortOf(this.next)}` : 'Build on this lot') : '');
+    const prompt = cab ? (cab.ride.to !== null || cab.pick === cab.ride.at ? '' : `Go to floor ${cab.pick + 1}`) : this.player.rest ? this.deeds.prompt(true) ?? 'Get up' : this.aimed?.prompt() ?? this.deeds.prompt(false) ?? (this.ride ? (this.starting ? 'Starting the car' : `Drive the ${CARS[this.ride.kind]}`) : null) ?? (this.life.near(this.standing) ? 'Say hello' : this.next ? (this.next.home ? `Visit ${this.hood.shortOf(this.next)}` : 'Build on this lot') : '');
     if (prompt !== useUi.getState().prompt) useUi.getState().set({ prompt });
   }
 
@@ -1196,14 +1291,15 @@ export class Game {
       this.editor.cam.tick(dt);
       this.editor.cam.target.y = this.editor.floor;
       this.editor.cam.apply(engine.camera);
-    } else if (!this.fixedCamera) {
+    } else if (this.wheel.car && !this.fixedCamera && !this.away) this.drive(dt);
+    else if (!this.fixedCamera) {
       if (ui.phase === 'playing' && !this.away) player.update(dt, this.controls.read());
       // On an upright phone the back of the head would fill the car, so there one looks through their eyes.
       player.boom = ui.settings.third && ui.phase === 'playing' && !player.flying && !(this.cab && engine.camera.aspect < 1) ? this.back : 0;
       player.apply(engine.camera, dt);
     }
     this.streets.look(engine.camera);
-    if (!this.building && !this.away) { const around = this.streets.around(player.feet); if (around) player.around = around; }
+    if (!this.building && !this.away && !this.wheel.car) { const around = this.streets.around(player.feet); if (around) player.around = around; }
     this.wearBody(dt);
     this.deeds.tick(dt, this.me);
     this.govern(dt);
@@ -1213,7 +1309,7 @@ export class Game {
     if (this.turn === 1 || this.building || this.away || this.looked.distanceToSquared(engine.camera.position) > 0.25) this.see();
     this.life.visible = !this.building && !this.fixedCamera && !this.away;
     this.life.quality = engine.quality.name;
-    this.life.tick(dt, this.player.flying ? null : this.standing, clock.hour, engine.camera);
+    this.life.tick(dt, this.player.flying || this.wheel.car ? null : this.standing, clock.hour, engine.camera, this.wheel.car ? { car: this.wheel.car, horn: this.wheel.horn } : null);
     engine.lamps.update(this.building ? this.editor.cam.target : engine.camera.position);
     this.updateFilm(dt);
     engine.camera.updateMatrixWorld();

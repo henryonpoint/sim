@@ -19,7 +19,9 @@ export interface Zebra { id: number; crossing: number; leg: Side }
 export interface Walk { id: number; a: number; b: number; from: Vec2; dir: Vec2; length: number; zebra: Zebra | null; zone: Zone | null; street: string | null }
 export interface Lane { id: number; from: Vec2; dir: Vec2; length: number; street: string; speed: number; start: number; end: number; turns: Turn[];
   /** Cars standing at its curb, measured along the lane. */
-  parked: number[] }
+  parked: number[];
+  /** The same for the player's cars, which come and go: how far traffic has eased over for each, 0 to 1. */
+  left: { s: number; k: number }[] }
 export interface Turn { id: number; crossing: number; to: Lane; way: 'left' | 'right' | 'straight'; length: number; from: Vec2; dir: Vec2; speed: number; zebras: number[];
   /** Turns that may not be driven at the same moment. */
   clash: Set<number> }
@@ -77,7 +79,7 @@ export function buildWays(): Ways {
     const span = Math.hypot(to.at[0] - from.at[0], to.at[1] - from.at[1]);
     const dir: Vec2 = [(to.at[0] - from.at[0]) / span, (to.at[1] - from.at[1]) / span];
     const r = right(dir);
-    w.lanes.push({ id: w.lanes.length, from: [from.at[0] + dir[0] * BOX + r[0] * LANE, from.at[1] + dir[1] * BOX + r[1] * LANE], dir, length: span - 2 * BOX, street, speed, start: from.id, end: to.id, turns: [], parked: [] });
+    w.lanes.push({ id: w.lanes.length, from: [from.at[0] + dir[0] * BOX + r[0] * LANE, from.at[1] + dir[1] * BOX + r[1] * LANE], dir, length: span - 2 * BOX, street, speed, start: from.id, end: to.id, turns: [], parked: [], left: [] });
   };
   const both = (a: Crossing, b: Crossing, street: string, speed: number) => { lane(a, b, street, speed); lane(b, a, street, speed); };
   STREETS.forEach((s, i) => { for (let j = 0; j + 1 < cols; j++) both(w.crossings[no(i, j)]!, w.crossings[no(i, j + 1)]!, s.id, s.zone === 'homes' ? 7 : 8); });
@@ -110,11 +112,12 @@ export function buildWays(): Ways {
 export function ease(lane: Lane, s: number): number {
   let most = 0;
   for (const p of lane.parked) { const d = Math.abs(s - p); if (d < 13) most = Math.max(most, 1 - smooth((d - 5.5) / 7.5)); }
+  for (const p of lane.left) { const d = Math.abs(s - p.s); if (d < 13) most = Math.max(most, smooth(p.k) * (1 - smooth((d - 5.5) / 7.5))); }
   return most * EASE;
 }
 export function onLane(l: Lane, s: number): Spot {
-  const [r, e] = [right(l.dir), l.parked.length ? ease(l, s) : 0];
-  const slope = l.parked.length ? (ease(l, s + 0.3) - ease(l, s - 0.3)) / 0.6 : 0;
+  const [r, e] = [right(l.dir), l.parked.length || l.left.length ? ease(l, s) : 0];
+  const slope = l.parked.length || l.left.length ? (ease(l, s + 0.3) - ease(l, s - 0.3)) / 0.6 : 0;
   return { x: l.from[0] + l.dir[0] * s - r[0] * e, z: l.from[1] + l.dir[1] * s - r[1] * e, yaw: yawOf(l.dir[0] - r[0] * slope, l.dir[1] - r[1] * slope) };
 }
 export function onTurn(t: Turn, s: number): Spot {

@@ -4,6 +4,7 @@ import type { Game } from '../game';
 import { DEFAULTS } from '../storage/settings';
 import { useEdit } from '../edit/state';
 import { BuildMode, Homes, TopBar } from './Build';
+import { Dash } from './Drive';
 import { LiftPanel } from './Lift';
 import { MapView } from './Map';
 import { useUi } from './store';
@@ -56,21 +57,22 @@ export function App({ game }: { game: Game }) {
           {s.map && <MapView game={game} />}
           <TopBar game={game} />
           {s.panel === 'homes' && <Homes game={game} />}
-          {!building && !s.map && !s.settings.third && <div className={`dot ${s.prompt ? 'dot-on' : ''}`} />}
-          {!building && !s.map && s.prompt && (
+          {!building && !s.map && !s.drive && !s.settings.third && <div className={`dot ${s.prompt ? 'dot-on' : ''}`} />}
+          {!building && !s.map && !s.drive && s.prompt && (
             <button className={`prompt ${s.settings.third ? "low" : ""}`} onPointerDown={(e) => { e.stopPropagation(); game.use(); }}>
               {!s.touch && <kbd>E</kbd>}{s.prompt}
             </button>
           )}
           {!building && !s.map && s.lift && <LiftPanel game={game} />}
+          {!building && !s.map && s.drive && <Dash game={game} />}
           {!building && <Time game={game} />}
           <nav className="corner">
-            {!building && !s.map && <IconButton label={s.settings.third ? 'Look through your own eyes' : 'See yourself from behind'} on={s.settings.third} onClick={() => game.toggleView()}><Icon d={PERSON} /></IconButton>}
+            {!building && !s.map && <IconButton label={s.drive ? (s.settings.third ? 'Look over the hood' : 'See the car from behind') : s.settings.third ? 'Look through your own eyes' : 'See yourself from behind'} on={s.settings.third} onClick={() => game.toggleView()}><Icon d={PERSON} /></IconButton>}
             {!s.touch && <IconButton label="Controls" on={s.panel === 'keys'} onClick={() => s.set({ panel: s.panel === 'keys' ? 'none' : 'keys' })}><Icon d={KEYS} /></IconButton>}
             <IconButton label="Settings" on={s.panel === 'settings'} onClick={() => s.set({ panel: s.panel === 'settings' ? 'none' : 'settings' })}><Icon d={SLIDERS} /></IconButton>
           </nav>
           {s.panel === 'settings' && <SettingsPanel />}
-          {s.panel === 'keys' && (building ? <BuildKeys /> : <KeysPanel />)}
+          {s.panel === 'keys' && (building ? <BuildKeys /> : s.drive ? <Keys keys={DRIVE_KEYS} /> : <KeysPanel />)}
           {!building && !s.map && s.touch && <Stick game={game} />}
         </>
       )}
@@ -100,7 +102,7 @@ function Welcome({ game }: { game: Game }) {
       <p>Draw your own house from above, then step inside and walk through it. Start here, or stroll down the street: you can visit every home and change it too.</p>
       <div className="pair"><button className="primary" autoFocus onClick={() => game.play()}>Step inside</button>
         <button className="quiet" onClick={() => { useUi.getState().set({ phase: 'playing' }); game.build(); }}>Start building</button></div>
-      <p className="faint">{touch ? 'Left thumb to walk, right thumb to look' : 'W A S D to walk, Shift to run, mouse to look, V to change the view, E to use things'}</p>
+      <p className="faint">{touch ? 'Left thumb to walk, right thumb to look. Walk up to a parked car to drive it' : 'W A S D to walk, Shift to run, mouse to look, V to change the view, E to use things and to drive any parked car'}</p>
     </div>
   );
 }
@@ -149,6 +151,7 @@ function SettingsPanel() {
       </Row>
       <label className="check"><input type="checkbox" checked={v.third} onChange={(e) => setting({ third: e.target.checked })} />See yourself from behind</label>
       <label className="check"><input type="checkbox" checked={v.autoDoors} onChange={(e) => setting({ autoDoors: e.target.checked })} />Doors open as you walk up</label>
+      <label className="check"><input type="checkbox" checked={v.sound} onChange={(e) => setting({ sound: e.target.checked })} />Car sounds</label>
       <label className="check"><input type="checkbox" checked={v.headBob} onChange={(e) => setting({ headBob: e.target.checked })} />Walking motion</label>
       <label className="check"><input type="checkbox" checked={v.metric} onChange={(e) => setting({ metric: e.target.checked })} />Metric units</label>
       <button className="text" onClick={() => setting(DEFAULTS)}>Reset to defaults</button>
@@ -159,6 +162,7 @@ function SettingsPanel() {
 const BUILD_KEYS: [string, string][] = [['V', 'Select and move'], ['B', 'Rooms'], ['W', 'Draw walls'], ['D', 'Doors'], ['N', 'Windows'], ['T', 'Stairs'], ['F', 'Furniture'], ['P', 'Finishes'], ['R', 'Turn or flip'], ['Ctrl D', 'Copy'], ['Alt', 'Hold to place freely'], ['Delete', 'Remove'], ['Ctrl Z', 'Undo'], ['Page Up', 'Floor above'], ['Page Down', 'Floor below'], ['Wheel', 'Zoom'], ['Right drag', 'Move the view'], ['Esc', 'Stop or let go']];
 const BuildKeys = () => <Keys keys={BUILD_KEYS} />;
 const KeysPanel = () => <Keys keys={LIVE_KEYS} />;
+const DRIVE_KEYS: [string, string][] = [['W', 'Drive'], ['S', 'Brake, then back up'], ['A D', 'Steer'], ['Space', 'Handbrake, to slide round corners'], ['H', 'Horn'], ['E', 'Stop and get out'], ['Mouse', 'Look around'], ['V', 'Behind the car or over the hood'], ['Wheel', 'Move the camera closer or back'], ['M', 'See the city']];
 const LIVE_KEYS: [string, string][] = [['W A S D', 'Walk'], ['Mouse', 'Look around'], ['E or click', 'Use what you are looking at'], ['Shift', 'Run'], ['V', 'Switch between first and third person'], ['M', 'See the neighborhood'], ['Wheel', 'Move the camera closer or back'], ['C', 'Crouch, or go down when flying'], ['Space', 'Jump, or go up when flying'], ['F', 'Fly or walk'], ['B', 'Build'], ['H', 'Hide everything but the world'], ['`', 'Performance readout'], ['Esc', 'Free the mouse']];
 
 function Keys({ keys }: { keys: [string, string][] }) {

@@ -14,5 +14,6 @@
   "elm": ["All these front steps! Great legs.", "I live on the third floor. Good views.", "Somebody up there plays piano.", "I sit on these steps all summer.", "Elm Street has the best windows."],
   "main": ["I came for bread and left with a hat.", "Just looking! That's what I always say.", "The window displays are new today.", "I know every shop on this street.", "Is it sale season? It feels like it."],
   "broadway": ["Don't look up too long. I got dizzy.", "I took the stairs. Never again.", "I'm told the top floor sways a bit.", "Big street, tiny me.", "I could count these windows all day."],
-  "seated": ["Best seat in town.", "Sit down, there's always room.", "I'm people watching. You're very good.", "Just resting my feet a minute."]
+  "seated": ["Best seat in town.", "Sit down, there's always room.", "I'm people watching. You're very good.", "Just resting my feet a minute."],
+  "dodge": ["Whoa!", "Hey! Sidewalk!", "Yikes!", "I'm walking here!", "My sandwich!", "Whoops! Your turn, then.", "Easy there, speedy!", "Left foot! That's the brake!", "I felt a breeze!", "Nice driving. Sort of."]
 }

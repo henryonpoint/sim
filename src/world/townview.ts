@@ -380,6 +380,16 @@ export class TownView {
     return changed ? [...this.held.values()].map((h) => h.tree) : null;
   }
 
+  /** What a car near a spot could run into, in town terms. What was `held` stays a little longer. */
+  *stills(x: number, z: number, held: (key: string) => boolean): Generator<{ key: string; from: object; position: Float32Array }> {
+    for (const [key, s] of this.solids) {
+      if (key === this.here) continue;
+      const [x0, z0, x1, z1] = s.box;
+      const far = Math.hypot(Math.max(x0 - x, 0, x - x1), Math.max(z0 - z, 0, z - z1));
+      if (far < 42 || (far < 62 && held(key))) yield { key, from: s, position: s.position };
+    }
+  }
+
   /** Windows and street lamps come on as the light goes. */
   tick(): void {
     const sky = this.engine.sky.light.total[1];
