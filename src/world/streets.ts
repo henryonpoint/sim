@@ -366,13 +366,15 @@ export function buildLand(wild: number): Land {
   bridge(p);
   // Soft hills close the horizon.
   const hills = new Paint();
-  const rise = (a: number, k: number): number => k * (13 + 9 * Math.sin(a * 3 + 1.2) + 6 * Math.sin(a * 7.3) + 3 * Math.sin(a * 13.1 + 2));
+  const rise = (a: number, k: number): number => k * Math.max(5, 13 + 9 * Math.sin(a * 3 + 1.2) + 6 * Math.sin(a * 7) + 3 * Math.sin(a * 13 + 2));
   const MID = STREETS[STREETS.length - 1]!.z / 2;
-  const ringAt = (a: number, i: number): V3 => { const t = i / 6; return [Math.cos(a) * (215 + t * 170), Math.max(-0.5, rise(a + t * 0.25, Math.sin(t * Math.PI * 0.62)) * 1.4), MID + Math.sin(a) * (320 + t * 150)]; };
-  const low = rgb('#7ea64c'); const high = rgb('#6f9f7c');
-  for (let i = 0; i < 96; i++) for (let j = 0; j < 6; j++) {
+  const RINGS = 14;
+  const ringAt = (a: number, i: number): V3 => { const t = i / RINGS; return [Math.cos(a) * (215 + t * 170), Math.max(-0.5, rise(a + t * 0.25, Math.sin(t * Math.PI * 0.62) * Math.min(1, (1 - t) * 5)) * 1.4), MID + Math.sin(a) * (320 + t * 150)]; };
+  // They begin in the color of the grass, and end in it, so there is no edge on the map.
+  const low = rgb('#4e8228'); const high = rgb('#6f9f7c');
+  for (let i = 0; i < 96; i++) for (let j = 0; j < RINGS; j++) {
     const [a, b] = [(i / 96) * 6.28319, ((i + 1) / 96) * 6.28319];
-    const tone = low.map((v, k) => v + (high[k]! - v) * (j / 5)) as V3;
+    const tone = low.map((v, k) => v + (high[k]! - v) * Math.min((j / (RINGS - 1)) ** 1.4 * 1.5, (RINGS - 1 - j) / 3, 1)) as V3;
     hills.quad(ringAt(a, j), ringAt(b, j), ringAt(b, j + 1), ringAt(a, j + 1), tone);
   }
   for (let i = 0; i < 110; i++) {
