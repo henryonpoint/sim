@@ -17,7 +17,7 @@ export interface Look {
   tall?: number;
 }
 
-export type Act = 'none' | 'sit' | 'lie' | 'reach' | 'wash' | 'eat' | 'wave' | 'talk' | 'dance';
+export type Act = 'none' | 'sit' | 'lie' | 'reach' | 'wash' | 'cook' | 'shower' | 'bathe' | 'eat' | 'wave' | 'talk' | 'dance';
 
 type Span = [number, number];
 interface PartDoc { p: Span; n: Span; j: Span; w: Span; c: Span; near: Span; far: Span }
@@ -56,6 +56,9 @@ type Pose = Record<string, number>;
 export class Body {
   readonly group = new Group();
   act: Act = 'none';
+  /** Something in the hands, and whether it is being eaten; both go with sitting and walking alike. */
+  holding = false;
+  eating = false;
   private phase = 0;
   private time = Math.random() * 20;
   private stride = 0;
@@ -132,7 +135,7 @@ export class Body {
   update(dt: number, speed: number, airborne = false): void {
     this.time += dt;
     const { act, time } = this;
-    const still = act === 'sit' || act === 'lie';
+    const still = act === 'sit' || act === 'lie' || act === 'bathe';
     const run = clamp((speed - 3.4) / 2);
     this.stride += ((still ? 0 : clamp(speed / 1.3)) - this.stride) * (1 - Math.exp(-dt * 9));
     const k = this.stride;
@@ -171,6 +174,12 @@ export class Body {
     if (act === 'talk') { const [a, b] = [Math.sin(time * 2.1), Math.sin(time * 1.43 + 1)]; Object.assign(want, { arm1: 0.4 + a * 0.16, fore1: 1.2 + b * 0.3, roll1: -0.15 + a * 0.3, hand1: -0.25, arm0: 0.2 + b * 0.12, fore0: 0.8 + a * 0.25, roll0: -0.05, hand0: -0.2, nod: Math.sin(time * 2.9) * 0.06, chest: a * 0.03 }); }
     if (act === 'dance') { const b = Math.sin(time * 5.2); Object.assign(want, { sink: 0.04 + Math.abs(b) * 0.03, x: b * 0.05, roll: b * 0.09, twist: -b * 0.22, tilt: -b * 0.08, arm0: 0.7 + b * 0.35, arm1: 0.7 - b * 0.35, fore0: 1.5, fore1: 1.5, thigh0: 0.2 + b * 0.1, thigh1: 0.2 - b * 0.1, shin0: -0.42 - b * 0.1, shin1: -0.42 + b * 0.1, nod: Math.abs(b) * -0.08 }); }
 
+    if (act === 'cook') { const c = time * 5; Object.assign(want, { arm1: 0.72 + Math.sin(c) * 0.09, out1: 0.16 + Math.cos(c) * 0.09, fore1: 1.0 - Math.sin(c) * 0.12, roll1: 0.35, arm0: 0.35, fore0: 1.15, roll0: 0.5, torso: -0.1, nod: -0.24, look: -0.1 }); }
+    if (act === 'shower') { const c = time * 8; Object.assign(want, { arm0: 2.7 + Math.sin(c) * 0.12, arm1: 2.7 - Math.sin(c) * 0.12, out0: 0.55, out1: 0.55, fore0: 1.35 + Math.cos(c) * 0.12, fore1: 1.35 - Math.cos(c) * 0.12, roll0: 0.9, roll1: 0.9, torso: 0.02, nod: 0.12, x: Math.sin(time * 2) * 0.02, roll: Math.sin(time * 2) * 0.05, look: Math.sin(time * 1.4) * 0.25 }); }
+    if (act === 'bathe') Object.assign(want, { x: 0, roll: 0, torso: 0.2, chest: 0.14, nod: -0.16, look: Math.sin(time * 0.5) * 0.35, thigh0: 1.62, thigh1: 1.62, shin0: -0.5, shin1: -0.38, foot0: 0.2, foot1: 0.2, splay0: 0.08, splay1: 0.08, arm0: 0.3, arm1: 0.3 + Math.max(0, Math.sin(time * 0.7)) * 0.5, out0: 0.62, out1: 0.62, fore0: 0.55, fore1: 0.55, roll0: 0.1, roll1: 0.1 });
+    if (this.holding && !this.eating && act !== 'cook') Object.assign(want, { arm0: 0.3, fore0: 1.35, roll0: 0.35, out0: 0.08 });
+    if (this.eating) { const e = Math.max(0, Math.sin(time * 3)); Object.assign(want, { arm0: 0.5, fore0: 1.4, roll0: 0.5, out0: 0.05, arm1: 0.6 + e * 0.42, fore1: 1.3 + e * 0.95, roll1: 0.6, nod: -0.12 }); }
+
     const ease = 1 - Math.exp(-dt * (act === 'none' ? 20 : 8));
     const { at, bones } = this;
     for (const [n, v] of Object.entries(want)) at[n] = n in at ? mix(at[n]!, v, ease) : v;
@@ -189,7 +198,7 @@ export class Body {
     const b = (time * 0.29) % 1;
     const lid = Math.max(0, 1 - Math.abs(b - 0.5) / 0.022, time % 9 < 3.45 ? 1 - Math.abs(b - 0.58) / 0.022 : 0);
     bones.eyes!.scale.y = act === 'lie' ? 0.08 : 1 - lid * 0.92;
-    const talk = act === 'talk' ? 0.35 + 0.65 * Math.abs(Math.sin(time * 9.3) * Math.sin(time * 3.1 + 1)) : act === 'dance' || act === 'wave' ? 1 : act === 'eat' ? Math.max(0, Math.sin(time * 2.6)) * 0.8 : 0;
+    const talk = act === 'talk' ? 0.35 + 0.65 * Math.abs(Math.sin(time * 9.3) * Math.sin(time * 3.1 + 1)) : act === 'dance' || act === 'wave' ? 1 : act === 'eat' ? Math.max(0, Math.sin(time * 2.6)) * 0.8 : this.eating ? Math.max(0, Math.sin(time * 3)) * 0.8 : act === 'shower' ? 0.3 + 0.5 * Math.abs(Math.sin(time * 3.1)) : 0;
     bones.mouth!.scale.set(talk ? 1 : 0.001, talk || 0.001, talk ? 1 : 0.001);
     bones.head!.rotation.set(up * 0.4 + v.nod!, (v.look! - v.twist!) * 0.6, -v.tilt! * 0.5);
     for (const [i, s] of [[0, -1], [1, 1]] as const) {
@@ -203,12 +212,18 @@ export class Body {
     }
   }
 
+  /** Where a palm is in the world. */
+  hand(i: 0 | 1, out: Vector3): Vector3 {
+    this.group.updateMatrixWorld(true);
+    return out.set(0, -0.085, 0).applyMatrix4(this.bones[`hand${i}`]!.matrixWorld);
+  }
+
   /** Puts the body on its feet, in a seat or on its back. `y` is the ground, or the eyes when resting. */
   stand(x: number, y: number, z: number, yaw: number): void {
     const g = this.group;
     g.rotation.set(0, yaw, 0, 'YXZ');
     g.position.set(x, y, z);
-    if (this.act === 'sit') g.position.y = y - this.eyes + 0.1; // seats were measured for a lower eye
+    if (this.act === 'sit' || this.act === 'bathe') g.position.y = y - this.eyes + 0.1; // seats were measured for a lower eye
     if (this.act === 'lie') {
       g.rotation.x = Math.PI / 2;
       // Head where the eyes are, feet the way they look.

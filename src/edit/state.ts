@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import type { Finish, Opening, Vec2 } from '../model/types';
 
 export type Tool = 'select' | 'wall' | 'room' | 'door' | 'window' | 'stairs' | 'paint' | 'furnish';
-export type PaintWhere = 'inside' | 'outside' | 'floor' | 'ceiling' | 'trim' | 'roof';
+export type PaintWhere = 'style' | 'inside' | 'outside' | 'floor' | 'ceiling' | 'trim' | 'roof';
 export type Pick =
   | { kind: 'wall'; id: string; side: 'left' | 'right' }
   | { kind: 'node'; id: string }
@@ -20,6 +20,11 @@ export interface EditState {
   door: string;
   window: string;
   item: string | null;
+  /** The ready-made room in hand, and the style new rooms come in; null is each one's own. */
+  preset: string | null;
+  look: string | null;
+  /** The style the Finishes tool puts on. */
+  wear: string | null;
   where: PaintWhere;
   finish: Finish;
   /** Paint a whole room or one wall. */
@@ -37,7 +42,7 @@ export interface EditState {
 }
 
 export const useEdit = create<EditState>((set) => ({
-  on: false, tool: 'select', level: 0, picked: null, door: 'panel', window: 'hung', item: null, where: 'inside', finish: { material: 'paint', color: '#aacfd1' }, whole: true,
+  on: false, tool: 'select', level: 0, picked: null, door: 'panel', window: 'hung', item: null, preset: null, look: null, wear: null, where: 'inside', finish: { material: 'paint', color: '#aacfd1' }, whole: true,
   tilted: false, snap: true, canUndo: false, canRedo: false, version: 0, saved: 'saved', note: '', typed: '',
   set: (p) => set(p),
 }));

@@ -16,6 +16,9 @@ CC0 1.0, read on 2026-12-23 in `LICENSE.ASSETS.md` of https://github.com/makehum
 
 - `public/assets/people.bin`: bodies shaped from the base mesh by `tools/people/build.py`. Clothes, shoes, eyes' colors and hair are made by that script.
 
+## Made here
+The ready-made rooms, styles, room pictures, television pictures, shower, pan, food and bath foam are made in this project's own code.
+
 ## Other
 - Figtree typeface, SIL Open Font License 1.1 (license file read in the package).
 - Basis Universal transcoder, shipped with three.js.

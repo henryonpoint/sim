@@ -149,7 +149,7 @@ function SettingsPanel() {
   );
 }
 
-const BUILD_KEYS: [string, string][] = [['V', 'Select and move'], ['B', 'Draw a room'], ['W', 'Draw walls'], ['D', 'Doors'], ['N', 'Windows'], ['T', 'Stairs'], ['F', 'Furniture'], ['P', 'Finishes'], ['R', 'Turn or flip'], ['Alt', 'Hold to place freely'], ['Delete', 'Remove'], ['Ctrl Z', 'Undo'], ['Page Up', 'Floor above'], ['Page Down', 'Floor below'], ['Wheel', 'Zoom'], ['Right drag', 'Move the view'], ['Esc', 'Stop or let go']];
+const BUILD_KEYS: [string, string][] = [['V', 'Select and move'], ['B', 'Rooms'], ['W', 'Draw walls'], ['D', 'Doors'], ['N', 'Windows'], ['T', 'Stairs'], ['F', 'Furniture'], ['P', 'Finishes'], ['R', 'Turn or flip'], ['Ctrl D', 'Copy'], ['Alt', 'Hold to place freely'], ['Delete', 'Remove'], ['Ctrl Z', 'Undo'], ['Page Up', 'Floor above'], ['Page Down', 'Floor below'], ['Wheel', 'Zoom'], ['Right drag', 'Move the view'], ['Esc', 'Stop or let go']];
 const BuildKeys = () => <Keys keys={BUILD_KEYS} />;
 const KeysPanel = () => <Keys keys={LIVE_KEYS} />;
 const LIVE_KEYS: [string, string][] = [['W A S D', 'Walk'], ['Mouse', 'Look around'], ['E or click', 'Use what you are looking at'], ['Shift', 'Run'], ['V', 'Switch between first and third person'], ['Wheel', 'Move the camera closer or back'], ['C', 'Crouch, or go down when flying'], ['Space', 'Jump, or go up when flying'], ['F', 'Fly or walk'], ['B', 'Build'], ['H', 'Hide everything but the world'], ['`', 'Performance readout'], ['Esc', 'Free the mouse']];

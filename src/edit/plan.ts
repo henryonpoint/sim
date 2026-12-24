@@ -122,13 +122,13 @@ export function addRoom(l: Level, p: Vec2, q: Vec2): boolean {
   return true;
 }
 
-function prune(l: Level): void {
+export function prune(l: Level): void {
   const used = new Set(Object.values(l.walls).flatMap((w) => [w.a, w.b]));
   for (const id of Object.keys(l.nodes)) if (!used.has(id)) delete l.nodes[id];
 }
 
 /** Two walls in one straight line with nothing meeting them become one wall again. */
-function mergeStraight(l: Level): void {
+export function mergeStraight(l: Level): void {
   for (const node of Object.keys(l.nodes)) {
     const at = wallsAt(l, node);
     if (at.length !== 2) continue;
@@ -505,7 +505,7 @@ export function heal(l: Level, before: Level, building: Building): void {
 /** Names the game gives by itself. */
 const AUTO = /^(Closet|Bathroom|Bedroom|Living room|Dining room|Family room|Room|Porch|Terrace|Loggia|Balcony)?( \d+)?$/;
 export const OUT_FLOOR: Finish = { material: 'floor-tile', color: '#cdbfa6' };
-const numbered = (base: string, used: string[]) => { if (!used.includes(base)) return base; for (let i = 2; ; i++) if (!used.includes(`${base} ${i}`)) return `${base} ${i}`; };
+export const numbered = (base: string, used: string[]) => { if (!used.includes(base)) return base; for (let i = 2; ; i++) if (!used.includes(`${base} ${i}`)) return `${base} ${i}`; };
 
 /** How deep each kind of open edge is. */
 const DEEP: Partial<Record<WallType, number>> = { columns: 0.34, arches: 0.4, railing: 0.2, half: INTERIOR, open: 0.16 };

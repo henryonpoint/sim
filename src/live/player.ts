@@ -1,3 +1,4 @@
+import type { Act } from './body';
 import { Box3, DoubleSide, Line3, Matrix4, PerspectiveCamera, Ray, Vector3, type BufferGeometry } from 'three/webgpu';
 import { MeshBVH } from 'three-mesh-bvh';
 import { hitBox } from './things';
@@ -58,7 +59,7 @@ export class Player {
   /** The body shows only when the camera is far enough back to see it. */
   get outside(): boolean { return this.reach > 0.55; }
   /** Set by seats and beds; the camera eases here instead of standing. */
-  rest: { position: Vector3; yaw: number; pitch: number } | null = null;
+  rest: { position: Vector3; yaw: number; pitch: number; act?: Act; floor?: number } | null = null;
   private restBlend = 0;
   boxes: MovingBox[] = [];
   readonly bounds = new Box3(new Vector3(-60, -5, -60), new Vector3(60, 80, 60));
@@ -84,6 +85,13 @@ export class Player {
   /** True when nothing stands between this spot and the light. */
   clear(from: Vector3, toward: Vector3): boolean {
     return !this.bvh?.raycastFirst(new Ray(from, toward), DoubleSide);
+  }
+
+  /** Whether a wall stands between here and there. What is looked at may have a solid shape of its own. */
+  sees(from: Vector3, to: Vector3): boolean {
+    const d = to.clone().sub(from);
+    const far = d.length();
+    return !this.bvh?.raycastFirst(new Ray(from, d.normalize()), DoubleSide, 0, Math.max(0.01, far - 0.35));
   }
 
   private groundBelow(fromY: number): number | null {
@@ -203,9 +211,11 @@ export class Player {
     this.bobSize += ((this.headBob ? Math.min(1, moving / 1.5) : 0) - this.bobSize) * (1 - Math.exp(-dt * 6));
   }
 
-  sit(position: Vector3, yaw: number, pitch = 0): void {
-    this.rest = { position, yaw, pitch };
-    this.yaw = this.facing = yaw;
+  /** `act` is something done there other than sitting or lying, with the feet on `floor`; `look` turns the view apart from the body. */
+  sit(position: Vector3, yaw: number, pitch = 0, more: { act?: Act; floor?: number; look?: number } = {}): void {
+    this.rest = { position, yaw, pitch, act: more.act, floor: more.floor };
+    this.facing = yaw;
+    this.yaw = more.look ?? yaw;
     this.pitch = pitch;
     this.velocity.set(0, 0, 0);
   }

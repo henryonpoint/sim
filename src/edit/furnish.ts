@@ -7,7 +7,7 @@ type Spot = Pick<PlacedObject, 'position' | 'rotation'>;
 interface Box { at: Vec2; x: Vec2; w: number; d: number; low: number; high: number }
 
 const WALL = 'A wall is in the way';
-const turn = (v: Vec2, a: number): Vec2 => { const [c, s] = [Math.cos(a), Math.sin(a)]; return [v[0] * c + v[1] * s, -v[0] * s + v[1] * c]; };
+export const turn = (v: Vec2, a: number): Vec2 => { const [c, s] = [Math.cos(a), Math.sin(a)]; return [v[0] * c + v[1] * s, -v[0] * s + v[1] * c]; };
 
 function boxOf(item: string, s: Spot, trim = 0.02): Box {
   const [w, h, d] = ITEMS[item]!.size as [number, number, number];
@@ -126,7 +126,7 @@ export function nameAfter(name: string, item: string, others: string[], used: st
 interface Face { id: string; wall: Wall; a: Vec2; x: Vec2; n: Vec2; length: number; along: number; off: number }
 
 /** The wall face a piece rests against: how far along it, and how far its middle is from the center line. */
-function faceOf(l: Level, o: PlacedObject): Face | null {
+function faceOf(l: Level, o: PlacedObject, slack = 0.06): Face | null {
   const spec = ITEMS[o.item]!;
   const flat = spec.mount === 'wall';
   // Curtains and their rods hang on the wall though they are listed without a mount.
@@ -145,7 +145,7 @@ function faceOf(l: Level, o: PlacedObject): Face | null {
     const along = v[0] * x[0] + v[1] * x[1];
     const off = v[0] * n[0] + v[1] * n[1];
     const back = off - wall.thickness / 2 - (flat ? 0 : spec.size[2]! / 2 - (spec.offset?.[1] ?? 0));
-    if (along < -0.05 || along > length + 0.05 || back < -0.03 || back > 0.06) continue;
+    if (along < -0.05 || along > length + 0.05 || back < 0.03 - slack || back > slack) continue;
     if (!best || off < best.off) best = { id, wall, a, x, n, length, along, off };
   }
   return best;
@@ -194,6 +194,14 @@ export function follow(before: Level, l: Level, lawn: number | null = null): voi
     if (!old || held.has(id) || JSON.stringify(old.position) !== JSON.stringify(o.position) || old.rotation !== o.rotation) continue;
     const was = faceOf(before, old);
     if (!was || (l.walls[was.id] && faceOf(l, o)?.wall.thickness === was.wall.thickness)) continue;
+    // A room built against a long wall cuts it into pieces: it stays at the piece it already stands against.
+    const now = faceOf(l, o, 0.12);
+    if (now && now.n[0] * was.n[0] + now.n[1] * was.n[1] > 0.999 && Math.abs((now.a[0] - was.a[0]) * was.n[0] + (now.a[1] - was.a[1]) * was.n[1]) < 0.01) {
+      const by = (now.wall.thickness - was.wall.thickness) / 2;
+      for (const k of riders(l, id)) held.add(k);
+      carry(l, id, { position: [o.position[0] + now.n[0] * by, o.position[1], o.position[2] + now.n[1] * by], rotation: o.rotation });
+      continue;
+    }
     const hung = spec.mount === 'wall' || /^curtain/.test(o.item);
     const w = hung && l.walls[was.id] && isOpen(l.walls[was.id]!) ? undefined : l.walls[was.id];
     const [a, b] = w ? [l.nodes[w.a]!, l.nodes[w.b]!] : [null, null];
@@ -250,6 +258,8 @@ function settle(before: Level, l: Level, rooms: DetectedRoom[], lawn: number | n
     const at: Vec2 = [o.position[0], o.position[2]];
     const [had, has] = [under(before, old, [was.position[0], was.position[2]]), under(l, rooms, at)];
     if (had === has) continue;
+    // Outlets and the like belong to the wall that went.
+    if (!has && !ITEMS[o.item]?.category && was.position[1] > 0.1) { delete l.objects[id]; continue; }
     if (has) { if (mount !== 'ceiling') carry(l, id, { position: [at[0], 0, at[1]], rotation: o.rotation }); continue; }
     if (mount !== 'ceiling' && lawn !== null) { carry(l, id, { position: [at[0], lawn, at[1]], rotation: o.rotation }); continue; }
     // Upstairs, or a lamp whose ceiling went: the nearest room takes it, if there is one close by.

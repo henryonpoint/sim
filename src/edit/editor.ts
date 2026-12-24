@@ -12,6 +12,8 @@ import type { Building, Finish, Level, LotDoc, Opening, PlacedObject, Stair, Vec
 import { add, dist, dot, leftOf, sub, unit } from '../model/walls';
 import { History } from './history';
 import { addLevel, addOpening, addRoom, addWall, editLevel, findOpening, fitOpening, moveNode, moveWall, project, removeWall, restack, setStyle, setWall, roomFinish, BATH_FLOOR, BATH_PAINT, PAINT, uid, wallLength, joinAcross, nestle, wallUnder } from './plan';
+import { restyle, restyleHome, styleOf } from './style';
+import { chunkOf, dock, furnish, lift, misfit, PRESETS, setDown, takeAway, type Chunk, type Preset } from './whole';
 import { useEdit, type OpeningKind, type Pick, type Tool } from './state';
 import { gridStep, length, readLength } from './units';
 import { PlanCamera } from './view';
@@ -32,8 +34,29 @@ type Drag =
   | { kind: 'object'; id: string; grab: Vec2; at: { position: PlacedObject['position']; rotation: number } | null }
   | { kind: 'stair'; id: string; grab: Vec2; at: Stair }
   | { kind: 'room'; from: Vec2 }
+  | { kind: 'whole'; from: number; grab: Vec2; hand: Hand }
   | { kind: 'wait'; pick: Pick | null; x: number; y: number };
 
+
+/** A whole room being carried: a ready-made one, a copy, or one of the house's own on the move. */
+export interface Hand {
+  name: string;
+  chunk: Chunk;
+  /** Quarter turns. */
+  q: number;
+  at: Vec2 | null;
+  why: string | null;
+  /** The room under the pointer that this furniture would go into instead. */
+  into: number | null;
+  preset: Preset | null;
+  /** The floor without the room that is moving. */
+  rest: Level | null;
+  /** Whether it would fit the room under the pointer, worked out once for each. */
+  tried?: { key: string; fits: boolean };
+  things: { group: Group | null; o: PlacedObject }[];
+}
+/** How near a wall a carried room jumps onto it, meters. */
+const DOCK = 0.7;
 
 /** Clear floor at each end of a flight. */
 const LANDING = 0.75;
@@ -53,6 +76,7 @@ export class Editor {
   /** The piece being dragged is somewhere it can't stand. */
   dragBad = false;
   ghostItem: { item: string; group: Group | null; position: PlacedObject['position']; rotation: number; ok: boolean; why?: string | null } | null = null;
+  hand: Hand | null = null;
   private turn = 0;
   private loose = false;
   private roomsCache: { key: Level; space: Spaces } | null = null;
@@ -65,7 +89,7 @@ export class Editor {
     canvas.addEventListener('pointerdown', (e) => this.on && this.down(e));
     addEventListener('pointermove', (e) => this.on && this.move(e));
     addEventListener('pointerup', (e) => this.on && this.up(e));
-    addEventListener('pointercancel', (e) => { this.touches.delete(e.pointerId); this.cancel(); });
+    addEventListener('pointercancel', (e) => { this.touches.delete(e.pointerId); this.armed = false; this.cancel(); });
     canvas.addEventListener('wheel', (e) => { if (!this.on) return; e.preventDefault(); this.cam.zoom(Math.exp(Math.max(-80, Math.min(80, e.deltaY)) * 0.0022), this.at(e.clientX, e.clientY, this.floor)); }, { passive: false });
     canvas.addEventListener('contextmenu', (e) => this.on && e.preventDefault());
     canvas.addEventListener('dblclick', () => { if (this.on && this.state.tool === 'wall') this.endChain(); });
@@ -109,9 +133,14 @@ export class Editor {
   setTool(tool: Tool): void {
     this.cancel();
     this.dropGhost();
-    this.state.set({ tool, picked: null, ...(tool === 'furnish' ? {} : { item: null }) });
+    this.state.set({ tool, picked: null, ...(tool === 'furnish' ? {} : { item: null }), preset: null });
   }
-  setLevel(i: number): void { this.cancel(); this.state.set({ level: i, picked: null }); }
+  setLevel(i: number): void {
+    this.cancel();
+    this.state.set({ level: i, picked: null });
+    // A ready-made room in hand is made again for this floor's height; a copied one is put away.
+    if (this.state.preset) this.setPreset(this.state.preset); else this.dropHand();
+  }
   setItem(id: string | null): void {
     this.dropGhost();
     this.state.set({ item: id, tool: 'furnish', picked: null });
@@ -124,7 +153,120 @@ export class Editor {
       g.visible = false;
     });
   }
-  private dropGhost(): void { this.ghostItem?.group?.userData.free(); this.ghostItem = null; this.ghostOpening = null; this.ghostStair = null; }
+  /* ——— Whole rooms ——— */
+  /** Takes a ready-made room in hand, or puts it away. */
+  setPreset(id: string | null): void {
+    if (this.state.tool !== 'room') this.setTool('room');
+    const q = this.hand?.q ?? 0;
+    this.dropHand();
+    this.state.set({ preset: id, picked: null });
+    const p = PRESETS.find((x) => x.id === id);
+    if (p) this.take(p.name, chunkOf(p, this.level.wallHeight, this.state.look), p, q);
+  }
+  /** The style ready-made rooms come in. */
+  setLook(id: string | null): void { this.state.set({ look: id }); if (this.state.preset) this.setPreset(this.state.preset); }
+  private take(name: string, chunk: Chunk, preset: Preset | null, q: number): void {
+    const hand: Hand = { name, chunk, q, at: null, why: null, into: null, preset, rest: null, things: Object.values(chunk.objects).map((o) => ({ group: null, o })) };
+    this.hand = hand;
+    this.aimHand(hand, this.toPlan([this.cam.target.x, this.cam.target.z]));
+    for (const t of hand.things) void this.furnishings.ghost(t.o).then((g) => {
+      if (this.hand !== hand) return g.userData.free();
+      t.group = g;
+      this.showHand(hand);
+    }, () => {});
+  }
+  private dropHand(): void { for (const t of this.hand?.things ?? []) t.group?.userData.free(); this.hand = null; }
+  private showHand(h: Hand): void {
+    for (const t of h.things) if (t.group) {
+      t.group.visible = !!h.at && h.into === null;
+      if (!t.group.visible || !h.at) continue;
+      t.group.matrix.copy(Furnishings.placeOf(this.building, this.level.elevation, this.carried(h, t.o)));
+      t.group.updateMatrixWorld(true);
+    }
+  }
+  /** Where a piece of the room in hand is right now. */
+  private carried(h: Hand, o: PlacedObject): PlacedObject {
+    const [c, s] = [Math.cos((h.q * Math.PI) / 2), Math.sin((h.q * Math.PI) / 2)];
+    const [x, z] = [o.position[0], o.position[2]];
+    return { ...o, position: [h.at![0] + x * c + z * s, o.position[1], h.at![1] - x * s + z * c], rotation: o.rotation + (h.q * Math.PI) / 2 };
+  }
+  private aimHand(h: Hand, p: Vec2): void {
+    const l = h.rest ?? this.level;
+    const space = h.rest ? spaces(h.rest) : this.space;
+    h.into = null;
+    if (h.preset) {
+      const i = space.rooms.findIndex((r) => roomHas(r, p));
+      if (i >= 0 && space.outdoor[i] === !!h.preset.edge) {
+        h.into = i;
+        h.at = space.rooms[i]!.center;
+        const key = `${this.state.version}/${this.index}/${i}`;
+        if (h.tried?.key !== key) h.tried = { key, fits: furnish(structuredClone(l), i, h.preset, null, this.below) };
+        h.why = h.tried.fits ? null : `This room is too small for ${/^[aeiou]/i.test(h.name) ? 'an' : 'a'} ${h.name.toLowerCase()}`;
+        return this.showHand(h);
+      }
+    }
+    h.at = this.loose ? p : dock(l, h.chunk, p, h.q, DOCK, gridStep(this.metric()));
+    h.why = misfit(l, space, h.chunk, h.at, h.q);
+    this.showHand(h);
+  }
+  private placeHand(again: boolean): void {
+    const h = this.hand;
+    if (!h?.at) return;
+    if (h.why) return this.say(h.why);
+    const [i, at, look] = [this.index, h.at, this.state.look];
+    let made: number | null = null;
+    if (h.into !== null) {
+      const k = h.into;
+      if (this.edit('furnish a room', (l) => furnish(l, k, h.preset!, look, this.building.levels[i - 1] ?? null))) made = k;
+      if (made !== null) this.say(`Furnished as ${/^[aeiou]/i.test(h.name) ? 'an' : 'a'} ${h.name.toLowerCase()}`);
+    } else this.editBuilding(`add ${h.name.toLowerCase()}`, (b) => { made = setDown(b, i, h.chunk, at, h.q); return made === null ? false : undefined; }) || (made = null);
+    if (made === null) return this.state.note ? undefined : this.say('That room can not go here');
+    if (again) return this.aimHand(h, this.low);
+    const k = made;
+    this.setTool('select');
+    this.state.set({ picked: { kind: 'room', id: k } });
+  }
+  /** Turns the picked room a quarter in place, or takes hold of a copy of it. */
+  turnRoom(i: number, by = 1): void {
+    const c = lift(this.level, i, this.below);
+    if (typeof c === 'string') return this.say(c);
+    const rest = structuredClone(this.level);
+    takeAway(rest, i);
+    // Beside its neighbors first, then wherever it stands clear.
+    const at = [dock(rest, c, c.middle, by, DOCK, gridStep(this.metric())), c.middle].find((p) => !misfit(rest, spaces(rest), c, p, by));
+    if (!at) return this.say('There is no room to turn it here. Drag it clear first');
+    this.moveRoom(i, c, at, by, 'turn a room');
+  }
+  copyRoom(i: number): void {
+    const c = lift(this.level, i, this.below);
+    if (typeof c === 'string') return this.say(c);
+    this.setTool('room');
+    this.take(c.finish.name, c, null, 0);
+    this.say('Choose a place for the copy');
+  }
+  private moveRoom(i: number, c: Chunk, at: Vec2, q: number, label: string): void {
+    const k = this.index;
+    let made: number | null = null;
+    const done = this.editBuilding(label, (b) => { made = setDown(b, k, c, at, q, i); return made === null ? false : undefined; });
+    if (done && made !== null) this.state.set({ picked: { kind: 'room', id: made } }); else this.putBack(Object.keys(c.objects));
+  }
+  /** Shows pieces where the document has them, after a drag that came to nothing. */
+  private putBack(ids: string[]): void { for (const k of ids) { const o = this.level.objects[k]; if (o) this.furnishings.preview(`${this.level.id}/${k}`, Furnishings.placeOf(this.building, this.level.elevation, o)); } }
+  /** Gives one room a look, or every room of the house. */
+  restyle(id: string, room: number | null): void {
+    const s = styleOf(id);
+    if (!s) return;
+    if (room === null) { this.editBuilding('restyle the home', (b) => restyleHome(b, s)); this.say(`The whole home in ${s.name}`); } else this.edit('restyle a room', (l) => restyle(l, room, s), `style/${this.level.id}/${room}`);
+  }
+  /** Puts a ready-made set of furniture into a room that is already there. */
+  furnishRoom(i: number, id: string): void {
+    const p = PRESETS.find((x) => x.id === id);
+    if (!p) return;
+    if (this.edit('furnish a room', (l) => furnish(l, i, p, this.state.look, this.below))) this.state.set({ picked: { kind: 'room', id: i } });
+    else this.say('This room is too small for that');
+  }
+
+  private dropGhost(): void { this.dropHand(); this.ghostItem?.group?.userData.free(); this.ghostItem = null; this.ghostOpening = null; this.ghostStair = null; }
 
   frame(): void {
     // Opens on the whole house, not on wherever the last one was.
@@ -165,7 +307,7 @@ export class Editor {
   addFloor(): void {
     if (!this.rooms.length && this.building.levels.length === 1) return this.say('Draw some rooms first, then add a floor on top');
     this.editBuilding('add a floor', (b) => { addLevel(b); });
-    this.state.set({ level: this.building.levels.length - 1, picked: null });
+    this.setLevel(this.building.levels.length - 1);
   }
   removeFloor(): void {
     if (this.building.levels.length < 2) return;
@@ -215,6 +357,9 @@ export class Editor {
   rotate(by = Math.PI / 4): void {
     const p = this.state.picked;
     if (this.drag?.kind === 'object') { this.turn += by; this.refresh(); return; }
+    const h = this.drag?.kind === 'whole' ? this.drag.hand : this.hand;
+    if (h) { h.q = (h.q + (by < 0 ? 3 : 1)) % 4; this.refresh(); return; }
+    if (p?.kind === 'room') return this.turnRoom(p.id, by < 0 ? 3 : 1);
     if (this.ghostItem || this.ghostStair || this.state.tool === 'stairs') { this.turn += this.state.tool === 'stairs' ? Math.PI / 2 : by; this.refresh(); return; }
     if (p?.kind === 'object') this.edit('turn furniture', (l) => {
       const o = l.objects[p.id];
@@ -240,6 +385,7 @@ export class Editor {
 
   duplicate(): void {
     const p = this.state.picked;
+    if (p?.kind === 'room') return this.copyRoom(p.id);
     if (p?.kind !== 'object') return;
     const id = uid('i');
     this.edit('copy furniture', (l) => {
@@ -273,6 +419,7 @@ export class Editor {
       }
     });
     if (!p) return false;
+    if (where === 'style') { if (p.kind !== 'room' || !this.state.wear) return false; this.restyle(this.state.wear, p.id); return true; }
     if (where === 'floor' || where === 'ceiling') return p.kind === 'room' && this.edit(`${where} finish`, (l) => { const r = this.roomDoc(l, p.id); if (r) r[where] = { ...f }; });
     if (where === 'outside') {
       const sides = this.outsideSides();
@@ -444,13 +591,14 @@ export class Editor {
     if (e.button !== 0) { if (e.button === 2 && this.chain.length) return this.endChain(); this.drag = { kind: 'pan', x: e.clientX, y: e.clientY }; return; }
     const { tool } = this.state;
     // A finger acts when it lifts, so it can aim first and a pinch never builds anything.
-    if (e.pointerType === 'touch' && tool !== 'select' && tool !== 'room' && !(tool === 'furnish' && !this.ghostItem)) { this.armed = true; return; }
+    if (e.pointerType === 'touch' && tool !== 'select' && (tool !== 'room' || this.hand) && !(tool === 'furnish' && !this.ghostItem)) { this.armed = true; return; }
     this.act(e);
   }
   private armed = false;
   private act(e: PointerEvent): void {
     const { tool } = this.state;
     if (tool === 'select') this.drag = { kind: 'wait', pick: this.hover, x: e.clientX, y: e.clientY };
+    else if (tool === 'room' && this.hand) this.placeHand(e.shiftKey);
     else if (tool === 'room') this.drag = { kind: 'room', from: this.snapped!.point };
     else if (tool === 'wall') this.wallPoint();
     else if (tool === 'door' || tool === 'window') this.placeOpening();
@@ -493,6 +641,15 @@ export class Editor {
   /** A press turned into a drag: what it moves depends on what was pressed. */
   private begin(d: Extract<Drag, { kind: 'wait' }>): void {
     const p = d.pick;
+    const now = this.state.picked;
+    if (p?.kind === 'room' && now?.kind === 'room' && now.id === p.id) {
+      const c = lift(this.level, p.id, this.below);
+      if (typeof c === 'string') { this.say(c); this.drag = { kind: 'pan', x: d.x, y: d.y }; return; }
+      const rest = structuredClone(this.level);
+      takeAway(rest, p.id);
+      this.drag = { kind: 'whole', from: p.id, grab: sub(this.low, c.middle), hand: { name: c.finish.name, chunk: c, q: 0, at: c.middle, why: null, into: null, preset: null, rest, things: [] } };
+      return;
+    }
     if (!p || p.kind === 'room') { this.drag = { kind: 'pan', x: d.x, y: d.y }; return; }
     this.state.set({ picked: p.kind === 'node' ? null : p });
     const l = this.level;
@@ -536,8 +693,16 @@ export class Editor {
       carry(moved, d.id, d.at);
       for (const k of [d.id, ...with_]) this.furnishings.preview(`${l.id}/${k}`, Furnishings.placeOf(this.building, l.elevation, moved.objects[k]!));
       return; }
+    if (d?.kind === 'whole') {
+      const h = d.hand;
+      // Turned in the hand, it stays under the pointer.
+      this.aimHand(h, sub(this.low, d.grab));
+      for (const [k, o] of Object.entries(h.chunk.objects)) this.furnishings.preview(`${l.id}/${k}`, Furnishings.placeOf(this.building, l.elevation, this.carried(h, o)));
+      return;
+    }
     if (d?.kind === 'stair') { const s = l.stairs![d.id]!; const f = this.fitStair({ ...s, position: sub(this.low, d.grab) }); if (this.stairFits) d.at = f; return; }
     if (d?.kind === 'room') { this.snapped = this.snap(p); if (!this.loose) this.snapped = { ...this.snapped, point: nestle(this.level, d.from, this.snapped.point)[1] }; return; }
+    if (tool === 'room' && this.hand) { this.aimHand(this.hand, this.low); return; }
     if (tool === 'wall' || tool === 'room') { this.snapped = this.snap(p, this.chain[this.chain.length - 1] ?? null); this.applyTyped(); return; }
     if (tool === 'door' || tool === 'window') { this.aimOpening(); return; }
     if (tool === 'stairs') { this.ghostStair = this.fitStair(this.newStair(this.low)); return; }
@@ -575,6 +740,11 @@ export class Editor {
       const why = this.loose ? null : blocked(this.level, this.level.objects[d.id]!.item, at, d.id, this.below) ?? this.airborne(this.level.objects[d.id]!.item, at.position);
       if (why) { this.drag = d; this.cancel(); this.say(why); } else this.edit('move furniture', (l) => carry(l, d.id, at));
     }
+    if (d.kind === 'whole') {
+      const h = d.hand;
+      const same = !h.q && dist(h.at!, h.chunk.middle) < 0.02;
+      if (h.why || same) { this.drag = d; this.cancel(); if (h.why) this.say(h.why); } else this.moveRoom(d.from, h.chunk, h.at!, h.q, 'move a room');
+    }
     if (d.kind === 'stair') this.edit('move stairs', (l) => { l.stairs![d.id] = d.at; });
     if (d.kind === 'room') { const s = this.snapped?.point; if (s && !this.edit('draw a room', (l) => addRoom(l, ...(this.loose ? [d.from, s] as [Vec2, Vec2] : nestle(l, d.from, s))))) this.say('Press and drag to draw a room'); }
     this.follow();
@@ -582,7 +752,8 @@ export class Editor {
 
   cancel(): void {
     const d = this.drag;
-    if (d?.kind === 'object') for (const k of [d.id, ...riders(this.level, d.id)]) { const o = this.level.objects[k]; if (o) this.furnishings.preview(`${this.level.id}/${k}`, Furnishings.placeOf(this.building, this.level.elevation, o)); }
+    if (d?.kind === 'object') this.putBack([d.id, ...riders(this.level, d.id)]);
+    if (d?.kind === 'whole') this.putBack(Object.keys(d.hand.chunk.objects));
     this.drag = null;
     this.chain = [];
     this.state.set({ typed: '' });
@@ -886,7 +1057,7 @@ export class Editor {
     }
     if (e.key === 'Escape') {
       if (this.chain.length || this.drag) return this.cancel();
-      if (this.ghostItem) { this.dropGhost(); return this.state.set({ item: null }); }
+      if (this.ghostItem || this.hand) { this.dropGhost(); return this.state.set({ item: null, preset: null }); }
       if (this.state.tool !== 'select') return this.setTool('select');
       return this.state.set({ picked: null });
     }

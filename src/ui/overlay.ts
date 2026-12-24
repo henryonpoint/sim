@@ -1,5 +1,5 @@
 import { ITEMS } from '../catalog/items';
-import type { Editor } from '../edit/editor';
+import type { Editor, Hand } from '../edit/editor';
 import type { Pick } from '../edit/state';
 import { length } from '../edit/units';
 import type { Level, Opening, Stair, Vec2 } from '../model/types';
@@ -96,7 +96,7 @@ export class PlanOverlay {
     if (s.level > 0) for (const o of Object.values(outlineWalls(e.building.levels[s.level - 1]!))) this.line([o.a, o.b], e.floor, 'rgba(35,36,31,0.35)', 1, [5, 4]);
     for (const [, wall] of Object.entries(l.walls)) for (const o of wall.openings) if (o.kind === 'door') this.swing(l, wall.a, wall.b, o, 'rgba(35,36,31,0.5)');
     for (const st of Object.values(l.stairs ?? {})) this.stair(st, 'rgba(35,36,31,0.55)');
-    if (s.tool !== 'furnish' && !e.drag && s.tool !== 'wall') this.names();
+    if (s.tool !== 'furnish' && !e.drag && s.tool !== 'wall' && (e.hand?.into ?? null) === null) this.names();
     if (e.hover && !e.drag) this.outline(e.hover, false);
     if (s.picked) this.outline(s.picked, true);
     this.drafts();
@@ -205,9 +205,53 @@ export class PlanOverlay {
     }
     if (p.kind === 'node') this.dot(l.nodes[p.id]!, 7, MARK);
     if (p.kind === 'opening') { const f = findOpening(l, p.id); if (f) { const w = l.walls[f.wall]!; this.bar(l, w.a, w.b, f.opening.offset, f.opening.width, w.thickness / 2 + 0.03, fill, stroke); if (picked) this.gaps(l, f.wall, f.opening.offset, f.opening.width, f.opening.id); } }
-    if (p.kind === 'room') { const r = e.rooms[p.id]; if (r) this.area(r.polygon, e.floor, picked ? 'rgba(47,127,109,0.16)' : 'rgba(255,255,255,0.13)', stroke, picked ? 2.5 : 1.5); }
+    if (p.kind === 'room') { const r = e.rooms[p.id]; if (r) { this.area(r.polygon, e.floor, picked ? 'rgba(47,127,109,0.16)' : 'rgba(255,255,255,0.13)', stroke, picked ? 2.5 : 1.5); if (picked && e.state.tool === 'select') this.grip(r.center); } }
     if (p.kind === 'object') { const o = l.objects[p.id]; if (o && ITEMS[o.item]) this.area(this.box(o.item, o.position, o.rotation, o.params), e.floor, picked ? 'rgba(47,127,109,0.12)' : 'rgba(255,255,255,0.12)', stroke, 2); }
     if (p.kind === 'stair') { const s = l.stairs?.[p.id]; if (s) this.stair(s, picked ? MARK : '#fff'); }
+  }
+
+  /** Four arrows: this can be dragged. */
+  private grip(p: Vec2): void {
+    const { c } = this;
+    const [x, y0] = this.editor.screen(p, this.editor.floor);
+    const y = y0 + 40;
+    c.beginPath();
+    c.arc(x, y, 17, 0, Math.PI * 2);
+    c.fillStyle = MARK;
+    c.fill();
+    c.strokeStyle = '#fff';
+    c.lineWidth = 1.8;
+    c.beginPath();
+    for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      c.moveTo(x, y);
+      c.lineTo(x + i * 10, y + j * 10);
+      c.moveTo(x + i * 6.5 + j * 3.5, y + j * 6.5 + i * 3.5);
+      c.lineTo(x + i * 10, y + j * 10);
+      c.lineTo(x + i * 6.5 - j * 3.5, y + j * 6.5 - i * 3.5);
+    }
+    c.stroke();
+  }
+
+  /** A whole room in the hand. */
+  private whole(h: Hand): void {
+    const { editor: e } = this;
+    if (!h.at) return;
+    const mark = h.why ? BAD : MARK;
+    if (h.into !== null) {
+      const r = e.rooms[h.into];
+      if (!r) return;
+      this.area(r.polygon, e.floor, h.why ? 'rgba(190,70,50,0.22)' : 'rgba(47,127,109,0.26)', mark, 3);
+      const [x, y] = e.screen(r.center, e.floor);
+      this.tag(h.why ?? `Furnish as ${h.name.toLowerCase()}`, x, y, 0, '#fff', mark, 14);
+      return;
+    }
+    const [cos, sin] = [Math.cos((h.q * Math.PI) / 2), Math.sin((h.q * Math.PI) / 2)];
+    const line = h.chunk.line.map(([x, z]): Vec2 => [h.at![0] + x * cos + z * sin, h.at![1] - x * sin + z * cos]);
+    this.area(line, e.floor, h.why ? 'rgba(190,70,50,0.2)' : GHOST);
+    line.forEach((p, i) => this.wallDraft(p, line[(i + 1) % line.length]!, h.chunk.outdoor ? 0.04 : 0.08, mark));
+    const [xs, zs] = [line.map((p) => p[0]), line.map((p) => p[1])];
+    const [x, y] = e.screen([(Math.min(...xs) + Math.max(...xs)) / 2, Math.min(...zs)], e.floor);
+    this.tag(h.why ?? h.name, x, y - 20, 0, '#fff', mark, 13);
   }
 
   /** Free wall on either side of an opening. */
@@ -224,11 +268,10 @@ export class PlanOverlay {
     this.measure(add(p, d, offset), add(p, d, offset + width), -off, MARK);
   }
 
-  private wallDraft(a: Vec2, b: Vec2): void {
+  private wallDraft(a: Vec2, b: Vec2, t = 0.08, mark = MARK): void {
     const d = unit(sub(b, a));
     const n = leftOf(d);
-    const t = 0.08;
-    if (dist(a, b) > 0.02) this.area([add(a, n, t), add(b, n, t), add(b, n, -t), add(a, n, -t)], this.editor.top, 'rgba(250,247,240,0.85)', MARK, 2);
+    if (dist(a, b) > 0.02) this.area([add(a, n, t), add(b, n, t), add(b, n, -t), add(a, n, -t)], this.editor.top, 'rgba(250,247,240,0.85)', mark, 2);
   }
 
   private drafts(): void {
@@ -238,6 +281,8 @@ export class PlanOverlay {
     const d = e.drag;
     const snap = e.snapped;
     const off = 24 / e.meterPx;
+    if (d?.kind === 'whole') return this.whole(d.hand);
+    if (e.hand) return this.whole(e.hand);
     if (snap) for (const [a, b] of snap.guides) this.line([a, b], e.top, 'rgba(47,127,109,0.85)', 1.2, [3, 5]);
     if (d?.kind === 'object' && d.at) { const o = l.objects[d.id]; if (o) this.area(this.box(o.item, d.at.position, d.at.rotation), e.floor, e.dragBad ? 'rgba(190,70,50,0.16)' : 'rgba(47,127,109,0.1)', e.dragBad ? BAD : MARK, 2); }
     if (d?.kind === 'room' && snap) {

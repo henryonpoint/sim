@@ -6,6 +6,8 @@ import options from '../content/options.json';
 import { ITEMS } from '../catalog/items';
 import { DOORS, WINDOWS } from '../edit/editor';
 import { fitOpening, findOpening } from '../edit/plan';
+import { STYLES, type Style } from '../edit/style';
+import { PRESETS, SHELVES as ROOM_SHELVES } from '../edit/whole';
 import { useEdit, type OpeningKind, type PaintWhere, type Tool } from '../edit/state';
 import { area, length, readLength } from '../edit/units';
 import { TEMPLATES, type Game } from '../game';
@@ -23,7 +25,7 @@ const LISTS = palettes as unknown as Record<string, string[]> & { paint: { name:
 const G = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>;
 const TOOLS: { id: Tool; name: string; key: string; d: string }[] = [
   { id: 'select', name: 'Select', key: 'V', d: 'M6 3.5l12.5 9-5.6 1-3 5.2z' },
-  { id: 'room', name: 'Room', key: 'B', d: 'M4 5h16v14H4zM7 8h10v8H7z' },
+  { id: 'room', name: 'Rooms', key: 'B', d: 'M4 5h16v14H4zM7 8h10v8H7z' },
   { id: 'wall', name: 'Wall', key: 'W', d: 'M4 17.5L17.5 4 20 6.5 6.5 20zM8 13.5l2.5 2.5M12 9.5l2.5 2.5' },
   { id: 'door', name: 'Doors', key: 'D', d: 'M5 20h14M7.5 20V4h9v16M13.7 12.3v.1' },
   { id: 'window', name: 'Windows', key: 'N', d: 'M5 4h14v16H5zM12 4v16M5 12h14' },
@@ -39,7 +41,7 @@ export function BuildMode({ game }: { game: Game }) {
   const metric = useUi((u) => u.settings.metric);
   const covered = useUi((u) => u.panel === 'homes');
   // On a phone the panel takes the lower part of the screen, so the plan moves up out of its way.
-  const panel = covered || ['door', 'window', 'furnish', 'paint'].includes(s.tool) || (!!s.picked && s.picked.kind !== 'node');
+  const panel = covered || ['room', 'door', 'window', 'furnish', 'paint'].includes(s.tool) || (!!s.picked && s.picked.kind !== 'node');
   useEffect(() => {
     if (!panel || innerWidth > 860) return;
     game.editor.nudge(0.3);
@@ -51,6 +53,7 @@ export function BuildMode({ game }: { game: Game }) {
       <div className="card dock" role="toolbar" aria-label="Building tools">
         {TOOLS.map((t) => <button key={t.id} className={`tool ${s.tool === t.id ? 'tool-on' : ''}`} aria-pressed={s.tool === t.id} title={`${t.name} (${t.key})`} onClick={() => game.editor.setTool(t.id)}><G d={t.d} /><span>{t.name}</span></button>)}
       </div>
+      {!covered && s.tool === 'room' && <ReadyRooms game={game} metric={metric} />}
       {!covered && (s.tool === 'door' || s.tool === 'window') && <Openings kind={s.tool} metric={metric} />}
       {!covered && s.tool === 'furnish' && <Furnish game={game} metric={metric} />}
       {!covered && s.tool === 'paint' && <Finishes game={game} />}
@@ -76,14 +79,16 @@ function Hint() {
   const tool = useEdit((e) => e.tool);
   const picked = useEdit((e) => e.picked);
   const item = useEdit((e) => e.item);
+  const preset = useEdit((e) => e.preset);
+  const where = useEdit((e) => e.where);
   const touch = useUi((u) => u.touch);
   const text: Record<Tool, string> = {
-    select: picked ? '' : 'Drag walls, corners, doors or furniture to move them. Drag open ground to look around.',
-    room: 'Press at one corner and drag to the other.',
+    select: picked ? (picked.kind === 'room' ? 'Drag the room to move it, furniture and all. R turns it.' : '') : 'Drag walls, corners, doors or furniture to move them. Drag open ground to look around.',
+    room: preset ? (touch ? 'Tap where it goes, or tap a room to furnish it.' : 'Click where it goes, or on a room to furnish it. R turns it, Shift keeps placing.') : 'Pick a furnished room, or press and drag to draw an empty one.',
     wall: touch ? 'Tap to start, tap again for each corner. Tap the last corner to stop.' : 'Click for each corner. Type a length for an exact size. Esc to stop.',
     door: 'Point at a wall and click.', window: 'Point at a wall and click.',
     stairs: touch ? 'Tap inside a room.' : 'Click inside a room. R turns them.',
-    paint: 'Pick a finish, then click what it goes on.', furnish: item ? (touch ? 'Tap where it goes.' : 'Click where it goes. R turns it, Shift keeps placing, Alt places freely.') : 'Choose a piece to place, or click one in the plan.',
+    paint: where === 'style' ? 'Pick a style, then a room.' : 'Pick a finish, then click what it goes on.', furnish: item ? (touch ? 'Tap where it goes.' : 'Click where it goes. R turns it, Shift keeps placing, Alt places freely.') : 'Choose a piece to place, or click one in the plan.',
   };
   return text[tool] ? <p className="hint">{text[tool]}</p> : null;
 }
@@ -155,6 +160,43 @@ function Openings({ kind, metric }: { kind: 'door' | 'window'; metric: boolean }
   );
 }
 
+/** A small picture of a style: wall over floor, with its main colors in front. */
+const Swatch = ({ s }: { s: Style }) => (
+  <i className="look" aria-hidden style={{ '--w': typeof s.walls === 'string' ? s.walls : s.walls.color, '--f': s.floor.material.includes('oak') && s.floor.color === '#ffffff' ? '#c79a66' : s.floor.color } as never}>
+    {[s.fabric, s.accent, s.cabinet].map((c, i) => <b key={i} style={{ background: c }} />)}
+  </i>
+);
+function Looks({ value, own, onPick }: { value: string | null; own?: string; onPick: (id: string | null) => void }) {
+  return (
+    <div className="looks" role="group" aria-label="Styles">
+      {own && <button aria-pressed={value === null} onClick={() => onPick(null)}><i className="look look-own" aria-hidden /><span>{own}</span></button>}
+      {STYLES.map((s) => <button key={s.id} aria-pressed={value === s.id} onClick={() => onPick(s.id)}><Swatch s={s} /><span>{s.name}</span></button>)}
+    </div>
+  );
+}
+
+function ReadyRooms({ game, metric }: { game: Game; metric: boolean }) {
+  const s = useEdit();
+  const [shelf, setShelf] = useState(ROOM_SHELVES[0]!);
+  const [styles, setStyles] = useState(false);
+  return (
+    <aside className="card side" aria-label="Rooms">
+      <button className="quiet" aria-pressed={!s.preset} onClick={() => game.editor.setPreset(null)}>Draw an empty room</button>
+      <div className="tabs" role="tablist">{ROOM_SHELVES.map((n) => <button key={n} role="tab" aria-selected={shelf === n} onClick={() => setShelf(n)}>{n}</button>)}</div>
+      <div className="tiles strip">
+        {PRESETS.filter((p) => p.shelf === shelf).map((p) => (
+          <button key={p.id} className="tile" aria-pressed={s.preset === p.id} onClick={() => game.editor.setPreset(s.preset === p.id ? null : p.id)}>
+            <img className="wide" src={`${import.meta.env.BASE_URL}assets/thumbs/room-${p.id}.webp`} width="108" height="81" alt="" loading="lazy" /><span>{p.name}</span><small>{length(p.size[0], metric)} × {length(p.size[1], metric)}</small>
+          </button>
+        ))}
+      </div>
+      {s.preset && <button className="quiet" onClick={() => game.editor.rotate(Math.PI / 2)}>Turn it before placing</button>}
+      <button className="quiet" aria-expanded={styles} onClick={() => setStyles(!styles)}>Style: {STYLES.find((x) => x.id === s.look)?.name ?? 'as pictured'}</button>
+      {styles && <Looks value={s.look} own="As pictured" onPick={(id) => game.editor.setLook(id)} />}
+    </aside>
+  );
+}
+
 const SHELVES = ['Living', 'Bedroom', 'Dining', 'Kitchen', 'Bathroom', 'Study', 'Lighting', 'Rugs', 'Decor', 'Outside'];
 
 function Furnish({ game, metric }: { game: Game; metric: boolean }) {
@@ -203,6 +245,7 @@ function Parts({ game, id, item, finishes }: { game: Game; id: string; item: str
 }
 
 const PLACES: { id: PaintWhere; name: string; list: string }[] = [
+  { id: 'style', name: 'Styles', list: '' },
   { id: 'inside', name: 'Walls', list: 'inside' }, { id: 'floor', name: 'Floor', list: 'floor' }, { id: 'ceiling', name: 'Ceiling', list: 'inside' },
   { id: 'outside', name: 'Outside', list: 'outside' }, { id: 'roof', name: 'Roof', list: 'roof' }, { id: 'trim', name: 'Trim', list: 'trim' },
 ];
@@ -211,13 +254,22 @@ const listFor = (w: PaintWhere) => (w === 'trim' ? TRIM : SURFACES[PLACES.find((
 
 function Finishes({ game }: { game: Game }) {
   const s = useEdit();
+  const choose = (where: PaintWhere) => { if (where === 'style') return s.set({ where, wear: s.wear ?? STYLES[0]!.id }); const f = listFor(where)[0]!; s.set({ where, finish: { material: f.material, color: f.color } }); };
+  const tabs = <div className="tabs" role="tablist">{PLACES.map((p) => <button key={p.id} role="tab" aria-selected={s.where === p.id} onClick={() => choose(p.id)}>{p.name}</button>)}</div>;
+  if (s.where === 'style') return (
+    <aside className="card side" aria-label="Finishes">
+      {tabs}
+      <p className="faint">Pick a style, then a room. Walls, floor and furniture change together.</p>
+      <Looks value={s.wear ?? ''} onPick={(wear) => s.set({ wear })} />
+      <button className="primary" disabled={!s.wear} onClick={() => s.wear && game.editor.restyle(s.wear, null)}>Use in the whole home</button>
+    </aside>
+  );
   const list = listFor(s.where);
-  const choose = (where: PaintWhere) => { const f = listFor(where)[0]!; s.set({ where, finish: { material: f.material, color: f.color } }); };
   const now = list.find((f) => f.material === s.finish.material) ?? list[0]!;
   const everywhere = s.where === 'roof' || s.where === 'trim';
   return (
     <aside className="card side" aria-label="Finishes">
-      <div className="tabs" role="tablist">{PLACES.map((p) => <button key={p.id} role="tab" aria-selected={s.where === p.id} onClick={() => choose(p.id)}>{p.name}</button>)}</div>
+      {tabs}
       <div className="materials">
         {list.map((f) => <button key={f.material} className="material" aria-pressed={now === f} onClick={() => s.set({ finish: { material: f.material, color: f.color } })}><i className={`swatch sw-${f.material}`} style={{ '--c': f.material.includes('oak') && f.color === '#ffffff' ? '#c79a66' : f.color } as never} /><span>{f.name ?? MATERIALS[f.material]!.name}</span></button>)}
       </div>
@@ -310,6 +362,10 @@ function Inspector({ game, metric }: { game: Game; metric: boolean }) {
       <datalist id="room-names">{ROOMS.map((n) => <option key={n} value={n} />)}</datalist>
       <Fact name="Area" value={area(r.area, metric)} />
       {out && (!roofed || canOpen(l, p.id, e.space)) && <div className="segment" role="group" aria-label="Cover">{([true, false] as const).map((v) => <button key={String(v)} aria-pressed={roofed === v} onClick={() => roofed !== v && set((d) => { d.sky = !v; }, v ? 'cover a terrace' : 'open to the sky')}>{v ? 'Covered' : 'Open sky'}</button>)}</div>}
+      <div className="pair"><button className="quiet" onClick={() => e.turnRoom(p.id)}>Turn</button><button className="quiet" onClick={() => e.copyRoom(p.id)}>Copy</button></div>
+      <Furnishers key={p.id} game={game} room={p.id} outdoor={out} />
+      <small className="faint">Style</small>
+      <Looks value="" onPick={(id) => id && e.restyle(id, p.id)} />
       <div className="pair">{!out && <button className="quiet" onClick={() => paint('inside')}>Walls</button>}<button className="quiet" onClick={() => paint('floor')}>Floor</button></div>
       <button className="primary" onClick={() => game.walk()}>Step into this room</button>
     </>;
@@ -333,6 +389,14 @@ function Inspector({ game, metric }: { game: Game; metric: boolean }) {
       <div className="pair">{turn && <button className="quiet" onClick={() => e.rotate()}>{turn}</button>}<button className="quiet danger" onClick={() => e.remove(p)}>Remove</button></div>
     </aside>
   );
+}
+/** Fills the room with a ready-made set of furniture. */
+function Furnishers({ game, room, outdoor }: { game: Game; room: number; outdoor: boolean }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <button className="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>Furnish it for me</button>
+    {open && <div className="segment wrap" role="group" aria-label="Furnish as">{PRESETS.filter((p) => !!p.edge === outdoor).map((p) => <button key={p.id} onClick={() => game.editor.furnishRoom(room, p.id)}>{p.name}</button>)}</div>}
+  </>;
 }
 const Fact = ({ name, value }: { name: string; value: string }) => <div className="size"><span>{name}</span><b>{value}</b></div>;
 

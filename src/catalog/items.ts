@@ -39,6 +39,12 @@ export interface ItemSpec {
   parts?: { slot: string; name: string; options: string; finish: Finish }[];
   /** Where the eyes of someone lying down are. */
   bed?: number[][];
+  /** What can be done here besides sitting: see `DEEDS` in live/deeds.ts. */
+  deed?: string;
+  /** Has a picture to watch. */
+  screen?: boolean;
+  /** Stops people only at these blocks instead of all over: center, then size. */
+  blocks?: number[][];
   price: number | null;
 }
 

@@ -12,7 +12,10 @@ import { Batches, sizeClass } from './batches';
 import { Contacts, type Contact } from './contacts';
 import t from '../engine/tsl';
 import type { Glow } from '../engine/lamps';
+import type { DeedId } from '../live/deeds';
+import { DEEDS } from '../live/deeds';
 import { Eased, type Usable } from '../live/things';
+import { CHANNELS, makeScreen, type Screen } from './shows';
 import type { Player } from '../live/player';
 import type { Building, Finish, Level, LotDoc, PlacedObject } from '../model/types';
 import type { Bus } from '../sim/bus';
@@ -47,6 +50,7 @@ interface Piece {
   /** Shapes and materials made for this piece alone. */
   own: { dispose(): void }[];
   lamp: Lamp | null;
+  screen: Screen | null;
   meshes: Mesh[];
   /** Shades, bulbs and pictures: each has a material of its own. */
   alone: Set<Mesh>;
@@ -72,6 +76,8 @@ export class Furnishings {
   private readonly rough = new Map<string, Promise<Rough[]>>();
   private readonly stand = new Mesh(new BufferGeometry(), undefined as unknown as Material);
   private cut: number | null = null;
+  /** Told when the player starts something at a piece: cooking, bathing. */
+  onDeed: (id: DeedId, place: Matrix4, yaw: number) => void = () => {};
   /** Goes up whenever pieces come or go. */
   version = 0;
 
@@ -106,7 +112,7 @@ export class Furnishings {
       if (this.loading.get(at) !== w.key) { this.discard(piece); return; }
       this.loading.delete(at);
       const old = this.pieces.get(at);
-      if (old) { if (old.lamp && piece.lamp) { piece.lamp.level.value = old.lamp.level.value; piece.lamp.level.target = old.lamp.level.target; this.apply(piece.lamp); } this.discard(old); }
+      if (old) { if (old.screen && piece.screen) { piece.screen.channel.value = old.screen.channel.value; piece.screen.mesh.visible = old.screen.mesh.visible; } if (old.lamp && piece.lamp) { piece.lamp.level.value = old.lamp.level.value; piece.lamp.level.target = old.lamp.level.target; this.apply(piece.lamp); } this.discard(old); }
       this.pieces.set(at, piece);
       piece.group.visible = this.cut === null || piece.level <= this.cut;
       changed = true;
@@ -246,7 +252,7 @@ export class Furnishings {
     if (!spec) throw new Error(`Unknown item: ${o.item}`);
     const { engine } = this;
     const place = Furnishings.placeOf(b, level.elevation, o);
-    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], own: [], lamp: null, meshes: [], alone: new Set(), room: -1, center: new Vector3(...middle(o.item)).applyMatrix4(place), size: Math.max(...spec.size), contact: null };
+    const piece: Piece = { key: '', level: 0, group: new Group(), usables: [], solids: [], proxies: [], own: [], lamp: null, screen: null, meshes: [], alone: new Set(), room: -1, center: new Vector3(...middle(o.item)).applyMatrix4(place), size: Math.max(...spec.size), contact: null };
     if ((spec.mount ?? 'floor') === 'floor' && spec.category && spec.size[1]! > 0.15) {
       const [x, , z] = middle(o.item);
       // Things on legs darken the floor less than things that sit flat on it.
@@ -306,6 +312,15 @@ export class Furnishings {
         m.applyMatrix4(src.matrixWorld);
       });
     }
+    if (spec.screen) {
+      const s = (piece.screen = makeScreen(engine.exposure));
+      inView(s.mesh);
+      s.mesh.updateMatrix();
+      group.add(s.mesh);
+      piece.meshes.push(s.mesh);
+      piece.alone.add(s.mesh);
+      piece.own.push(s.mesh.geometry, s.mesh.material as Material);
+    }
     group.applyMatrix4(place);
     group.layers.enable(VIEW_LAYER);
     group.updateMatrixWorld(true);
@@ -317,6 +332,7 @@ export class Furnishings {
     const [ox, oz] = (spec.offset ?? [0, 0]) as [number, number];
     const box = { matrix: group.matrixWorld, center: middle(o.item), size: [w, h, d] as [number, number, number] };
     if (spec.post) piece.solids.push(new BoxGeometry(spec.post, h, spec.post).translate(ox, h / 2, oz).applyMatrix4(place));
+    for (const [x, y, z, bw, bh, bd] of spec.blocks ?? []) piece.solids.push(new BoxGeometry(bw, bh, bd).translate(x!, y!, z!).applyMatrix4(place));
     if (spec.solid) {
       // Seats are walked around at knee height; backs and arms do not need their own shape for that.
       const tall = spec.wall ?? h;
@@ -344,6 +360,28 @@ export class Furnishings {
           const near = spots.reduce((p, q) => (q.distanceTo(this.engine.camera.position) < p.distanceTo(this.engine.camera.position) ? q : p));
           if (actor === 'player') this.player.sit(near, yaw, 0.42);
           this.bus.emit('thing:used', { id, actor, state: { occupied: 1 } });
+        },
+      });
+    }
+    if (spec.deed) {
+      const deed = spec.deed as DeedId;
+      piece.usables.push({
+        id, reach: 2.4, box, prompt: () => DEEDS[deed].prompt,
+        use: (actor) => {
+          if (actor === 'player') this.onDeed(deed, place, b.rotation + o.rotation);
+          this.bus.emit('thing:used', { id, actor, state: { occupied: 1 } });
+        },
+      });
+    }
+    if (piece.screen) {
+      const { screen } = piece;
+      const next = () => (screen.channel.value + 1) % CHANNELS.length;
+      piece.usables.push({
+        id, reach: 5.5, box, prompt: () => (!screen.channel.value ? 'Turn on the TV' : next() ? `Watch ${CHANNELS[next()]}` : 'Turn off the TV'),
+        use: (actor) => {
+          screen.channel.value = next();
+          screen.mesh.visible = screen.channel.value > 0;
+          this.bus.emit('thing:used', { id, actor, state: { on: screen.channel.value } });
         },
       });
     }

@@ -186,7 +186,8 @@ export class AmbientField extends Light {
       const old = this.map;
       this.map = this.emptyMap(map.width, map.height, map.layers, map.data);
       this.mapNode.value = this.map;
-      old.dispose();
+      // A frame already on its way may still read the old one.
+      setTimeout(() => old.dispose(), 2000);
     }
     this.place.value.set(map.origin[0], map.origin[1], 1 / map.cell, 0);
     this.dims.value.set(map.width, map.height, map.layers);

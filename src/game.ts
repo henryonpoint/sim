@@ -14,6 +14,7 @@ import { Controls } from './live/controls';
 import { Player } from './live/player';
 import { Shade } from './live/shade';
 import { Body, loadPeople } from './live/body';
+import { Deeds } from './live/deeds';
 import { hitBox, type Usable } from './live/things';
 import { ITEMS } from './catalog/items';
 import { loadLot } from './model/lot';
@@ -48,6 +49,7 @@ export class Game {
   readonly player = new Player();
   readonly controls: Controls;
   me!: Body;
+  deeds!: Deeds;
   lot!: LotDoc;
   house!: HouseView;
   editor!: Editor;
@@ -167,6 +169,7 @@ export class Game {
     await loadPeople();
     this.me = new Body({ body: 'man', skin: '#dba27c', hair: '#5a3623', hairdo: 'swept', eyes: '#4f8f6e', top: '#3f7f8c', wears: 'tee', legs: '#3b4d6b', below: 'jeans', shoes: '#e9e4da' });
     engine.scene.add(this.me.group, this.shade.mesh);
+    this.deeds = new Deeds(engine.scene, this.player);
     // The first capture after a change also draws the sun's shadows, which need the whole house.
     engine.ambient.isolate = (room) => (engine.bakeSun.shadow.needsUpdate ? () => {} : this.house.isolate(room));
     engine.materials.ambient = engine.ambient;
@@ -180,6 +183,7 @@ export class Game {
 
     await step(0.55, 'Moving the furniture in');
     this.furnishings = new Furnishings(engine, this.bus, this.player);
+    this.furnishings.onDeed = (id, place, yaw) => this.deeds.begin(id, place, yaw, useUi.getState().settings.third);
     await this.furnishings.sync(this.lot, (f) => ui.set({ progress: 0.55 + f * 0.2 }));
 
     await step(0.75, 'Growing the garden');
@@ -331,6 +335,7 @@ export class Game {
     const { clock, engine, player } = this;
     this.controls.free();
     player.stand();
+    this.deeds.clear();
     this.before = { hour: clock.hour, speed: clock.speed };
     clock.speed = 0;
     // Plans are easiest to read by daylight.
@@ -540,7 +545,8 @@ export class Game {
   setSpeed(s: number): void { this.clock.speed = s; useUi.getState().set({ speed: s }); }
   use(): void {
     if (this.player.rest) this.player.stand();
-    else this.aimed?.use('player');
+    else if (this.aimed) this.aimed.use('player');
+    else this.deeds.eat();
   }
 
   /** How far the camera hangs back in third person. */
@@ -570,16 +576,21 @@ export class Game {
     if (!me.visible) return;
     // On light settings the simpler figure takes over a few steps from the camera, where the difference cannot be seen.
     me.far = isLight(this.engine.quality) && this.engine.camera.position.distanceTo(player.feet) > 3.2;
-    me.act = player.rest ? (player.rest.pitch > 0.2 ? 'lie' : 'sit') : 'none';
+    me.act = player.rest ? player.rest.act ?? (player.rest.pitch > 0.2 ? 'lie' : 'sit') : 'none';
     const at = player.rest ? player.rest.position : player.feet;
     me.update(dt, player.rest ? 0 : Math.hypot(player.velocity.x, player.velocity.z), !player.grounded);
-    me.stand(at.x, player.rest ? at.y : player.ground, at.z, player.rest ? player.rest.yaw : player.facing);
+    me.stand(at.x, player.rest ? (me.act === 'bathe' ? at.y : player.rest.floor ?? at.y) : player.ground, at.z, player.rest ? player.rest.yaw : player.facing);
     const sun = this.engine.sunFrom;
     // Whether the sun reaches the body changes slowly enough to ask a few times a second.
     if ((this.sunLook -= dt) < 0) { this.sunLook = 0.12; this.inSun = sun.y > 0.06 && player.clear(new Vector3(at.x, at.y + 1.1, at.z), sun); }
     if (!player.rest) this.shade.lay(at.x, player.ground, at.z, sun, this.inSun ? 1 : 0, dt);
   }
 
+  /** Things that work from across a room do so from the front, and not through its walls. */
+  private reaches(u: Usable): boolean {
+    const { eyes } = this.player;
+    return eyes.clone().applyMatrix4(u.box.matrix.clone().invert()).z > u.box.center[2] && this.player.sees(eyes, new Vector3(...u.box.center).applyMatrix4(u.box.matrix));
+  }
   private readonly ray = new Ray();
   private aim(): void {
     const { camera } = this.engine;
@@ -593,7 +604,7 @@ export class Game {
       const far = u.reach + Math.hypot(...u.box.center) + Math.hypot(...u.box.size) / 2;
       if ((m[12]! - ray.origin.x) ** 2 + (m[14]! - ray.origin.z) ** 2 > far * far) continue;
       const d = hitBox(ray, u.box, 0.03);
-      if (d !== null && d < u.reach && (!best || d < best.d)) best = { u, d };
+      if (d !== null && d < u.reach && (!best || d < best.d) && (u.reach < 3 || this.reaches(u))) best = { u, d };
     }
     if (!best && this.player.outside) {
       // Seen from behind there is no aiming with the eyes: whatever stands in front of the body counts.
@@ -602,12 +613,14 @@ export class Game {
         const c = new Vector3(...u.box.center).applyMatrix4(u.box.matrix);
         const [dx, dz] = [c.x - feet.x, c.z - feet.z];
         const gap = Math.hypot(dx, dz);
-        if (gap > u.reach * 0.85 || Math.abs(c.y - feet.y - 0.8) > 1.3 || (gap > 0.4 && (-Math.sin(facing) * dx - Math.cos(facing) * dz) / gap < 0.35)) continue;
-        if (!best || gap < best.d) best = { u, d: gap };
+        if (gap > Math.min(u.reach, 4) * 0.85 || Math.abs(c.y - feet.y - 0.8) > 1.3 || (gap > 0.4 && (-Math.sin(facing) * dx - Math.cos(facing) * dz) / gap < 0.35)) continue;
+        if ((!best || gap < best.d) && (u.reach < 3 || this.reaches(u))) best = { u, d: gap };
       }
     }
+    // With a meal in hand, only what is close by comes before eating it.
+    if (best && best.d > 1.7 && best.u.reach > 3 && this.deeds.hungry) best = null;
     this.aimed = best?.u ?? null;
-    const prompt = this.player.rest ? 'Get up' : this.aimed?.prompt() ?? '';
+    const prompt = this.player.rest ? this.deeds.prompt(true) ?? 'Get up' : this.aimed?.prompt() ?? this.deeds.prompt(false) ?? '';
     if (prompt !== useUi.getState().prompt) useUi.getState().set({ prompt });
   }
 
@@ -670,6 +683,7 @@ export class Game {
       player.apply(engine.camera, dt);
     }
     this.wearBody(dt);
+    this.deeds.tick(dt, this.me);
     this.govern(dt);
     // What is in reach and in sight changes slowly; each is looked at on every third frame, never on the same one.
     this.turn = (this.turn + 1) % 3;

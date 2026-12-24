@@ -100,15 +100,28 @@ Asked for by the owner: much faster, even at a small cost in looks.
 | Draws, before and now | 390, 239 | 235, 120 | 349, 241 |
 | Thousand triangles, before and now | 971, 410 | 954, 312 | 1023, 371 |
 
+## Done: playful building
+Asked for by the owner: faster and more fun, less fuss about light.
+- 17 furnished rooms to drop in (`src/content/rooms.json`). They snap to the house, share its walls and get a door by themselves; small things and sofas step aside for it. Held over an existing room, they furnish that room instead.
+- A picked room can be dragged with its walls, windows and furniture, turned and copied (`src/edit/whole.ts`). One undo takes any of it back.
+- 12 styles that change walls, floor, furniture and counters together, for one room or the whole home (`src/content/styles.json`, `src/edit/style.ts`).
+- Things to do: cook and eat, get a snack, wash hands, bath, shower, three TV channels (`src/live/deeds.ts`, `src/catalog/shows.ts`). A new walk-in shower.
+- A new room built against a long wall no longer makes furniture on that wall slide away.
+- `node tools/play-whole.cjs` plays all of it. `node tools/rooms.cjs` photographs the rooms for the panel.
+
 ## Next
-0. More fun in building and playing: the owner said not to dwell on lighting. Then the world, from the owner's pictures: a map with a river, streets and lots, homes that can each be opened and edited, a small main street, and people who live there.
-1. Choosing and changing your own person. Things to do with a bed, fridge, shower, television.
+0. The world, from the owner's pictures: a map with a river, streets and lots, homes that can each be opened and edited, a small main street, and people who live there.
+1. Choosing and changing your own person.
 2. Curved walls, turning stairs, taller buildings.
 3. Streets, driveways, street lamps, landscaping, generated neighborhoods.
 4. Buildings from a description, elevators.
 5. People living in the world, first and third person.
 
 ## Known problems
+- A room with stairs in it, or one that wraps around another, cannot be dragged as a whole; it says why.
+- Where kitchen counters or bathroom fixtures fill the shared wall, a dropped room gets a door to the garden instead of to its neighbor.
+- Nobody undresses: people bathe and shower in their clothes. There is no sound anywhere yet.
+- Older pieces without recolorable parts (armchair, coffee table, bookcase) keep their color when a style is applied.
 - The cottage front is still flat; the new porches and roofs are used only in the villa and the modern home. There are no bays or curved walls.
 - A courtyard with rooms all around it cannot be opened to the sky: a roof covers the whole outline. The choice is not offered there.
 - At low quality some light specks show along wall and roof edges at dusk.
