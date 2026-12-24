@@ -7,7 +7,8 @@ const TO = path.resolve(import.meta.dirname, '../../public/assets');
 const src = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 await S.ready; await E.ready;
 /** Triangles kept up close and far away. */
-const KEEP = { heads: [8600, 1500], outfits: [9800, 1200] };
+const KEEP = { heads: [8600, 2100], outfits: [9800, 1800] };
+const curly = new Set(JSON.parse(fs.readFileSync(new URL('fashion/cast.json', import.meta.url), 'utf8')).filter((p) => p.look.tex >= 3).map((p) => p.id));
 const STRIDE = 28;
 const chunks = [];
 let size = 0;
@@ -27,12 +28,17 @@ for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(sr
   const cut = (want, near) => {
     const share = all.map((t) => (t.length / 3) ** 0.6 * (area(t) + 0.0004) ** 0.4);
     const sum = share.reduce((a, b) => a + b, 0);
-    return all.flatMap((t, i) => {
-      const n = Math.max(near ? (kind === 'outfits' ? 90 : 12) : 4, Math.round((want * share[i]) / sum)) * 3;
+    // Curls too small to keep a shape of their own far away melt into one soft mass.
+    const loose = [];
+    let room = 0;
+    const kept = all.flatMap((t, i) => {
+      const n = Math.max(near ? (kind === 'outfits' ? 90 : 12) : kind === 'outfits' ? 24 : 6, Math.round((want * share[i]) / sum)) * 3;
       if (t.length <= n) return t;
-      const flags = near ? [] : ['Prune'];
-      return [...S.simplifyWithAttributes(new Uint32Array(t), pos, 3, attr, 8, [0.3, 0.3, 0.3, 3, 3, 3, 0.35, 0.2], null, n, near ? 0.02 : 0.4, flags)[0]];
+      if (!near && curly.has(id) && kind === 'heads' && m.c[t[0] * 4 + 2] === 22 && n <= 24 * 3) { loose.push(...t); room += n; return []; }
+      return [...S.simplifyWithAttributes(new Uint32Array(t), pos, 3, attr, 8, [0.3, 0.3, 0.3, 3, 3, 3, 0.35, 0.2], null, n, near ? 0.02 : 0.15, [])[0]];
     });
+    if (loose.length) kept.push(...S.simplifySloppy(new Uint32Array(loose), pos, 3, null, Math.max(300, Math.round(room / 3)) * 3, 0.5)[0]);
+    return kept;
   };
   const lods = [cut(KEEP[kind][0], true), cut(KEEP[kind][1], false)];
   const [map, c] = E.reorderMesh(new Uint32Array(lods.flat()), true, true);

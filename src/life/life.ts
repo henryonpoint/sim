@@ -16,11 +16,11 @@ import { BENCH, busy, layBenches, Walkers, type Person } from './walkers';
 
 /** How much is going on: people and cars at the busiest hour, full bodies and how near they are, and how far people are drawn. */
 const LEVELS: Record<QualityName, { people: number; cars: number; bodies: number; close: number; range: number }> = {
-  lite: { people: 14, cars: 10, bodies: 2, close: 4.5, range: 52 },
-  low: { people: 20, cars: 14, bodies: 3, close: 5.5, range: 65 },
-  medium: { people: 32, cars: 20, bodies: 5, close: 10, range: 85 },
-  high: { people: 38, cars: 22, bodies: 7, close: 13, range: 100 },
-  ultra: { people: 40, cars: 22, bodies: 9, close: 16, range: 110 },
+  lite: { people: 18, cars: 10, bodies: 2, close: 4.5, range: 52 },
+  low: { people: 28, cars: 14, bodies: 3, close: 5.5, range: 65 },
+  medium: { people: 46, cars: 20, bodies: 5, close: 10, range: 85 },
+  high: { people: 58, cars: 22, bodies: 7, close: 13, range: 100 },
+  ultra: { people: 64, cars: 22, bodies: 9, close: 16, range: 110 },
 };
 const [MOST_PEOPLE, MOST_CARS, MOST_PARKED, MOST_BENCHES] = [40, 22, 64, 60];
 /** Cars the player has driven that are kept about. */
