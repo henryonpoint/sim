@@ -1,0 +1,114 @@
+<body style="margin:0"><script type="module">
+// Paints every face three times: as it is, eyes shut, and speaking. In the head's own units, y up. See faces.cjs.
+const FACE = { x: -0.2, y: 0.15, span: 0.4 }, TAU = Math.PI * 2;
+const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => '#' + rgb(a).map((v, i) => Math.round(v + (rgb(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+const a = (h, k) => h + Math.round(Math.max(0, Math.min(1, k)) * 255).toString(16).padStart(2, '0');
+const EYES = ['#8a5a2e', '#6b4226', '#5a3a28', '#76822f', '#4c8c4e', '#4aa39a', '#5b9bd0'];
+
+function glow(c, x, y, rx, ry, col, k, turn = 0) {
+  c.save(); c.translate(x, y); c.rotate(turn); c.scale(rx, ry);
+  const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+  for (let i = 0; i <= 10; i++) { const t = i / 10; g.addColorStop(t, a(col, k * (Math.exp(-t * t * 3.6) - Math.exp(-3.6)) / (1 - Math.exp(-3.6)))); }
+  c.fillStyle = g; c.beginPath(); c.arc(0, 0, 1, 0, TAU); c.fill(); c.restore();
+}
+/** A line that swells in the middle and thins out to both ends. */
+function stroke(c, at, wide, col) {
+  const L = [], R = [], n = 28;
+  for (let i = 0; i <= n; i++) { const t = i / n, p = at(t), q = at(Math.min(1, t + 0.01)), o = at(Math.max(0, t - 0.01)); const [dx, dy] = [q[0] - o[0], q[1] - o[1]], l = Math.hypot(dx, dy) || 1, w = wide(t) / 2; L.push([p[0] - (dy / l) * w, p[1] + (dx / l) * w]); R.unshift([p[0] + (dy / l) * w, p[1] - (dx / l) * w]); }
+  c.fillStyle = col; c.beginPath(); [...L, ...R].forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.closePath(); c.fill();
+}
+
+function paint(c, f, mood) {
+  const { look, skin, hair } = f, [r, g, b] = rgb(skin), light = Math.min(1, Math.max(0, (g - 60) / 150));
+  const shade = mix(skin, '#8a2f1c', 0.42), rosy = mix(skin, light > 0.5 ? '#ff7d76' : '#c25a48', light > 0.5 ? 0.62 : 0.5);
+  const ink = mix(mix(hair, '#3a2320', 0.62), '#2a1814', 0.25);
+  // Cheeks, big and faint, and a warm tip of the nose.
+  for (const s of [-1, 1]) glow(c, s * 0.104, -0.083, 0.062, 0.05, rosy, 0.52 - 0.2 * (1 - light));
+  glow(c, 0, -0.062, 0.03, 0.026, rosy, 0.34);
+  glow(c, 0, -0.0755, 0.015, 0.006, shade, 0.24);
+  glow(c, -0.003, -0.054, 0.0085, 0.0065, '#fff3e6', 0.3 * (0.4 + light));
+  if (look.freckles) for (let i = 0; i < 16; i++) { const h = (k) => { const v = Math.sin((i + 1) * k) * 4375.85; return v - Math.floor(v); }; const s = i % 2 ? 1 : -1; glow(c, s * (0.028 + 0.075 * h(12.99)), -0.062 - 0.024 * h(78.2), 0.0038, 0.0036, mix(skin, '#a4522c', 0.6), 0.55); }
+
+  const lash = look.lash > 0, ex = 0.0715, ey = -0.019;
+  const [w, up, dn] = lash ? [0.0415, 0.0352, 0.0322] : [0.039, 0.0322, 0.0302];
+  for (const s of [-1, 1]) {
+    c.save(); c.translate(s * ex, ey); c.scale(s, 1);
+    // Outward is +x from here on. The lid as a curve from the inner to the outer corner.
+    const top = (t) => { const v = t * 2 - 1; return [v * w, up * Math.pow(1 - Math.pow(Math.abs(v), 2.35), 0.62) + v * 0.003]; };
+    const low = (t) => { const v = t * 2 - 1; return [v * w, -dn * Math.pow(1 - Math.pow(Math.abs(v), 2.2), 0.62) + v * 0.003]; };
+    if (mood === 1) {
+      const shut = (t) => { const v = t * 2 - 1; return [v * w * 0.96, -0.004 - 0.0135 * (1 - v * v)]; };
+      stroke(c, shut, (t) => 0.0052 * Math.pow(Math.sin(Math.PI * Math.min(0.97, 0.06 + t * 0.9)), 0.6), ink);
+      if (lash) for (const [t, l] of [[0.74, 0.011], [0.9, 0.012]]) { const p = shut(t); stroke(c, (k) => [p[0] + k * l * 0.75, p[1] - k * l * 0.55 + k * k * 0.004], (k) => 0.0034 * (1 - k * 0.85), ink); }
+    } else {
+      glow(c, 0, 0.004, w * 1.5, up * 1.5, shade, 0.1);
+      const outline = () => { c.beginPath(); for (let i = 0; i <= 40; i++) c.lineTo(...top(i / 40)); for (let i = 40; i >= 0; i--) c.lineTo(...low(i / 40)); c.closePath(); };
+      c.save(); outline(); c.clip();
+      c.fillStyle = '#fffaf4'; c.fillRect(-0.1, -0.1, 0.2, 0.2);
+      // Both look a little inward, which is what makes a face look at you.
+      const [ix, iy, R] = [-0.0035, 0.0022, lash ? 0.0338 : 0.0318];
+      const eye = EYES[look.eyeCol % EYES.length], g1 = c.createLinearGradient(0, iy + R, 0, iy - R);
+      g1.addColorStop(0, mix(eye, '#1c0f0c', 0.62)); g1.addColorStop(0.45, eye); g1.addColorStop(1, mix(eye, '#ffe9b8', 0.22));
+      c.fillStyle = mix(eye, '#1c0f0c', 0.55); c.beginPath(); c.arc(ix, iy, R, 0, TAU); c.fill();
+      c.fillStyle = g1; c.beginPath(); c.arc(ix, iy, R * 0.92, 0, TAU); c.fill();
+      glow(c, ix, iy - R * 0.55, R * 0.72, R * 0.42, mix(eye, '#ffe2a8', 0.5), 0.6);
+      glow(c, ix, iy + 0.001, R * 0.74, R * 0.74, '#160b0a', 0.5);
+      c.fillStyle = '#1b0f0e'; c.beginPath(); c.arc(ix, iy + 0.001, R * 0.57, 0, TAU); c.fill();
+      // The lid throws a soft shadow.
+      const g2 = c.createLinearGradient(0, up, 0, up * 0.15); g2.addColorStop(0, a(mix(ink, skin, 0.25), 0.6)); g2.addColorStop(1, a(ink, 0)); c.fillStyle = g2; c.fillRect(-0.1, 0, 0.2, 0.1);
+      // The same window shines in both eyes.
+      c.fillStyle = '#ffffff'; c.beginPath(); c.ellipse(ix - s * R * 0.34, iy + R * 0.4, R * 0.27, R * 0.31, 0, 0, TAU); c.fill();
+      c.fillStyle = a('#ffffff', 0.8); c.beginPath(); c.arc(ix + s * R * 0.38, iy - R * 0.38, R * 0.13, 0, TAU); c.fill();
+      c.restore();
+      stroke(c, top, (t) => (lash ? 0.0074 : 0.0054) * (0.3 + 0.7 * Math.pow(t, 0.7)) * Math.pow(Math.min(1, Math.min(t, 1 - t) * 9), 0.6), ink);
+      stroke(c, low, (t) => 0.0018 * Math.sin(Math.PI * t), a(mix(shade, ink, 0.3), 0.4));
+      if (lash) for (const [t, l, lift] of [[0.8, 0.0125, 0.95], [0.91, 0.014, 0.6], [0.985, 0.0115, 0.22]]) { const p = top(t); stroke(c, (k) => [p[0] - 0.001 + k * l * 0.86, p[1] + k * k * l * lift * 0.9 + k * l * 0.1], (k) => 0.0046 * (1 - k * 0.9), ink); }
+      // The fold above the lid, barely there.
+      stroke(c, (t) => { const p = top(0.12 + t * 0.76); return [p[0] * 1.03, p[1] + 0.0095]; }, (t) => 0.0024 * Math.sin(Math.PI * t), a(shade, 0.42));
+    }
+    // Brows: short, high and soft.
+    const B = [[0.0125, 0.007], [0.009, 0.0062], [0.015, 0.0058], [0.0165, 0.0058], [0.0115, 0.0088], [0.014, 0.0045], [0.012, 0.007], [0.012, 0.0085], [0.0125, 0.009]][look.brow] ?? [0.012, 0.007];
+    const ghost = rgb(hair).reduce((p, q) => p + q) > 420;
+    const lift = mood === 2 ? 0.004 : 0;
+    stroke(c, (t) => { const v = t * 2 - 1; return [0.002 + v * 0.0315, 0.0525 + lift + B[0] * (1 - v * v) - (t - 0.5) * 0.004]; }, (t) => B[1] * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, 0.14 + t * 0.86))) * Math.min(1, 0.3 + t * 9), a(mix(hair, ghost ? '#8d6a58' : light < 0.3 ? '#140b0a' : skin, ghost ? 0.42 : light < 0.3 ? 0.5 : 0.1), 0.95));
+    c.restore();
+  }
+
+  // The mouth: a small smile, or an open one like a bean.
+  const kinds = { 0: [0.033, 0.012, 0], 1: [0.032, 0.0112, 0], 2: [0.036, 0.0135, 0], 3: [0.03, 0.0092, 0.004], 4: [0.025, 0.0085, 0], 5: [0.032, 0.0065, 0], 6: [0.031, 0.012, 0] };
+  const [mw, sag, skew] = kinds[look.mouth] ?? kinds[0], my = -0.1135;
+  const lip = mix(skin, light > 0.5 ? '#d4505a' : light > 0.2 ? '#b8414a' : '#c9595c', lash ? 0.7 : 0.55), line = mix(lip, light > 0.2 ? '#571d1c' : '#2c0c0c', light > 0.2 ? 0.5 : 0.72);
+  const open = mood === 2 ? 1 : look.mouth === 5 ? 0.8 : look.mouth === 0 || look.mouth === 6 ? 0.42 : 0;
+  const curve = (t) => { const v = t * 2 - 1; return [v * mw, my + sag * (v * v) - sag * 0.4 + v * skew]; };
+  glow(c, 0, my - 0.02 - open * 0.012, 0.022, 0.007, shade, 0.24);
+  if (open) {
+    const deep = 0.021 * open + 0.004, k = 0.84;
+    const shape = () => { c.beginPath(); for (let i = 0; i <= 24; i++) { const p = curve(0.5 + (i / 24 - 0.5) * k); c.lineTo(...p); } const [q0, q1] = [curve(0.5 - k / 2), curve(0.5 + k / 2)]; c.bezierCurveTo(q1[0] * 0.92, q1[1] - deep * 1.55, q0[0] * 0.92, q0[1] - deep * 1.55, ...q0); c.closePath(); };
+    shape(); c.lineWidth = 0.0042; c.lineJoin = 'round'; c.strokeStyle = a(lip, 0.75); c.stroke();
+    c.save(); shape(); c.clip(); c.fillStyle = '#6d2230'; c.fillRect(-0.1, -0.2, 0.2, 0.2);
+    glow(c, 0, my - deep * 1.18, mw * 0.72, deep * 0.62, '#f2838b', 1); glow(c, 0, my - deep * 1.18, mw * 0.6, deep * 0.5, '#f2838b', 1);
+    // One soft band of teeth, with no lines in it.
+    c.fillStyle = '#fffaf3'; c.beginPath(); for (let i = 0; i <= 24; i++) c.lineTo(...curve(i / 24)); for (let i = 24; i >= 0; i--) { const p = curve(i / 24), v = i / 12 - 1; c.lineTo(p[0], p[1] - deep * 0.36 * (1 - v * v * 0.6)); } c.closePath(); c.fill();
+    c.restore();
+  }
+  stroke(c, curve, (t) => (open ? 0.0038 : 0.0056) * Math.pow(Math.sin(Math.PI * Math.min(0.96, Math.max(0.04, t))), 0.5), line);
+  for (const s of [-1, 1]) { const p = curve(s > 0 ? 1 : 0); glow(c, p[0] + s * 0.002, p[1] + 0.0005, 0.0062, 0.0062, line, 0.42); }
+  if (!open) glow(c, 0, my - 0.0105, 0.0155, 0.0052, lip, 0.7);
+}
+
+window.make = (cast, people, cols, cell) => {
+  const rows = Math.ceil((cast.length * 3) / cols), all = document.createElement('canvas'); all.width = cols * cell; all.height = rows * cell;
+  const x = all.getContext('2d'); x.imageSmoothingQuality = 'high';
+  cast.forEach(({ id, look }, n) => { for (let mood = 0; mood < 3; mood++) {
+    const v = document.createElement('canvas'); v.width = v.height = cell * 4; const c = v.getContext('2d'), k = (cell * 4) / FACE.span;
+    c.setTransform(k, 0, 0, -k, -FACE.x * k, FACE.y * k);
+    const p = people.find((q) => q.id === id); paint(c, { look, skin: p.colors[27], hair: p.colors[33] }, mood);
+    // Halved twice, so the edges stay soft and never jagged.
+    const h = document.createElement('canvas'); h.width = h.height = cell * 2; const hx = h.getContext('2d'); hx.imageSmoothingQuality = 'high'; hx.drawImage(v, 0, 0, cell * 2, cell * 2);
+    const i = n * 3 + mood; x.drawImage(h, (i % cols) * cell, Math.floor(i / cols) * cell, cell, cell);
+  } });
+  return all.toDataURL('image/webp', 0.94);
+};
+window.ready = 1;
+</script>

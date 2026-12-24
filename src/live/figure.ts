@@ -186,7 +186,13 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
       const cap = smoothstep(-0.03, 0.05, length(e).sub(1).add(wave.mul(0.05))).mul(smoothstep(-0.03, 0.022, at.y.add(wave.mul(0.012)).sub(low))).mul(smoothstep(0.045, 0.075, at.z.sub(at.y.max(0).mul(2))).oneMinus()).toVar();
       const ear = mix(smoothstep(0.17, 0.174, at.x.abs()), smoothstep(0.15, 0.156, at.x.abs()), step(length(at.yz.sub(vec2(-0.052, -0.007)).div(vec2(0.04, 0.027))), 1)).mul(step(at.y, 0.022));
       c.assign(mix(c, mix(color2(HAIR), color2(HAIR + 1), st).mul(0.9), cap.mul(ear.oneMinus())));
+      // Light goes a little way into skin: what is turned from the sky stays warm instead of gray.
+      const under = smoothstep(0.35, -0.75, normalWorld.y);
       c.mulAssign(rim.mul(0.16).add(1));
+      const pale = smoothstep(0.35, 0.8, vA.dot(vec3(0.3, 0.59, 0.11)));
+      c.mulAssign(mix(vec3(1), mix(vec3(1.015, 0.985, 0.965), vec3(1.2, 1.09, 1.04), under), pale));
+      // Deep skin is brown, not red.
+      c.assign(mix(c, c.dot(vec3(0.3, 0.59, 0.11)).mul(vec3(1.36, 0.92, 0.7)), pale.oneMinus().mul(0.4)));
     }).ElseIf(kind.equal(LOCKS), () => {
       const x0 = vMore.x;
       const [k1, k2] = [smoothstep(0.35, 1.1, thin).oneMinus(), smoothstep(0.15, 0.5, thin).oneMinus()];
