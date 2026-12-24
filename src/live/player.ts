@@ -1,5 +1,5 @@
 import type { Act } from './body';
-import { Box3, DoubleSide, Line3, Matrix4, PerspectiveCamera, Ray, Vector3, type BufferGeometry } from 'three/webgpu';
+import { Box3, DoubleSide, Line3, Matrix4, PerspectiveCamera, Ray, Vector3, type BufferGeometry, type Side } from 'three/webgpu';
 import { MeshBVH } from 'three-mesh-bvh';
 import { hitBox } from './things';
 
@@ -19,6 +19,8 @@ export interface MovingBox {
   size: [number, number, number];
   /** False while it can be passed, such as an open door. */
   solid?: () => boolean;
+  /** Too slight to push the camera forward, such as a passer-by. */
+  thin?: boolean;
 }
 
 /** Meters per second. Brisk, like a game: real walking pace feels like wading. */
@@ -44,6 +46,8 @@ export class Player {
   flying = false;
   grounded = true;
   private bvh: MeshBVH | null = null;
+  /** Solid things outside the open lot, which come and go as the player walks. */
+  around: MeshBVH[] = [];
   private eye = 1.68;
   private smoothY = 0;
   private bobPhase = 0;
@@ -62,10 +66,19 @@ export class Player {
   rest: { position: Vector3; yaw: number; pitch: number; act?: Act; floor?: number } | null = null;
   private restBlend = 0;
   boxes: MovingBox[] = [];
+  /** Floors that move, such as an elevator's. */
+  decks: MovingBox[] = [];
   readonly bounds = new Box3(new Vector3(-60, -5, -60), new Vector3(60, 80, 60));
 
   setWorld(geometry: BufferGeometry): void {
     this.bvh = new MeshBVH(geometry);
+  }
+
+  /** The first thing a ray meets, on the open lot or around it. */
+  private meet(ray: Ray, side: Side, near?: number, far?: number) {
+    let best = this.bvh?.raycastFirst(ray, side, near, far) ?? null;
+    for (const b of this.around) { const hit = b.raycastFirst(ray, side, near, best ? Math.min(best.distance, far ?? Infinity) : far); if (hit && (!best || hit.distance < best.distance)) best = hit; }
+    return best;
   }
 
   place(x: number, z: number, yaw: number, y = 2): void {
@@ -84,22 +97,30 @@ export class Player {
 
   /** True when nothing stands between this spot and the light. */
   clear(from: Vector3, toward: Vector3): boolean {
-    return !this.bvh?.raycastFirst(new Ray(from, toward), DoubleSide);
+    return !this.meet(new Ray(from, toward), DoubleSide);
   }
 
   /** Whether a wall stands between here and there. What is looked at may have a solid shape of its own. */
   sees(from: Vector3, to: Vector3): boolean {
     const d = to.clone().sub(from);
     const far = d.length();
-    return !this.bvh?.raycastFirst(new Ray(from, d.normalize()), DoubleSide, 0, Math.max(0.01, far - 0.35));
+    return !this.meet(new Ray(from, d.normalize()), DoubleSide, 0, Math.max(0.01, far - 0.35));
   }
+
+  /** Moves up or down with whatever the feet stand on. */
+  carry(by: number): void { this.feet.y += by; this.smoothY += by; }
 
   private groundBelow(fromY: number): number | null {
     if (!this.bvh) return null;
     let best: number | null = null;
+    for (const d of this.decks) {
+      const p = _v.set(this.feet.x, fromY, this.feet.z).applyMatrix4(_inv.copy(d.matrix).invert());
+      const top = d.center[1] + d.size[1] / 2;
+      if (Math.abs(p.x - d.center[0]) < d.size[0] / 2 && Math.abs(p.z - d.center[2]) < d.size[2] / 2 && p.y >= top) best = Math.max(best ?? -1e9, fromY - (p.y - top));
+    }
     // Five feelers so the edge of a step is noticed before the middle of the foot is over it.
     for (const [ox, oz] of [[0, 0], [0.12, 0], [-0.12, 0], [0, 0.12], [0, -0.12]] as const) {
-      const hit = this.bvh.raycastFirst(new Ray(new Vector3(this.feet.x + ox, fromY, this.feet.z + oz), new Vector3(0, -1, 0)), 2);
+      const hit = this.meet(new Ray(new Vector3(this.feet.x + ox, fromY, this.feet.z + oz), new Vector3(0, -1, 0)), 2);
       if (hit && (best === null || hit.point.y > best)) best = hit.point.y;
     }
     return best;
@@ -114,7 +135,7 @@ export class Player {
       seg.end.set(this.feet.x, this.feet.y + Math.max(lo + 0.05, height - RADIUS + 0.1), this.feet.z);
       box.makeEmpty().expandByPoint(seg.start).expandByPoint(seg.end).expandByScalar(RADIUS);
       const start = seg.start.clone();
-      this.bvh?.shapecast({
+      for (const world of this.bvh ? [this.bvh, ...this.around] : this.around) world.shapecast({
         intersectsBounds: (b) => b.intersectsBox(box),
         intersectsTriangle: (tri) => {
           const d = tri.closestPointToSegment(seg, _v, _w);
@@ -252,10 +273,10 @@ export class Player {
     let free = this.boom;
     if (free > 0) {
       const ray = new Ray(p, back);
-      const hit = this.bvh?.raycastFirst(ray, 2, 0, free + 0.25);
+      const hit = this.meet(ray, 2, 0, free + 0.25);
       if (hit) free = Math.max(0, hit.distance - 0.22);
       for (const b of this.boxes) {
-        if (b.solid && !b.solid()) continue;
+        if (b.thin || (b.solid && !b.solid())) continue;
         const d = hitBox(ray, b);
         if (d !== null) free = Math.min(free, Math.max(0, d - 0.2));
       }

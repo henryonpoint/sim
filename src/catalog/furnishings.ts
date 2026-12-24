@@ -77,7 +77,7 @@ export class Furnishings {
   private readonly stand = new Mesh(new BufferGeometry(), undefined as unknown as Material);
   private cut: number | null = null;
   /** Told when the player starts something at a piece: cooking, bathing. */
-  onDeed: (id: DeedId, place: Matrix4, yaw: number) => void = () => {};
+  onDeed: (id: DeedId, place: Matrix4, yaw: number, part: Mesh | null) => void = () => {};
   /** Goes up whenever pieces come or go. */
   version = 0;
 
@@ -105,7 +105,9 @@ export class Furnishings {
     let done = 0;
     const jobs = [...want].filter(([at, w]) => this.pieces.get(at)?.key !== w.key && this.loading.get(at) !== w.key).map(async ([at, w]) => {
       this.loading.set(at, w.key);
-      const piece = await this.make(w.b, w.level, w.id, w.o);
+      // One model that can not be fetched must not hold up the rest. The next change to the home tries it again.
+      const piece = await this.make(w.b, w.level, w.id, w.o).catch((e) => { console.error(`${w.o.item} could not be loaded`, e); return null; });
+      if (!piece) { if (this.loading.get(at) === w.key) this.loading.delete(at); progress(++done / jobs.length); return; }
       piece.key = w.key;
       piece.level = w.index;
       // A newer edit may have replaced or removed this one while its model loaded.
@@ -278,16 +280,22 @@ export class Furnishings {
       return m;
     };
 
+    /** The part that goes along with whoever uses it. */
+    let moving: Mesh | null = null;
     if (spec.kit) {
       const kit = new Kit();
+      kit.text = o.text ?? spec.text ?? '';
       const finishes = Object.fromEntries((spec.parts ?? []).map((p) => [p.slot, o.finishes?.[p.slot] ?? p.finish]));
+      // Told apart from anything else in the same paint, so that it can move by itself.
+      if (spec.moves) finishes[spec.moves] = { ...finishes[spec.moves]!, offset: [0.001, 0] };
       FURNITURE[spec.kit]!(kit, finishes, { ...spec.params, ...o.params });
       piece.proxies = kit.stands.map((q) => this.block(q.size, q.matrix, q.finish, place));
       const shade = JSON.stringify(finishes.shade);
       for (const { finish, geometry } of kit.sink.build()) {
         const lit = lamp && JSON.stringify(finish) === shade;
         const name = finish.material === 'bulb' ? 'bulb' : lit ? 'shade' : finish.material;
-        addMesh(geometry, name === 'bulb' ? this.bulb(lamp!, spec) : lit ? this.shade(lamp, spec, finish, place, false) : engine.materials.get(finish), name);
+        const mesh = addMesh(geometry, name === 'bulb' ? this.bulb(lamp!, spec) : lit ? this.shade(lamp, spec, finish, place, false) : engine.materials.get(finish), name);
+        if (spec.moves && finish === finishes[spec.moves]) { moving = mesh; piece.alone.add(mesh); }
         if (spec.fire && lit) { lamp.flames.push(group.children[group.children.length - 1]!); this.apply(lamp); }
       }
     } else if (spec.build) {
@@ -315,6 +323,9 @@ export class Furnishings {
     if (spec.screen) {
       const s = (piece.screen = makeScreen(engine.exposure));
       inView(s.mesh);
+      const big = Math.floor(spec.size[1]! / 0.8);
+      // A picture house shows the same picture, only larger.
+      if (big > 1) { s.mesh.scale.setScalar(big + 0.09); s.mesh.position.y = -0.087; }
       s.mesh.updateMatrix();
       group.add(s.mesh);
       piece.meshes.push(s.mesh);
@@ -368,7 +379,7 @@ export class Furnishings {
       piece.usables.push({
         id, reach: 2.4, box, prompt: () => DEEDS[deed].prompt,
         use: (actor) => {
-          if (actor === 'player') this.onDeed(deed, place, b.rotation + o.rotation);
+          if (actor === 'player') this.onDeed(deed, place, b.rotation + o.rotation, moving);
           this.bus.emit('thing:used', { id, actor, state: { occupied: 1 } });
         },
       });
@@ -377,7 +388,7 @@ export class Furnishings {
       const { screen } = piece;
       const next = () => (screen.channel.value + 1) % CHANNELS.length;
       piece.usables.push({
-        id, reach: 5.5, box, prompt: () => (!screen.channel.value ? 'Turn on the TV' : next() ? `Watch ${CHANNELS[next()]}` : 'Turn off the TV'),
+        id, reach: h > 1.5 ? 11 : 5.5, box, prompt: () => (!screen.channel.value ? (h > 1.5 ? 'Start the picture' : 'Turn on the TV') : next() ? `Watch ${CHANNELS[next()]}` : h > 1.5 ? 'End the picture' : 'Turn off the TV'),
         use: (actor) => {
           screen.channel.value = next();
           screen.mesh.visible = screen.channel.value > 0;

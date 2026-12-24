@@ -1,4 +1,4 @@
-// Plays in the neighborhood like a person: walks to the neighbors, crosses the street, uses the map, builds on an empty lot, comes back after a reload.
+// Plays in the city like a person: walks to the neighbors, crosses the street, walks to the next street, uses the map, builds on an empty lot, comes back after a reload.
 // usage: node tools/play-town.cjs   Exits 1 when something does not work.
 const { chromium } = require('playwright');
 (async () => {
@@ -20,11 +20,12 @@ const { chromium } = require('playwright');
       window.town = () => { const f = g.frameAt, p = g.player.feet; return (f.turn ? [f.x - p.x, f.z - p.z] : [f.x + p.x, f.z + p.z]).map((v) => +v.toFixed(2)); };
       window.lot = (x, z) => { const f = g.frameAt; return f.turn ? [f.x - x, f.z - z] : [x - f.x, z - f.z]; };
       window.go = (x, z, s = 30) => { const p = g.player; const [a, b] = lot(x, z); for (let i = 0; i < s * 60; i++) { const dx = a - p.feet.x, dz = b - p.feet.z; if (Math.hypot(dx, dz) < 0.3) { g.controls.keys.clear(); run(0.3); return true; } p.yaw = Math.atan2(-dx, -dz); g.controls.keys.add('KeyW'); g.controls.keys.add('ShiftLeft'); g.frame((t += 1000 / 60)); } g.controls.keys.clear(); return false; };
-      window.street = () => g.hood.town.plots.map((p) => g.hood.on(p)?.name ?? '-');
+      window.street = (id = 'maple') => g.hood.town.plots.filter((p) => (id === 'maple' ? !p.id.includes('-') : p.id.startsWith(id + '-'))).map((p) => (p.home ? g.hood.nameOf(p) : '-'));
+      window.drawn = (...ids) => g.hood.town.plots.filter((p) => ids.some((i) => (i === 'maple' ? !p.id.includes('-') : p.id.startsWith(i)))).every((p) => p.id === g.hood.town.here || g.streets.shows(p, g.hood.look(p)) && !g.streets.fronts.get(p.id).waiting);
     });
     await page.setViewportSize({ width: 1200, height: 760 }); await ev(() => game.engine.renderer.setPixelRatio(0.1));
     await page.locator('.welcome .primary').click({ timeout: 5000 }).catch(() => 0);
-    await page.waitForFunction(() => { const s = game.streets; return [...s.fronts].every(([id, f]) => !f.lot || f.mesh || id === game.hood.town.here || !Object.keys(f.lot.buildings[0]?.levels[0]?.walls ?? {}).length); }, null, { timeout: 60000 });
+    await page.waitForFunction(() => drawn('maple'), null, { timeout: 90000 });
     await ev(() => { document.exitPointerLock?.(); run(0.5); });
   };
   const there = async () => { await page.waitForFunction(() => !game.busy, null, { timeout: 60000 }); await ev(() => { document.exitPointerLock?.(); run(0.5); }); };
@@ -52,17 +53,34 @@ const { chromium } = require('playwright');
   ok = await ev(() => { go(42, 6.4); const a = go(0, 6.4), b = go(-3, 14); run(0.2); return [a, b, town()]; }); await page.waitForTimeout(150); ok[2] += ' ' + await page.locator('.time span').textContent(); say(ok[0] && ok[1] && /Fountain Green/.test(ok[2]), `strolls to the park: ${ok[2]}`);
   // Neighbors' walls and the river are solid.
   ok = await ev(() => { go(0, 9); go(0, 6.4); go(0, -6.4); go(-25, -6.4); go(-25, -45); const r = go(-25, -78, 8); return [r, town()]; }); say(!ok[0] && ok[1][1] > -72 && ok[1][1] < -60, `the river stops you: ${ok[1]}`);
+  ok = await ev(() => { const r = go(-25, -60) && go(-63, -60) && go(-63, -85), t = town(); go(-63, -60); go(-25, -60); return [r, t]; }); say(ok[0], `the footbridge takes you over it: ${ok[1]}`);
   ok = await ev(() => { go(-25, -30); const r = go(-42, -30, 6); return [r, town()]; }); say(!ok[0] && ok[1][0] > -40, `a neighbor's wall stops you: ${ok[1]}`);
+  // Round the corner to the next street.
+  ok = await ev(() => { go(-25, -30, 2); return go(-25, -10) && go(-25, -6.4) && go(-10, -6.4) && go(-10, 6.4) && go(106.6, 6.4) && go(106.6, 50); }); await page.waitForTimeout(150);
+  s = await page.locator('.time span').textContent(); say(ok && s === 'East Avenue', `down the avenue: ${s}`);
+  await page.waitForFunction(() => drawn('elm-n5'), null, { timeout: 90000 });
+  ok = await ev(() => { const r = go(106.6, 96.8) && go(84.5, 96.8) && go(84.5, 92); run(0.2); return [r, town()]; }); await page.waitForTimeout(150);
+  s = await page.locator('.prompt').textContent().catch(() => ''); say(ok[0] && /Visit \w/.test(s), `onto a lot on Elm Street at ${ok[1]}: ${s}`);
+  await page.keyboard.press('e'); await there();
+  s = await ev(() => [game.hood.here.id, town(), Object.keys(game.lot.buildings[0].levels[0].walls).length, game.hood.on(game.hood.here).made]);
+  say(s[0] === 'elm-n5' && Math.hypot(s[1][0] - ok[1][0], s[1][1] - ok[1][1]) < 0.7 && s[2] > 3 && s[3], `it opens where you stand: ${s.slice(0, 2).join(' ')}`);
+  await page.waitForTimeout(300); say(await ev(async () => { const r = indexedDB.open('homes'); await new Promise((y) => (r.onsuccess = y)); const q = r.result.transaction('homes').objectStore('homes').getAllKeys(); await new Promise((y) => (q.onsuccess = y)); r.result.close(); return !q.result.some((k) => k.startsWith('draw:')); }), 'a lot you only visit is not stored');
   // The map.
   await mode('Map'); await ev(() => run(1));
-  say((await page.locator('.sign').count()) === 10, 'the map shows ten lots');
+  say((await page.locator('.sign').count()) === 40, 'the map shows forty lots');
+  await page.locator('.jumps button', { hasText: 'Main' }).click(); await ev(() => run(3)); await page.waitForTimeout(400);
+  s = await ev(() => { const b = [...document.querySelectorAll('.sign:not(.sign-off), .sign-street:not(.sign-off)')].map((e) => e.getBoundingClientRect()); return [b.length, b.some((p, i) => b.some((q, j) => j > i && p.left < q.right && p.right > q.left && p.top < q.bottom && p.bottom > q.top)), document.querySelector('.jumps [aria-pressed=true]').textContent, [...document.querySelectorAll('.sign-street:not(.sign-off)')].map((e) => e.textContent)]; });
+  say(s[0] > 5 && !s[1] && s[2] === 'Main' && s[3].includes('Main Street'), `flies to Main Street, ${s[0]} signs and none over another`);
+  await page.waitForFunction(() => drawn('main-s3'), null, { timeout: 120000 }); await page.locator('.sign[data-plot=main-s3]').click(); await page.locator('.plot button', { hasText: 'Go there' }).click(); await there();
+  s = await ev(() => [game.hood.here.id, town(), document.querySelector('.home strong').textContent]); say(s[0] === 'main-s3' && Math.abs(s[1][1] - 214) < 8, `Go there works two streets away: ${s.join(' ')}`);
+  await mode('Map'); await page.locator('.jumps button', { hasText: 'Maple' }).click(); await ev(() => run(3)); await page.waitForTimeout(400);
   await page.locator('.sign[data-plot=s5]').click(); await page.locator('.plot button', { hasText: 'Surprise me' }).click();
-  await page.waitForFunction(() => game.hood.plot('s5').home && document.querySelector('.sign[data-plot=s5]').textContent !== 'Empty lot', null, { timeout: 60000 });
+  await page.waitForFunction(() => game.hood.plot('s5').home && drawn('s5'), null, { timeout: 60000 });
   s = await page.locator('.sign[data-plot=s5]').textContent(); say(true, `the empty lot now holds: ${s}`);
   await page.waitForTimeout(500);
   if (await page.locator('.plot').count()) await page.locator('.plot header button').click();
   const p = await ev(() => { run(0.1); const q = game.signs(innerWidth, innerHeight).n2; return [q[0], q[1] + 25]; });
-  await page.mouse.click(p[0], p[1]); say(/Farmhouse/.test(await page.locator('.plot h3').textContent()), 'a tap on a house itself picks it too');
+  await page.mouse.click(p[0], p[1]); say((await page.locator('.plot h3').textContent()) === (await ev(() => game.hood.nameOf(game.hood.plot('n2')))), 'a tap on a house itself picks it too');
   await page.locator('.plot header button').click();
   await page.locator('.sign[data-plot=s5]').click(); await page.locator('.plot button', { hasText: 'Build here' }).click(); await there();
   say(await ev(() => game.building && game.hood.here.id === 's5'), 'Build here opens it in the editor');
@@ -80,9 +98,9 @@ const { chromium } = require('playwright');
   await page.locator('.homes .saved button', { hasText: 'The Cottage' }).first().click(); await page.waitForTimeout(400); await there();
   s = await ev(() => [street(), game.home.name, game.building]); say(s[1] === 'The Cottage' && s[0].includes('The Cottage') && s[2], `opening it gives it a place on the street again: ${s[0].join(', ')}`);
   await mode('Map'); if (await page.locator('.plot').count()) await page.locator('.plot header button').click();
-  await page.locator('.town button').click(); await page.waitForFunction(() => /Surprise/.test(document.querySelector('.town button')?.textContent), null, { timeout: 90000 });
+  await ev(() => run(1)); const far = await ev(() => street('elm').join()); await page.locator('.town .fresh').click(); await page.waitForFunction(() => /New neighbors/.test(document.querySelector('.town .fresh')?.textContent), null, { timeout: 90000 });
   const own = await ev(() => game.hood.town.plots.filter((q) => game.hood.on(q) && !game.hood.on(q).made).map((q) => game.hood.on(q).name)); const next = await ev(() => street());
-  say(own.includes('The Cottage') && own.length >= 2 && next.join() !== s[0].join() && !next.includes('-'), `new neighbors, your own homes stay: ${next.join(', ')}`);
+  say(own.includes('The Cottage') && own.length >= 2 && next.join() !== s[0].join() && !next.includes('-') && far === (await ev(() => street('elm').join())), `new neighbors, your own homes stay: ${next.join(', ')}`);
   await mode('Live'); say(await ev(() => !game.mapping && !game.building), 'and back to walking');
   s = await ev(() => { const g = game.engine.renderer.info.memory; return [g.geometries, g.textures]; }); console.log('memory', s.join(' geometries, '), 'textures');
   await browser.close(); console.log(bad.length ? `${bad.length} FAILED` : 'ALL GOOD'); process.exit(bad.length ? 1 : 0);

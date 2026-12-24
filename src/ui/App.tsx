@@ -4,6 +4,7 @@ import type { Game } from '../game';
 import { DEFAULTS } from '../storage/settings';
 import { useEdit } from '../edit/state';
 import { BuildMode, Homes, TopBar } from './Build';
+import { LiftPanel } from './Lift';
 import { MapView } from './Map';
 import { useUi } from './store';
 
@@ -61,6 +62,7 @@ export function App({ game }: { game: Game }) {
               {!s.touch && <kbd>E</kbd>}{s.prompt}
             </button>
           )}
+          {!building && !s.map && s.lift && <LiftPanel game={game} />}
           {!building && <Time game={game} />}
           <nav className="corner">
             {!building && !s.map && <IconButton label={s.settings.third ? 'Look through your own eyes' : 'See yourself from behind'} on={s.settings.third} onClick={() => game.toggleView()}><Icon d={PERSON} /></IconButton>}

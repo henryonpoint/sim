@@ -12,6 +12,8 @@ export interface Stand { matrix: Matrix4; size: V3; finish: Finish }
 export class Kit {
   readonly sink = new MeshSink();
   readonly stands: Stand[] = [];
+  /** What is written on it, for signs and boards. */
+  text = '';
   private frame = new Matrix4();
 
   within(m: Matrix4, fn: () => void): void {

@@ -78,6 +78,8 @@ export interface PlacedObject {
   params?: Record<string, number>;
   finishes?: Record<string, Finish>;
   state?: Record<string, number>;
+  /** What a sign says. */
+  text?: string;
 }
 
 /** A straight flight up to the next level. Climbs toward its own north (-Z). */
@@ -87,6 +89,17 @@ export interface Stair {
   rotation: number;
   width: number;
   run: number;
+  finishes: Record<string, Finish>;
+}
+
+/** A shaft through every floor, and the car that rides in it. Its doors face its own south (+Z). */
+export interface Elevator {
+  /** Middle of its footprint on the plan. */
+  position: Vec2;
+  rotation: number;
+  /** Outside of the shaft. */
+  width: number;
+  depth: number;
   finishes: Record<string, Finish>;
 }
 
@@ -129,6 +142,7 @@ export interface Building {
   foundation: Finish;
   /** Left out: every outside door on the ground floor gets its own steps. */
   steps?: StepsDoc[];
+  elevators?: Record<Id, Elevator>;
 }
 
 export interface Plant {

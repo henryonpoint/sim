@@ -8,7 +8,8 @@ import species from '../content/plants.json';
 import { inView, type Engine } from '../engine/engine';
 import t from '../engine/tsl';
 import { contains, segmentDistance } from '../model/rooms';
-import { PLOT } from '../model/town';
+import { EDGE } from '../model/city';
+import { PLOT, toLot, type Frame } from '../model/town';
 import type { LotDoc, Vec2 } from '../model/types';
 import { Lawn, lawnGround } from './lawn';
 import { buildSite, dug } from './site';
@@ -21,7 +22,7 @@ const SPECIES = species as Record<string, Species>;
 
 /** The lot around the buildings: ground, lawn, planting, walks and fences. */
 export class Grounds {
-  private readonly far = new PlaneGeometry(420, 300).rotateX(-Math.PI / 2);
+  private readonly far = new PlaneGeometry(1000, 1000).rotateX(-Math.PI / 2);
   private siteKey = '';
   private readonly siteGroup = new Group();
   private siteSolid: BufferGeometry[] = [];
@@ -46,7 +47,7 @@ export class Grounds {
 
     engine.scene.add(this.siteGroup);
 
-    const ground = new Mesh(new PlaneGeometry(700, 700, 56, 56).rotateX(-Math.PI / 2), this.groundMaterial());
+    const ground = this.ground = new Mesh(new PlaneGeometry(860, 960, 60, 66).rotateX(-Math.PI / 2), this.groundMaterial());
     ground.receiveShadow = true;
     inView(ground);
     // For bounced light the lawn is calmer in color: eyes balance out the green it would throw on the ceiling.
@@ -70,6 +71,14 @@ export class Grounds {
     if (this.alone) this.surround();
     await this.plant();
     this.sync(lot);
+  }
+
+  private ground!: Mesh;
+  /** The grass reaches to the hills on every side of the city, not of the open lot. */
+  settle(frame: Frame): void {
+    const [x, z] = toLot(frame, [0, (EDGE.north + EDGE.south) / 2]);
+    this.ground.position.set(x, 0, z);
+    this.ground.updateMatrixWorld(true);
   }
 
   /** Where blades of grass may stand: the whole plot, up to the sidewalk. */
@@ -124,7 +133,8 @@ export class Grounds {
 
   private groundMaterial(): Material {
     const { textures } = this.engine.materials;
-    const m = new MeshLambertNodeMaterial();
+    // Set back a little in depth, so streets lying on it stay whole when seen from a tower.
+    const m = new MeshLambertNodeMaterial({ polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 4 });
     const p = positionWorld.xz;
     const c = texture(textures.get('lawn-c'), p.div(3)).rgb.dot(vec3(0.2126, 0.7152, 0.0722)).div(0.245);
     m.colorNode = lawnGround(textures.noise, p).mul(c.mul(0.4).add(0.6));

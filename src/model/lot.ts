@@ -1,5 +1,6 @@
 import { LOT_VERSION, type LotDoc } from './types';
 import { tidyOpenings } from './openings';
+import { elevatorFault } from './elevators';
 import { outlineWalls } from './walls';
 
 type Migration = (doc: any) => any;
@@ -24,6 +25,7 @@ export function loadLot(raw: unknown): LotDoc {
 }
 
 function mend(lot: LotDoc): void {
+  for (const b of lot.buildings) for (const [id, e] of Object.entries(b.elevators ?? {})) if (elevatorFault(b, e)) delete b.elevators![id];
   for (const b of lot.buildings) for (const l of b.levels) {
     for (const [id, w] of Object.entries(l.walls)) {
       if (!l.nodes[w.a] || !l.nodes[w.b] || w.a === w.b) delete l.walls[id];
@@ -37,6 +39,7 @@ function mend(lot: LotDoc): void {
 export function validateLot(lot: LotDoc): string[] {
   const out: string[] = [];
   for (const b of lot.buildings) {
+    for (const [id, e] of Object.entries(b.elevators ?? {})) { const why = elevatorFault(b, e); if (why) out.push(`elevator ${id} ${why}`); }
     for (const level of b.levels) {
       for (const [id, w] of Object.entries(level.walls)) {
         if (!level.nodes[w.a] || !level.nodes[w.b]) { out.push(`wall ${id} is missing an end`); continue; }

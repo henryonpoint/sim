@@ -1,4 +1,4 @@
-import { validateTown, type TownDoc } from '../model/town';
+import { mergeTown, validateTown, type TownDoc } from '../model/town';
 import type { LotDoc } from '../model/types';
 
 export interface HomeEntry { id: string; name: string; changed: number; doc: LotDoc;
@@ -17,7 +17,8 @@ export interface HomeStorage {
   removeMade(id: string): Promise<void>;
   /** Which home stands where. */
   town(id: string): Promise<TownDoc | null>;
-  keepTown(t: TownDoc): Promise<void>;
+  /** Writes the plots that were changed here, and leaves the others as any other tab left them. */
+  keepTown(t: TownDoc, changed: ReadonlySet<string>): Promise<void>;
 }
 
 class BrowserHomes implements HomeStorage {
@@ -66,8 +67,23 @@ class BrowserHomes implements HomeStorage {
       t.onerror = t.onabort = () => no(t.error);
     });
   }
-  async town(id: string): Promise<TownDoc | null> { const t = await this.run<TownDoc | undefined>('readonly', (s) => s.get(id), 'towns'); return t && !validateTown(t).length ? t : null; }
-  async keepTown(t: TownDoc): Promise<void> { await this.run('readwrite', (s) => s.put(t), 'towns'); }
+  async town(id: string): Promise<TownDoc | null> {
+    const read = async (k: string) => { const t = await this.run<TownDoc | undefined>('readonly', (s) => s.get(k), 'towns'); return t && !validateTown(t).length ? t : null; };
+    // The single street from before the city. It is only read: a tab that still runs that version may go on writing it.
+    const old = async () => { const t = await read('town'); return t && { ...t, id }; };
+    return (await read(id)) ?? (await old());
+  }
+  async keepTown(t: TownDoc, changed: ReadonlySet<string>): Promise<void> {
+    const db = await this.open();
+    await new Promise<void>((yes, no) => {
+      const job = db.transaction('towns', 'readwrite');
+      const shelf = job.objectStore('towns');
+      const r = shelf.get(t.id) as IDBRequest<TownDoc | undefined>;
+      r.onsuccess = () => { shelf.put(mergeTown(r.result && !validateTown(r.result).length ? r.result : null, t, changed)); };
+      job.oncomplete = () => yes();
+      job.onerror = job.onabort = () => no(job.error);
+    });
+  }
 }
 
 export const homes: HomeStorage = new BrowserHomes();

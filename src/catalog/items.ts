@@ -1,5 +1,7 @@
 import type { Finish } from '../model/types';
 import data from '../content/items.json';
+import shop from '../content/shop.json';
+import office from '../content/office.json';
 
 export interface ItemSpec {
   name: string;
@@ -45,10 +47,16 @@ export interface ItemSpec {
   screen?: boolean;
   /** Stops people only at these blocks instead of all over: center, then size. */
   blocks?: number[][];
+  /** Carries writing of the player's choice, and what it says until then. */
+  text?: string;
+  /** Hangs out over doors and windows, so it may be put above and across them. */
+  over?: boolean;
+  /** The part that moves while it is used, such as the seat of a swing. */
+  moves?: string;
   price: number | null;
 }
 
-export const ITEMS = data as Record<string, ItemSpec>;
+export const ITEMS = { ...data, ...shop, ...office } as unknown as Record<string, ItemSpec>;
 
 /** Middle of an item in its own frame. Wall pieces are centered on their height, ceiling pieces hang down. */
 export function middle(id: string): [number, number, number] {

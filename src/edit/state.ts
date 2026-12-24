@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { Finish, Opening, Vec2 } from '../model/types';
 
-export type Tool = 'select' | 'wall' | 'room' | 'door' | 'window' | 'stairs' | 'paint' | 'furnish';
+export type Tool = 'select' | 'wall' | 'room' | 'door' | 'window' | 'stairs' | 'elevator' | 'paint' | 'furnish';
 export type PaintWhere = 'style' | 'inside' | 'outside' | 'floor' | 'ceiling' | 'trim' | 'roof';
 export type Pick =
   | { kind: 'wall'; id: string; side: 'left' | 'right' }
@@ -9,7 +9,8 @@ export type Pick =
   | { kind: 'opening'; id: string; wall: string }
   | { kind: 'room'; id: number }
   | { kind: 'object'; id: string }
-  | { kind: 'stair'; id: string };
+  | { kind: 'stair'; id: string }
+  | { kind: 'elevator'; id: string };
 
 export interface EditState {
   on: boolean;

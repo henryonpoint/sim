@@ -32,7 +32,8 @@ export class Sight {
         ends = [this.roomAt([mx + nx * k, y, mz + nz * k]), this.roomAt([mx - nx * k, y, mz - nz * k])];
       }
       if (link.door) this.joins.set(link.door, ends);
-      if (ends[0] === ends[1]) continue;
+      // Stairs to a floor that is not set up show nothing, least of all the sky.
+      if (ends[0] === ends[1] || (link.stairs && ends.includes(OUTDOORS))) continue;
       for (const [from, to, side] of [[ends[0], ends[1], 1], [ends[1], ends[0], -1]] as const) {
         const list = this.doors.get(from) ?? [];
         this.doors.set(from, list);

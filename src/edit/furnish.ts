@@ -44,6 +44,7 @@ export function blocked(l: Level, item: string, spot: Spot, self: string | null 
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const x: Vec2 = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
     if (body && meet(me, { at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], x, w: len / 2, d: w.thickness / 2, low: 0, high: l.wallHeight })) return WALL;
+    if (spec.over) continue;
     for (const o of w.openings) {
       const m = o.offset + o.width / 2;
       // Doorways need room to walk through. Tall things may not cover a window, and wall pieces cover nothing.
@@ -72,6 +73,23 @@ export function stairsHit(l: Level, s: { position: Vec2; rotation: number; width
   }
   return null;
 }
+
+/** Which piece stands where an elevator's shaft goes, or right before its doors. */
+export function shaftHit(l: Level, e: { position: Vec2; rotation: number; width: number; depth: number }): string | null {
+  const x = turn([1, 0], e.rotation);
+  const front = turn([0, e.depth / 2 + 0.4], e.rotation);
+  const shaft: Box = { at: e.position, x, w: e.width / 2, d: e.depth / 2, low: 0, high: l.wallHeight };
+  const way: Box = { at: [e.position[0] + front[0], e.position[1] + front[1]], x, w: 0.45, d: 0.4, low: 0, high: 2 };
+  for (const o of Object.values(l.objects)) {
+    const spec = ITEMS[o.item];
+    if (!spec?.category || ((spec.mount ?? 'floor') === 'floor' && spec.size[1]! <= 0.05)) continue;
+    const it = boxOf(o.item, o);
+    if (meet(it, shaft) || meet(it, way)) return spec.name;
+  }
+  return null;
+}
+/** Whether a piece would stand in the shaft or before its doors. */
+export const inShaft = (item: string, spot: Spot, e: { position: Vec2; rotation: number; width: number; depth: number }): boolean => !!shaftHit({ objects: { it: { item, ...spot } }, wallHeight: 9 } as unknown as Level, e);
 
 /** Height of whatever a small thing would stand on at this spot. */
 export function restOn(l: Level, p: Vec2, self: string | null = null, floor = 0): number {

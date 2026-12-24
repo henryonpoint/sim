@@ -125,17 +125,45 @@ Asked for by the owner: faster and more fun, less fuss about light.
 
 Memory stays level over repeated visits. Moving between homes takes about 1.5 s of the game's own work, before drawing.
 
+## Done: the city
+- Forty lots on four streets: Maple Street (homes), Elm Street (brownstones and a playground), Main Street (shops) and Grand Street (offices, hotels, flats, a library, a museum). The plan is `src/model/city.ts`. Player homes and changed lots from the single street keep their place on Maple Street.
+- Every building can be entered and edited. A lot nobody changed is stored only as a number (`draw:<zone>:<seed>`) and drawn again from it (`src/town/draw.ts`); the first edit makes it a normal home of the player's.
+- Shops with counters, shelves and signs that can be renamed. 57 shop pieces and 5 office pieces, all made in code.
+- Things to do in town: buy coffee, pastry, ice cream or popcorn, try on clothes, look at books, smell flowers, hug a toy, use the slide and the swing.
+- Working elevators: call, choose a floor, ride (`src/live/elevator.ts`). In the editor: place, move, turn, resize and undo an elevator, and "Repeat this floor" for tall buildings of up to 40 floors.
+- In buildings of more than 4 floors only the floors near the player are set up in full (`src/world/house.ts`).
+- People walk the sidewalks, sit on benches, chat and say hello; cars drive, park and stop for people (`src/life/`).
+- `?template=homes-5`, `rows-1`, `shops-3` or `downtown-2` opens one drawn lot by itself.
+- Play-throughs: `tools/play-town.cjs`, `tools/play-life.cjs`, `tools/play-tower.cjs`.
+- The city is stored under its own name (`city`); the old street (`town`) is only read, so a tab that still runs the old version cannot overwrite it.
+- An independent review found five defects: an old tab wiping the new streets, an edit lost when two tabs changed one lot, an elevator ending on a floor that was not solid and a visit left half done when a download failed, and crowded phone tools. All five are fixed; the first four were played again with the reviewer's own steps.
+
+| Low quality, whole city standing, the cottage open | draw calls | triangles |
+| --- | --- | --- |
+| Maple Street, busiest direction | 108 | 567,000 |
+| Elm Street | 83 | 515,000 |
+| Main Street | 95 | 568,000 |
+| Grand Street | 96 | 626,000 |
+| Map of the whole city | 103 | 427,000 |
+
+With a brownstone open: up to 386 draw calls from the street. Shops: up to 351. Towers: up to 239, and up to 568 in single frames that draw the sun's shadows again (budget 500).
+
 ## Next
-1. A small main street with shops to walk into.
-2. People who live in the neighborhood.
-3. Choosing and changing your own person.
-4. Driveways, paths and planting by hand.
-5. Curved walls, turning stairs, taller buildings, elevators.
-6. Buildings from a description.
+1. Driving, and cars of your own.
+2. Choosing and changing your own person; people who live in particular homes.
+3. Driveways, paths and planting by hand.
+4. Curved walls, turning stairs.
+5. Buildings from a description (needs a decision about an AI service).
 
 ## Known problems
 - Neighbors' homes are closed until you visit them: from the street you see plain glass, not their rooms. Visiting covers the picture for a moment.
-- Nobody lives on the street yet, and no cars drive there. The street itself (its shape and its ten lots) cannot be changed.
+- If two tabs change the same lot at once, the edited building is kept but can end up on another free lot.
+- The city was looked at in software drawing only, mostly at low quality.
+- People on the street belong to no home, and shops have no staff: you help yourself and nothing costs money. The streets and the forty lots cannot be moved or added to.
+- The city appears lot by lot after the start, nearest first. On the slow build machine the last street took up to three and a half minutes with other work running.
+- The upper floors of tall buildings are plain outsides with dark windows until you ride there. Towers have elevators but no stairs.
+- In an elevator the third person camera sits close behind the head; on an upright phone the view changes to first person there.
+- A few facades have more triangles than planned (up to 16,500 for a brownstone, target 12,000).
 - Drawn homes share a few floor plans; the looks differ more than the layouts.
 - Only some of the 8 looks were judged from inside.
 - A room with stairs in it, or one that wraps around another, cannot be dragged as a whole; it says why.

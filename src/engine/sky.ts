@@ -68,7 +68,9 @@ export class Sky {
     for (const m of [this.airMaterial, this.domeMaterial]) m.depthTest = m.depthWrite = false;
 
     const dir = positionWorldDirection;
-    const base = texture(this.dome.texture, equirectUV(dir)).level(0).rgb;
+    // From a tall building one sees over the hills. What lies behind them is haze, not the ground's reflected light.
+    const seen = vec3(dir.x, max(dir.y, 0.012), dir.z).normalize();
+    const base = texture(this.dome.texture, equirectUV(seen)).level(0).rgb;
     const c = dot(dir, this.sunDir);
     // The disc is far brighter than the display can show; this is enough for a natural glare.
     const disc = smoothstep(0.99996, 0.999972, c).mul(smoothstep(-0.01, 0.0, dir.y));

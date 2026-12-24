@@ -17,7 +17,7 @@ export interface Look {
   tall?: number;
 }
 
-export type Act = 'none' | 'sit' | 'lie' | 'reach' | 'wash' | 'cook' | 'shower' | 'bathe' | 'eat' | 'wave' | 'talk' | 'dance';
+export type Act = 'none' | 'sit' | 'lie' | 'reach' | 'wash' | 'cook' | 'shower' | 'bathe' | 'eat' | 'wave' | 'talk' | 'dance' | 'read' | 'smell' | 'hug' | 'swing';
 
 type Span = [number, number];
 interface PartDoc { p: Span; n: Span; j: Span; w: Span; c: Span; near: Span; far: Span }
@@ -59,14 +59,23 @@ export class Body {
   /** Something in the hands, and whether it is being eaten; both go with sitting and walking alike. */
   holding = false;
   eating = false;
-  private phase = 0;
-  private time = Math.random() * 20;
+  /** For people in town: where the head turns, a raised hand and a moving mouth, whatever else they do. */
+  gaze: number | null = null;
+  waving = false;
+  says = false;
+  /** Where the stride and everything slower have got to. */
+  phase = 0;
+  time = Math.random() * 20;
+  /** The hand that holds it: 0 to eat from it with the other, 1 to bring it to the mouth. */
+  grip: 0 | 1 = 0;
+  /** On a swing: 1 on the way forward, -1 on the way back. */
+  sway = 0;
   private stride = 0;
   private readonly bones: Record<string, Bone> = {};
-  private readonly meshes: SkinnedMesh[] = [];
+  readonly meshes: SkinnedMesh[] = [];
   private readonly at: Pose = {};
   /** Height of the hips when standing, and the lengths that keep feet on the ground. */
-  private hip = 1;
+  hip = 1;
   private thigh = 0.4;
   private shin = 0.4;
   eyes = 1.6;
@@ -135,7 +144,7 @@ export class Body {
   update(dt: number, speed: number, airborne = false): void {
     this.time += dt;
     const { act, time } = this;
-    const still = act === 'sit' || act === 'lie' || act === 'bathe';
+    const still = act === 'sit' || act === 'lie' || act === 'bathe' || act === 'swing';
     const run = clamp((speed - 3.4) / 2);
     this.stride += ((still ? 0 : clamp(speed / 1.3)) - this.stride) * (1 - Math.exp(-dt * 9));
     const k = this.stride;
@@ -177,8 +186,15 @@ export class Body {
     if (act === 'cook') { const c = time * 5; Object.assign(want, { arm1: 0.72 + Math.sin(c) * 0.09, out1: 0.16 + Math.cos(c) * 0.09, fore1: 1.0 - Math.sin(c) * 0.12, roll1: 0.35, arm0: 0.35, fore0: 1.15, roll0: 0.5, torso: -0.1, nod: -0.24, look: -0.1 }); }
     if (act === 'shower') { const c = time * 8; Object.assign(want, { arm0: 2.7 + Math.sin(c) * 0.12, arm1: 2.7 - Math.sin(c) * 0.12, out0: 0.55, out1: 0.55, fore0: 1.35 + Math.cos(c) * 0.12, fore1: 1.35 - Math.cos(c) * 0.12, roll0: 0.9, roll1: 0.9, torso: 0.02, nod: 0.12, x: Math.sin(time * 2) * 0.02, roll: Math.sin(time * 2) * 0.05, look: Math.sin(time * 1.4) * 0.25 }); }
     if (act === 'bathe') Object.assign(want, { x: 0, roll: 0, torso: 0.2, chest: 0.14, nod: -0.16, look: Math.sin(time * 0.5) * 0.35, thigh0: 1.62, thigh1: 1.62, shin0: -0.5, shin1: -0.38, foot0: 0.2, foot1: 0.2, splay0: 0.08, splay1: 0.08, arm0: 0.3, arm1: 0.3 + Math.max(0, Math.sin(time * 0.7)) * 0.5, out0: 0.62, out1: 0.62, fore0: 0.55, fore1: 0.55, roll0: 0.1, roll1: 0.1 });
-    if (this.holding && !this.eating && act !== 'cook') Object.assign(want, { arm0: 0.3, fore0: 1.35, roll0: 0.35, out0: 0.08 });
-    if (this.eating) { const e = Math.max(0, Math.sin(time * 3)); Object.assign(want, { arm0: 0.5, fore0: 1.4, roll0: 0.5, out0: 0.05, arm1: 0.6 + e * 0.42, fore1: 1.3 + e * 0.95, roll1: 0.6, nod: -0.12 }); }
+    if (act === 'read') Object.assign(want, { arm0: 0.5, arm1: 0.5 + Math.max(0, Math.sin(time * 1.1) - 0.9) * 1.5, fore0: 1.25, fore1: 1.25, roll0: 0.75, roll1: 0.75, out0: 0.05, out1: 0.05, nod: -0.34, look: Math.sin(time * 0.9) * 0.12 });
+    if (act === 'smell') { const s = Math.sin(time * 1.9); Object.assign(want, { torso: -0.42 - s * 0.05, chest: -0.1 + s * 0.05, nod: -0.06 + s * 0.1, look: 0, arm0: -0.25, arm1: -0.25, fore0: 0.5, fore1: 0.5 }); }
+    if (act === 'hug') Object.assign(want, { torso: -0.4, sink: 0.12, thigh0: 0.4, thigh1: 0.4, shin0: -0.7, shin1: -0.7, arm0: 1.25, arm1: 1.25, fore0: 0.55, fore1: 0.55, out0: 0.3, out1: 0.3, roll0: 0.9, roll1: 0.9, look: 0.5, roll: Math.sin(time * 2.6) * 0.05 });
+    if (act === 'swing') Object.assign(want, { x: 0, roll: 0, torso: 0.06, chest: -0.04, look: 0, thigh0: 1.45, thigh1: 1.45, shin0: -0.95 + this.sway * 0.45, shin1: -0.95 + this.sway * 0.45, foot0: 0, foot1: 0, arm0: 0.5, arm1: 0.5, out0: 0.16, out1: 0.16, roll0: -0.2, roll1: -0.2, fore0: 1.75, fore1: 1.75 });
+    if (this.holding && !this.eating && act !== 'cook') Object.assign(want, this.grip ? { arm1: 0.3, fore1: 1.35, roll1: 0.35, out1: 0.08 } : { arm0: 0.3, fore0: 1.35, roll0: 0.35, out0: 0.08 });
+    if (this.eating) { const e = Math.max(0, Math.sin(time * 3)); Object.assign(want, { ...(this.grip ? {} : { arm0: 0.5, fore0: 1.4, roll0: 0.5, out0: 0.05 }), arm1: 0.6 + e * 0.42, fore1: 1.3 + e * 0.95, roll1: 0.6, nod: -0.12 }); }
+
+    if (this.waving) Object.assign(want, { arm1: 0.25, out1: 1.75, fore1: 1.25 + Math.sin(time * 9) * 0.3, roll1: -1.45, hand1: 0 });
+    if (this.gaze !== null) want.look = this.gaze;
 
     const ease = 1 - Math.exp(-dt * (act === 'none' ? 20 : 8));
     const { at, bones } = this;
@@ -198,7 +214,7 @@ export class Body {
     const b = (time * 0.29) % 1;
     const lid = Math.max(0, 1 - Math.abs(b - 0.5) / 0.022, time % 9 < 3.45 ? 1 - Math.abs(b - 0.58) / 0.022 : 0);
     bones.eyes!.scale.y = act === 'lie' ? 0.08 : 1 - lid * 0.92;
-    const talk = act === 'talk' ? 0.35 + 0.65 * Math.abs(Math.sin(time * 9.3) * Math.sin(time * 3.1 + 1)) : act === 'dance' || act === 'wave' ? 1 : act === 'eat' ? Math.max(0, Math.sin(time * 2.6)) * 0.8 : this.eating ? Math.max(0, Math.sin(time * 3)) * 0.8 : act === 'shower' ? 0.3 + 0.5 * Math.abs(Math.sin(time * 3.1)) : 0;
+    const talk = act === 'talk' ? 0.35 + 0.65 * Math.abs(Math.sin(time * 9.3) * Math.sin(time * 3.1 + 1)) : act === 'dance' || act === 'wave' ? 1 : act === 'eat' ? Math.max(0, Math.sin(time * 2.6)) * 0.8 : this.eating ? Math.max(0, Math.sin(time * 3)) * 0.8 : act === 'shower' ? 0.3 + 0.5 * Math.abs(Math.sin(time * 3.1)) : this.says ? 0.35 + 0.65 * Math.abs(Math.sin(time * 9.3) * Math.sin(time * 3.1 + 1)) : 0;
     bones.mouth!.scale.set(talk ? 1 : 0.001, talk || 0.001, talk ? 1 : 0.001);
     bones.head!.rotation.set(up * 0.4 + v.nod!, (v.look! - v.twist!) * 0.6, -v.tilt! * 0.5);
     for (const [i, s] of [[0, -1], [1, 1]] as const) {
@@ -223,7 +239,7 @@ export class Body {
     const g = this.group;
     g.rotation.set(0, yaw, 0, 'YXZ');
     g.position.set(x, y, z);
-    if (this.act === 'sit' || this.act === 'bathe') g.position.y = y - this.eyes + 0.1; // seats were measured for a lower eye
+    if (this.act === 'sit' || this.act === 'bathe' || this.act === 'swing') g.position.y = y - this.eyes + 0.1; // seats were measured for a lower eye
     if (this.act === 'lie') {
       g.rotation.x = Math.PI / 2;
       // Head where the eyes are, feet the way they look.
@@ -232,22 +248,28 @@ export class Body {
   }
 }
 
-/** Puts the chosen parts together into one mesh up close and one for far away. */
-function dress(look: Look): [BufferGeometry, BufferGeometry] {
+/** The color of every slot a part can ask for, and last the one cheeks blush toward. */
+export function tints(look: Look): Color[] {
+  const skin = new Color(look.skin);
+  const color: Record<string, Color> = {
+    skin, lips: skin.clone().multiplyScalar(0.55).lerp(new Color('#b5383f'), look.body === 'man' ? 0.35 : 0.8), mouth: new Color('#6d2028'), tongue: new Color('#e07a78'), top: new Color(look.top), trim: new Color(look.top).multiplyScalar(0.82), legs: new Color(look.legs), shoes: new Color(look.shoes),
+    sole: new Color('#ece7dc'), hair: new Color(look.hair), white: new Color('#f3efe8'), iris: new Color(look.eyes), pupil: new Color('#17110e'), glint: new Color('#ffffff'),
+  };
+  const out = Object.entries(people!.doc.slots).reduce<Color[]>((a, [n, i]) => { a[i] = color[n]!; return a; }, []);
+  return [...out, skin.clone().lerp(new Color('#ee5f58'), 0.45)];
+}
+
+/** Puts the chosen parts together into one mesh up close and one for far away. `plain` keeps the number of each color slot, its shade and its blush in place of the color. */
+export function dress(look: Look, plain = false): [BufferGeometry, BufferGeometry] {
   const { doc, data, at } = people!;
   const who = doc.people[look.body]!;
   const names = ['head', 'face', 'shoes', `hair:${look.hairdo}`, `top:${look.wears}`, `legs:${look.below}`, look.wears === 'tee' ? 'arms' : 'hands', ...(look.below === 'jeans' ? [] : [look.below === 'skirt' ? 'shins' : 'legs'])];
   const parts = names.map((n) => { const p = who.parts[n]; if (!p) throw new Error(`No such part: ${n}`); return p; });
   const total = parts.reduce((s, p) => s + p.c[1] / 3, 0);
   const [pos, nor, col, joint, weight] = [new Float32Array(total * 3), new Float32Array(total * 3), new Float32Array(total * 3), new Uint16Array(total * 4), new Float32Array(total * 4)];
-  const skin = new Color(look.skin);
-  const color: Record<string, Color> = {
-    skin, lips: skin.clone().multiplyScalar(0.55).lerp(new Color('#b5383f'), look.body === 'man' ? 0.35 : 0.8), mouth: new Color('#6d2028'), tongue: new Color('#e07a78'), top: new Color(look.top), trim: new Color(look.top).multiplyScalar(0.82), legs: new Color(look.legs), shoes: new Color(look.shoes),
-    sole: new Color('#ece7dc'), hair: new Color(look.hair), white: new Color('#f3efe8'), iris: new Color(look.eyes), pupil: new Color('#17110e'), glint: new Color('#ffffff'),
-  };
-  const blush = skin.clone().lerp(new Color('#ee5f58'), 0.45);
   const tint = new Color();
-  const slots = Object.entries(doc.slots).reduce<Color[]>((a, [n, i]) => { a[i] = color[n]!; return a; }, []);
+  const slots = tints(look);
+  const blush = slots.pop()!;
   const index: [number[], number[]] = [[], []];
   let o = 0;
   for (const p of parts) {
@@ -259,7 +281,7 @@ function dress(look: Look): [BufferGeometry, BufferGeometry] {
     const C = new Uint8Array(data, at + p.c[0], n * 3);
     for (let i = 0; i < n * 3; i++) { pos[o * 3 + i] = P[i]! / 15000; nor[o * 3 + i] = N[i]! / 127; }
     for (let i = 0; i < n * 4; i++) { joint[o * 4 + i] = J[i]!; weight[o * 4 + i] = W[i]! / 255; }
-    for (let i = 0; i < n; i++) { const s = C[i * 3 + 1]! / 127; const b = C[i * 3 + 2]! / 255; const c = b ? tint.copy(slots[C[i * 3]!]!).lerp(blush, b) : slots[C[i * 3]!]!; col.set([c.r * s, c.g * s, c.b * s], (o + i) * 3); }
+    for (let i = 0; i < n; i++) { const s = C[i * 3 + 1]! / 127; if (plain) { col.set([C[i * 3]!, s, C[i * 3 + 2]! / 255], (o + i) * 3); continue; } const b = C[i * 3 + 2]! / 255; const c = b ? tint.copy(slots[C[i * 3]!]!).lerp(blush, b) : slots[C[i * 3]!]!; col.set([c.r * s, c.g * s, c.b * s], (o + i) * 3); }
     for (const [k, l] of [[0, p.near], [1, p.far]] as const) for (const i of new Uint16Array(data, at + l[0], l[1])) index[k].push(i + o);
     o += n;
   }

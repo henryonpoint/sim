@@ -1,6 +1,6 @@
 import { ITEMS } from '../catalog/items';
 import { isOpen } from '../model/outdoors';
-import { contains, footprints } from '../model/rooms';
+import { contains, footprints, segmentDistance } from '../model/rooms';
 import { doorSteps } from '../model/steps';
 import type { LotDoc, Vec2 } from '../model/types';
 
@@ -33,6 +33,8 @@ export function dressFront(lot: LotDoc): void {
     const len = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
     return w.openings.filter((o) => o.sill < 0.4).map((o): Vec2 => { const t = (o.offset + o.width / 2) / len; return world([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); });
   });
+  // Nor does anything grow out of a paved forecourt.
+  const paved = (p: Vec2) => lot.paths.some((w) => !w.auto && w.points.some((q, i) => i > 0 && segmentDistance(p, w.points[i - 1]!, q) < w.width / 2));
   const hedge: LotDoc['plants'] = [];
   for (const h of houses) h.forEach((p, i) => {
     const q = h[(i + 1) % h.length]!;
@@ -46,7 +48,7 @@ export function dressFront(lot: LotDoc): void {
     for (let k = 0; k < n && hedge.length < 40; k++) {
       const x = Math.min(p[0], q[0]) + len / 2 + (k - (n - 1) / 2) * 0.92;
       const at: Vec2 = [Math.round(x * 1000) / 1000, Math.round((p[1] + 0.78) * 1000) / 1000];
-      if ([...doors, ...low].some((d) => Math.abs(d[0] - at[0]) < 1.25 && Math.abs(d[1] - at[1]) < 2) || near(at) || houses.some((o) => contains(o, at))) continue;
+      if ([...doors, ...low].some((d) => Math.abs(d[0] - at[0]) < 1.25 && Math.abs(d[1] - at[1]) < 2) || near(at) || paved(at) || houses.some((o) => contains(o, at))) continue;
       const r = Math.abs(Math.sin(k * 12.9898 + 4.1) * 43758.5453) % 1;
       hedge.push({ species: 'holly', auto: true, position: at, scale: Math.round((0.68 + r * 0.2) * 100) / 100, rotation: Math.round(r * 62) / 10, variant: k % 2 });
     }

@@ -14,16 +14,20 @@ import { Controls } from './live/controls';
 import { Player } from './live/player';
 import { Shade } from './live/shade';
 import { Body, loadPeople } from './live/body';
-import { Deeds } from './live/deeds';
+import { Deeds, type Outfit } from './live/deeds';
+import { Life } from './life/life';
+import type { Lift } from './live/elevator';
+import { hue } from './world/facade';
 import { hitBox, type Usable } from './live/things';
 import { ITEMS } from './catalog/items';
 import { loadLot } from './model/lot';
-import { frameOf, placeName, plotAt, toLot, toTown, type Frame, type Plot } from './model/town';
+import { EDGE, STREETS, type Zone } from './model/city';
+import { drawnFrom, frameOf, placeName, plotAt, siteOf, toLot, toTown, type Frame, type Plot } from './model/town';
 import { contains, interiorPoint, segmentDistance, type DetectedRoom } from './model/rooms';
 import type { LotDoc, Vec2 } from './model/types';
 import { Bus } from './sim/bus';
 import { WorldClock } from './sim/clock';
-import { Neighborhood, type Pick } from './town/neighborhood';
+import { Neighborhood, TOWN, type Pick, type Resident } from './town/neighborhood';
 import { TownView } from './world/townview';
 import { PlanCamera } from './edit/view';
 import { draft, homes, lastHome, type HomeEntry } from './storage/homes';
@@ -65,6 +69,7 @@ export class Game {
   private home: { id: string; name: string } = { id: '', name: '' };
   readonly hood = new Neighborhood(homes, fromTemplate, TEMPLATE_NAMES);
   streets!: TownView;
+  life!: Life;
   private frameAt: Frame = { x: 0, z: 0, turn: 0 };
   private saving = 0;
   private stale = false;
@@ -180,9 +185,9 @@ export class Game {
     this.lot.buildings.forEach(joinDoors);
     // The neighbors are drawn in the background while this home is set up.
     const street = this.hood.open({ ...this.home, changed: this.written || Date.now(), doc: this.lot, made: this.untouched }, !this.query.has('template'));
-    street.catch(() => {});
+    street.then(() => this.hood.begin(4), () => {});
     await loadPeople();
-    this.me = new Body({ body: 'man', skin: '#dba27c', hair: '#5a3623', hairdo: 'swept', eyes: '#4f8f6e', top: '#3f7f8c', wears: 'tee', legs: '#3b4d6b', below: 'jeans', shoes: '#e9e4da' });
+    this.me = new Body({ body: 'man', skin: '#dba27c', hair: '#5a3623', hairdo: 'swept', eyes: '#4f8f6e', top: '#3f7f8c', wears: 'tee', legs: '#3b4d6b', below: 'jeans', shoes: '#e9e4da', ...useUi.getState().settings.outfit });
     engine.scene.add(this.me.group, this.shade.mesh);
     this.deeds = new Deeds(engine.scene, this.player);
     // The first capture after a change also draws the sun's shadows, which need the whole house.
@@ -198,8 +203,9 @@ export class Game {
 
     await step(0.55, 'Moving the furniture in');
     this.furnishings = new Furnishings(engine, this.bus, this.player);
-    this.furnishings.onDeed = (id, place, yaw) => this.deeds.begin(id, place, yaw, useUi.getState().settings.third);
-    await this.furnishings.sync(this.lot, (f) => ui.set({ progress: 0.55 + f * 0.2 }));
+    this.furnishings.onDeed = (id, place, yaw, part) => this.deeds.begin(id, place, yaw, useUi.getState().settings.third, part);
+    this.deeds.onDress = (outfit) => { useUi.getState().setting({ outfit }); this.dressUp(outfit); };
+    await this.furnishings.sync(this.house.near(this.lot), (f) => ui.set({ progress: 0.55 + f * 0.2 }));
 
     await step(0.75, 'Growing the garden');
     this.grounds = new Grounds(engine, this.lot);
@@ -207,10 +213,9 @@ export class Game {
 
     await street;
     if (!this.written && !this.query.has('template')) await this.save();
-    this.streets = new TownView(engine, this.hood.crew, this.grounds.oakLeaves);
-    const plots = this.hood.town.plots.filter((p) => p.id !== this.hood.town.here);
-    const fronts = Promise.all(plots.map((p) => this.streets.show(p, this.hood.on(p)?.doc ?? null)));
-    await this.streets.show(this.hood.here, null);
+    this.streets = new TownView(engine, this.grounds.oakLeaves);
+    this.life = new Life({ quality: engine.quality.name, sun: () => engine.sunFrom, dusk: () => this.streets.dusk, exposure: () => engine.exposure.value, sunny: (at) => this.player.clear(at, engine.sunFrom) });
+    this.streets.group.add(this.life.group);
     this.settle();
 
     this.editor = new Editor(engine, engine.renderer.domElement, this.lot, this.furnishings, () => useUi.getState().settings.metric);
@@ -218,7 +223,7 @@ export class Game {
     this.solidify();
     this.stepIn(true);
     this.wire();
-    void fronts.then(() => { this.firm(); useUi.getState().set({ town: useUi.getState().town + 1 }); });
+    void this.fill();
 
     const cam = this.query.get('cam')?.split(',').map(Number);
     if (cam) {
@@ -263,10 +268,21 @@ export class Game {
   /* ——— Homes ——— */
   private async openHome(): Promise<LotDoc> {
     const ask = this.query.get('template');
-    const town = ask ? null : await homes.town('town').catch(() => null);
-    const last = ask ? null : lastHome.get() ?? town?.plots.find((p) => p.id === town.here)?.home ?? null;
-    const stored = last ? await homes.load(last).catch(() => null) : null;
-    const left = last ? draft.take(last) : null;
+    const town = ask ? null : await homes.town(TOWN).catch(() => null);
+    const here = town?.plots.find((p) => p.id === town.here)?.home ?? null;
+    let last = ask ? null : lastHome.get() ?? here;
+    const find = async (id: string | null): Promise<HomeEntry | null> => {
+      const saved = id ? await homes.load(id).catch(() => null) : null;
+      // A lot that was only visited is not saved: it is drawn again, if it still stands somewhere.
+      const plot = saved ? null : town?.plots.find((p) => p.home === id && drawnFrom(id));
+      return saved ?? (plot ? await this.hood.drawEntry(id!, plot.name).catch(() => null) : null);
+    };
+    let stored = await find(last);
+    let left = last ? draft.take(last) : null;
+    if (!stored && !left && drawnFrom(last) && here !== last) {
+      stored = await find((last = here));
+      left = last ? draft.take(last) : null;
+    }
     const found = left && (!stored || left.changed > stored.changed) ? left : stored;
     if (found && found === left) await homes.save(left).catch(() => {});
     if (found) {
@@ -278,6 +294,14 @@ export class Game {
         useUi.getState().set({ home: found.name });
         return doc;
       } catch (e) { console.error('That home could not be opened', e); setTimeout(() => this.editor.say(`"${found.name}" could not be opened. It is still kept in My homes`), 4000); }
+    }
+    // `?template=shops-3` opens what the city would put on such a lot.
+    const drawn = /^(homes|rows|shops|downtown)-(\d+)$/.exec(ask ?? '');
+    if (drawn) {
+      const { lot, name } = (await import('./town/draw')).drawLot(drawn[1] as Zone, Number(drawn[2]));
+      this.home = { id: uid('home'), name };
+      useUi.getState().set({ home: name });
+      return loadLot(lot);
     }
     const t = TEMPLATES[ask ?? 'cottage'] ?? TEMPLATES.cottage!;
     this.home = { id: uid('home'), name: t.name };
@@ -361,7 +385,9 @@ export class Game {
       this.busy = this.away = this.veiled = this.editor.history.frozen = false;
       useUi.getState().set({ moving: '' });
       if (!this.building && !this.mapping) this.controls.active = true;
-      if (this.loose && !this.building) { this.loose = false; this.solidify(); }
+      if (this.loose) { this.loose = false; this.settle(); }
+      // A home that moved leaves an empty lot behind, and another tab may have changed a third one.
+      void this.fill();
     }
   }
   /** Closes the door behind the player: from here on nothing changes in the open home. */
@@ -376,12 +402,12 @@ export class Game {
       const here = plot.id === this.hood.town.here;
       const going = here || then !== 'stay';
       if (going) { this.leave('the new home'); if (!(await this.putAway())) return; }
-      let old: HomeEntry | null = null;
+      let old: Resident | null = null;
       try {
-        const e = await this.hood.make(what);
-        if (!('home' in what)) await this.unique(e);
-        await this.hood.latest(plot);
-        old = this.hood.place(plot, e.id);
+        const { id, entry } = await this.hood.make(what, plot);
+        if (entry && !('home' in what)) await this.unique(entry);
+        await this.hood.sync(plot);
+        old = this.hood.place(plot, id);
       } catch (e) { console.error(e); this.editor.say('That home could not be opened'); return; }
       if (going) await this.enter(plot, then === 'stay' ? 'live' : then);
       else await this.redraw([plot]);
@@ -403,13 +429,33 @@ export class Game {
     for (let i = 2; names.has(e.name); i++) e.name = `${plain} ${i}`;
     if (e.name !== plain) this.hood.note(e);
   }
-  /** Fills the street with new neighbors. The player's own homes stay. */
-  newNeighbors(): Promise<void> { return this.alone(async () => this.redraw(await this.hood.refresh())); }
+  /** Fills a street with new neighbors. The player's own homes stay. */
+  newNeighbors(street?: string): Promise<void> { return this.alone(async () => this.redraw(await this.hood.refresh(street))); }
   private async redraw(plots: Plot[]): Promise<void> {
-    await Promise.all(plots.map((p) => this.streets.show(p, this.hood.on(p)?.doc ?? null)));
-    this.settle();
-    this.firm();
+    // One after the other, so each stands as soon as it is drawn.
+    for (const p of plots) { await this.streets.show(p, this.hood.look(p)); this.arrived(); }
+    // Names learned on the way are kept too.
+    this.hood.keepTown();
+  }
+  /** Another lot has been drawn from outside. */
+  private arrived(): void {
+    if (this.away) this.loose = true; else this.settle();
     useUi.getState().set({ town: useUi.getState().town + 1 });
+  }
+  private filling = false;
+  /** Draws every lot that is not pictured yet in the background, always the one closest to the player next. */
+  private async fill(): Promise<void> {
+    if (this.filling) return;
+    this.filling = true;
+    for (;;) {
+      const { feet } = this.player;
+      const next = this.hood.nearest(toTown(this.frameAt, [feet.x, feet.z])).find((p) => !this.streets.shows(p, this.hood.look(p)));
+      if (!next) break;
+      if (await this.streets.show(next, this.hood.look(next))) this.arrived();
+      await pause(30);
+    }
+    this.filling = false;
+    this.hood.keepTown();
   }
 
   /** Homes are being moved or drawn. */
@@ -418,16 +464,18 @@ export class Game {
   private away = false;
   /** The picture is covered while another home is set up. */
   private veiled = false;
-  /** Whether the walls around the open lot are out of date. */
+  /** A lot arrived while the player was between two homes. */
   private loose = false;
-  private firm(): void { if (this.building || this.away) this.loose = true; else this.solidify(); }
-  /** Lays the street around the open lot. */
+  /** Lays the streets around the open lot. */
   private settle(): void {
     this.frameAt = frameOf(this.hood.here, this.lot);
-    this.streets.pave(this.hood.town.here, this.lot, this.frameAt);
+    this.streets.pave(this.hood.here, this.lot, this.frameAt);
     this.streets.stand(this.hood.town, this.frameAt);
-    const [a, b] = [toLot(this.frameAt, [-150, -80]), toLot(this.frameAt, [150, 78])];
-    this.player.bounds.set(new Vector3(Math.min(a[0], b[0]), -5, Math.min(a[1], b[1])), new Vector3(Math.max(a[0], b[0]), 80, Math.max(a[1], b[1])));
+    this.life.lay(this.streets.drives, this.streets.posts);
+    this.player.around = this.streets.around(this.player.feet, true) ?? [];
+    this.grounds.settle(this.frameAt);
+    const [a, b] = [toLot(this.frameAt, [-EDGE.x, EDGE.north]), toLot(this.frameAt, [EDGE.x, EDGE.south])];
+    this.player.bounds.set(new Vector3(Math.min(a[0], b[0]), -5, Math.min(a[1], b[1])), new Vector3(Math.max(a[0], b[0]), 400, Math.max(a[1], b[1])));
   }
   /** The sun keeps its place over the street, whichever way the open home faces. */
   private sunNow(): [number, number, number] { const [x, y, z] = this.clock.sun(); return this.frameAt.turn ? [-x, y, -z] : [x, y, z]; }
@@ -445,16 +493,20 @@ export class Game {
       return;
     }
     if (!plot.home) return this.put(plot, { template: 'empty' }, 'build');
-    await this.alone(async () => { this.leave(this.hood.on(plot)!.name); if (await this.putAway()) await this.enter(plot, then); });
+    await this.alone(async () => { this.leave(this.hood.nameOf(plot)); if (await this.putAway()) await this.enter(plot, then); });
   }
   private async enter(plot: Plot, then: 'live' | 'build' | 'spot'): Promise<void> {
     const { engine, hood, player, editor } = this;
     const from = hood.here;
     const ui = useUi.getState();
-    const entry = (await hood.latest(plot))!;
+    const entry = await hood.latest(plot).catch((e) => { console.error(e); return null; });
+    if (!entry) { editor.say('That lot could not be opened'); return; }
     ui.set({ moving: entry.name });
     try {
       await pause(260);
+      // A floor that is still being set up belongs to the old home.
+      while (this.shifting) await pause(16);
+      this.heading = null;
       // Nobody sees the picture now, so the time goes into the new home.
       this.veiled = true;
       const mark = (n: string) => performance.mark(`go ${n}`);
@@ -479,11 +531,13 @@ export class Game {
       if (!this.query.has('template')) lastHome.set(entry.id);
       // Everything of the old home goes first: both may use the same names for different things.
       const none: LotDoc = { ...doc, buildings: [] };
+      this.house.focus(0);
       this.house.sync(none);
+      this.house.focus(0);
       await this.furnishings.sync(none);
       this.house.sync(doc);
       engine.ambient.setRooms(this.house.storeys, engine.quality.probeSpacing);
-      await Promise.all([this.furnishings.sync(doc), from.id === plot.id ? null : this.streets.show(from, hood.on(from)?.doc ?? null)]);
+      await Promise.all([this.furnishings.sync(this.house.near(doc)), from.id === plot.id ? null : this.streets.show(from, hood.look(from))]);
       this.grounds.sync(doc);
       this.settle();
       this.stale = this.loose = false;
@@ -503,6 +557,7 @@ export class Game {
         player.place(x, z, yaw + (turned ? Math.PI : 0), Math.max(0.6, player.feet.y + 0.3));
         player.pitch = pitch;
       } else this.arrive();
+      player.around = this.streets.around(player.feet, true) ?? [];
       if (then === 'build') this.build();
       await this.brighten();
       mark('lit');
@@ -538,8 +593,10 @@ export class Game {
   }
 
   /* ——— The neighborhood from above ——— */
-  readonly overview = new PlanCamera(290, 700);
+  readonly overview = new PlanCamera(620, 1100);
   private mapping = false;
+  /** Where the view from above is on its way to. */
+  private gliding: { at: Vec2; span: number } | null = null;
   openMap(): void {
     if (this.mapping || this.away || this.fixedCamera) return;
     if (this.building) this.leavePlan();
@@ -547,18 +604,48 @@ export class Game {
     this.player.stand();
     this.mapping = true;
     const { overview } = this;
-    const [x, z] = toLot(this.frameAt, [0, 0]);
-    const here = this.hood.here.at;
-    const [hx, hz] = toLot(this.frameAt, [here[0] * 0.55, here[1] * 0.25]);
-    const wide = innerWidth / innerHeight;
-    overview.target.set(wide > 1 ? x : hx, 0, wide > 1 ? z : hz);
-    overview.span = wide > 1 ? Math.max(112, 190 / wide) : 135;
     // North is always up, whichever way the open home faces.
     overview.yaw = overview.wantYaw = this.frameAt.turn * Math.PI;
     overview.lean = 0.35;
     overview.wantLean = 0.78;
+    this.survey(siteOf(this.hood.here).street);
+    const { at, span } = this.gliding!;
+    const [x, z] = toLot(this.frameAt, at);
+    overview.target.set(x, 0, z);
+    overview.span = span * 1.25;
     useUi.getState().set({ map: true, prompt: '', panel: 'none' });
     this.sightKey = '';
+  }
+  /** Flies the view from above to a street, or back until the whole city shows. */
+  survey(street: string | null): void {
+    const wide = innerWidth / innerHeight;
+    const s = STREETS.find((q) => q.id === street);
+    // The card at the left covers part of a wide screen.
+    const aside = (span: number) => (innerWidth > 720 ? (-span * 150) / innerHeight : 0);
+    if (!s) { const span = Math.max(400, 285 / wide); this.gliding = { at: [aside(span), wide > 1 ? 140 : 185], span }; return; }
+    const here = this.hood.here;
+    // A narrow screen shows half a street at a time, the player's own half first.
+    const x = wide > 1 ? 0 : siteOf(here).street === s.id ? here.at[0] * 0.6 : 0;
+    const span = wide > 1 ? Math.max(112, 226 / Math.max(0.6, wide - 300 / innerHeight)) : 190;
+    this.gliding = { at: [x + aside(span), s.z + (wide > 1 ? 0 : 22)], span };
+  }
+  private glideOver(dt: number): void {
+    const g = this.gliding;
+    if (!g || !this.mapping) return;
+    const { overview } = this;
+    const [x, z] = toLot(this.frameAt, g.at);
+    const k = 1 - Math.exp(-dt * 7);
+    overview.target.x += (x - overview.target.x) * k;
+    overview.target.z += (z - overview.target.z) * k;
+    overview.span *= (g.span / overview.span) ** k;
+    if (Math.hypot(x - overview.target.x, z - overview.target.z) < 0.3 && Math.abs(g.span / overview.span - 1) < 0.005) this.gliding = null;
+  }
+  zoomMap(f: number): void { this.gliding = null; this.overview.zoom(f, null); }
+  /** The street closest to the middle of the view from above. */
+  get surveyed(): string {
+    const { target } = this.overview;
+    const [, z] = toTown(this.frameAt, [target.x, target.z]);
+    return [...STREETS].sort((a, b) => Math.abs(a.z - z) - Math.abs(b.z - z))[0]!.id;
   }
   closeMap(lock = true): void {
     if (!this.mapping) return;
@@ -569,9 +656,13 @@ export class Game {
     this.sightKey = '';
     if (lock && !useUi.getState().touch) this.controls.lock();
   }
-  /** Where each plot shows on the screen. */
+  /** Where each plot shows on the screen, and the name of each street at its middle and both ends. */
   signs(w: number, h: number): Record<string, Vec2> {
-    return Object.fromEntries(this.hood.town.plots.map((p) => [p.id, this.overview.screen(this.engine.camera, w, h, toLot(this.frameAt, p.at), p.home ? 7 : 1)]));
+    const at = (p: Vec2, height: number) => this.overview.screen(this.engine.camera, w, h, toLot(this.frameAt, p), height);
+    return Object.fromEntries([
+      ...this.hood.town.plots.map((p) => [p.id, at(p.at, p.home ? 7 : 1)] as const),
+      ...STREETS.flatMap((s) => [0, -63, 63].map((x, i) => [`${s.id}/${i}`, at([x, s.z], 0)] as const)),
+    ]);
   }
   /** Which plot lies under a point on the screen. */
   plotUnder(w: number, h: number, x: number, y: number): Plot | null {
@@ -581,10 +672,11 @@ export class Game {
   /** Moves the view from above, but never off the edge of the world. */
   pan(from: Vec2, to: Vec2, w: number, h: number): void {
     const { overview, engine } = this;
+    this.gliding = null;
     const [a, b] = [overview.ground(engine.camera, w, h, ...from, 0), overview.ground(engine.camera, w, h, ...to, 0)];
     if (!a || !b) return;
     const t = toTown(this.frameAt, [overview.target.x + a[0] - b[0], overview.target.z + a[1] - b[1]]);
-    const [x, z] = toLot(this.frameAt, [Math.max(-125, Math.min(125, t[0])), Math.max(-75, Math.min(60, t[1]))]);
+    const [x, z] = toLot(this.frameAt, [Math.max(-EDGE.x, Math.min(EDGE.x, t[0])), Math.max(EDGE.north, Math.min(EDGE.south, t[1]))]);
     overview.target.set(x, 0, z);
   }
 
@@ -600,7 +692,7 @@ export class Game {
       this.grounds.sync(doc);
       e.lamps.refreshShadows();
     }
-    void this.furnishings.sync(doc);
+    void this.furnishings.sync(this.house.near(doc));
     this.saveSoon();
   }
 
@@ -619,7 +711,7 @@ export class Game {
     clock.speed = 0;
     // Plans are easiest to read by daylight.
     if (clock.hour < 8.5 || clock.hour > 16) clock.hour = 10.5;
-    const at = this.house.storeys.findIndex((s) => player.feet.y + 0.5 > s.y0 && player.feet.y + 0.5 < s.y1);
+    const at = this.house.floorAt(player.feet.y + 0.1);
     useEdit.getState().set({ on: true, level: Math.max(0, at), picked: null, tool: this.editor.rooms.length ? 'select' : 'room', tilted: false });
     useUi.getState().set({ prompt: '', panel: 'none', hidden: false });
     this.editor.cam.lean = this.editor.cam.wantLean = this.editor.cam.yaw = this.editor.cam.wantYaw = 0;
@@ -634,6 +726,7 @@ export class Game {
   private cut(): void {
     const level = useEdit.getState().level;
     this.shownLevel = level;
+    if (this.house.focus(level)) { this.stale = true; this.edits++; this.house.sync(this.lot); this.engine.ambient.setRooms(this.house.storeys, this.engine.quality.probeSpacing); void this.furnishings.sync(this.house.near(this.lot)); }
     this.house.setCut(level);
     this.furnishings.setCut(level);
   }
@@ -668,8 +761,6 @@ export class Game {
     engine.ambient.open.value = 0;
     if (this.before) { clock.hour = this.before.hour; clock.speed = this.before.speed; useUi.getState().set({ hour: clock.hour }); }
     this.lens();
-    if (this.loose && !this.stale) this.solidify();
-    this.loose = false;
     if (this.stale) {
       this.stale = false;
       this.solidify();
@@ -690,7 +781,9 @@ export class Game {
       if (this.sightKey !== 'plan') { this.sightKey = 'plan'; house.show(null); furnishings.apart(); }
       return;
     }
-    const eye = engine.camera.position;
+    // Riding, only the place where the doors will open matters.
+    const cab = this.cab;
+    const eye = cab?.ride.moving ? engine.camera.position.clone().setY(cab.ride.stops[cab.ride.to!]! + 1.5) : engine.camera.position;
     const at = engine.lamps.casting.map((p) => house.sight.roomAt([p.x, p.y, p.z]));
     const key = `${house.doors.map((d) => +(d.swing.value > 0.01)).join('')}/${at.join()}/${this.edits}/${furnishings.version}`;
     if (key === this.sightKey && eye.distanceToSquared(this.looked) < 0.01) return;
@@ -736,12 +829,82 @@ export class Game {
     else if (spent < 3) this.pace = Math.min(most, this.pace * 1.05 + 0.02);
   }
 
+  /** The floor being set up while the elevator is on its way there. */
+  private heading: number | null = null;
+  private shifting = false;
+  /** Sets up another floor of a tall building and puts the old one away. `from` is where the elevator comes from. */
+  private async around(floor: number, from: number | null = null): Promise<void> {
+    if (!this.house.focus(floor, from)) return;
+    this.shifting = true;
+    const { engine, house, lot } = this;
+    try {
+      const near = () => house.near(lot);
+      house.sync(lot);
+      engine.ambient.setRooms(house.storeys, engine.quality.probeSpacing);
+      engine.ambient.invalidateNew(this.bounces);
+      // The picture goes on while furniture arrives.
+      await breathe();
+      const ready = async () => {
+        this.edits++;
+        this.sightKey = '';
+        await breathe();
+        if (this.away || this.building || lot !== this.lot) return;
+        this.solidify();
+        engine.bakeSun.shadow.needsUpdate = true;
+        engine.lamps.refreshShadows();
+      };
+      // On a slow connection the floor comes first and its furniture later.
+      const moved = this.furnishings.sync(near()).catch(console.error);
+      const late = await Promise.race([moved.then(() => false), pause(4000).then(() => true)]);
+      await ready();
+      if (late) void moved.then(ready);
+    } finally { this.shifting = false; }
+  }
+  /** The elevator the player stands in. */
+  private get cab(): Lift | null { return this.house.lifts.find((l) => l.who === 'in') ?? null; }
+  /** Runs the elevators, carries whoever is in one, and has the floor ready where it stops. */
+  private lifts(dt: number): void {
+    const { house, player } = this;
+    for (const l of house.lifts) {
+      const { ride } = l;
+      const by = l.tick(dt, player.feet, ride.to === null || l.who !== 'in' || (this.heading === ride.to && !this.shifting));
+      if (by) player.carry(by);
+      if (ride.moving && l.who === 'in' && this.heading !== ride.to && !this.shifting) { this.heading = ride.to; void this.around(ride.to!, ride.at); }
+      if (ride.to === null && !this.shifting && l.who === 'in') this.heading = null;
+      l.show(this.engine.camera.position);
+    }
+    const cab = this.cab;
+    if (!cab?.ride.moving && !this.shifting) {
+      const floor = house.floorAt(player.feet.y + 0.1);
+      // Flying past a floor is not a visit to it.
+      this.settled = floor === this.passed ? this.settled + dt : 0;
+      this.passed = floor;
+      if (this.settled > (player.flying ? 0.4 : 0.05)) void this.around(floor);
+    }
+    const was = useUi.getState().lift;
+    if (!cab) { if (was) useUi.getState().set({ lift: null }); return; }
+    if (!was) cab.pick = cab.ride.at === 0 ? cab.ride.stops.length - 1 : 0;
+    const now = { floors: cab.ride.stops.length, at: cab.ride.nearest, to: cab.ride.to, pick: cab.pick };
+    if (!was || was.at !== now.at || was.to !== now.to || was.pick !== now.pick) useUi.getState().set({ lift: now });
+  }
+  private passed = 0;
+  private settled = 0;
+  /** Chooses a floor on the elevator's panel, and goes there. */
+  chooseFloor(floor: number, go = false): void {
+    const cab = this.cab;
+    if (!cab || cab.ride.to !== null) return;
+    cab.pick = Math.max(0, Math.min(cab.ride.stops.length - 1, floor));
+    if (go) cab.ride.send(cab.pick);
+  }
+
   private solidify(): void {
-    const parts = [...this.house.colliders(), ...this.furnishings.colliders(), ...this.grounds.colliders(), ...this.streets.colliders()]
+    this.depths = new WeakMap();
+    const parts = [...this.house.colliders(), ...this.furnishings.colliders(), ...this.grounds.colliders()]
       .map((g) => { const c = (g.index ? g.toNonIndexed() : g.clone()) as BufferGeometry; for (const k of Object.keys(c.attributes)) if (k !== 'position') c.deleteAttribute(k); return c; });
     this.player.setWorld(mergeGeometries(parts));
     parts.forEach((p) => p.dispose());
-    this.player.boxes = this.house.doors.flatMap((d) => d.leaves.map((l) => ({ matrix: l.group.matrixWorld, center: l.usable.box.center, size: l.usable.box.size, solid: () => d.swing.value < 0.04 && d.swing.target === 0 })));
+    this.player.boxes = [...this.house.doors.flatMap((d) => d.leaves.map((l) => ({ matrix: l.group.matrixWorld, center: l.usable.box.center, size: l.usable.box.size, solid: () => d.swing.value < 0.04 && d.swing.target === 0 }))), ...this.house.lifts.flatMap((l) => l.solids), ...this.life.blockers()];
+    this.player.decks = this.house.lifts.map((l) => l.deck);
   }
 
   /** Stands the player somewhere sensible: the chosen room, the middle of the view, or the front lawn. */
@@ -790,6 +953,7 @@ export class Game {
     controls.onZoom = (steps) => {
       if (this.building || this.mapping || useUi.getState().phase !== 'playing') return;
       const { settings, setting } = useUi.getState();
+      if (this.cab) { this.chooseFloor(this.cab.pick - steps); return; }
       if (!settings.third) { if (steps > 0) { this.back = 1.2; setting({ third: true }); } return; }
       this.back = Math.min(7, this.back * (steps > 0 ? 1.18 : 0.85));
       if (this.back < 1) { this.back = 2.7; setting({ third: false }); }
@@ -837,8 +1001,10 @@ export class Game {
   setSpeed(s: number): void { this.clock.speed = s; useUi.getState().set({ speed: s }); }
   use(): void {
     if (this.player.rest) this.player.stand();
+    else if (this.cab) this.chooseFloor(this.cab.pick, true);
     else if (this.aimed) this.aimed.use('player');
     else if (this.deeds.hungry) this.deeds.eat();
+    else if (this.life.near(this.standing)) this.life.hello(this.standing);
     else if (this.next) void this.go(this.next, 'spot');
     else this.deeds.eat();
   }
@@ -863,6 +1029,14 @@ export class Game {
   private readonly shade = new Shade();
   private inSun = false;
   private sunLook = 0;
+  /** Puts the player in other clothes. */
+  private dressUp(outfit: Outfit): void {
+    const old = this.me;
+    this.me = new Body({ ...old.look, ...outfit });
+    this.engine.scene.add(this.me.group);
+    old.dispose();
+  }
+
   private wearBody(dt: number): void {
     const { me, player } = this;
     me.visible = !this.building && (player.outside || this.mapping);
@@ -885,6 +1059,8 @@ export class Game {
     const { eyes } = this.player;
     return eyes.clone().applyMatrix4(u.box.matrix.clone().invert()).z > u.box.center[2] && this.player.sees(eyes, new Vector3(...u.box.center).applyMatrix4(u.box.matrix));
   }
+  /** Where the player is in town. */
+  private get standing(): Vec2 { return toTown(this.frameAt, [this.player.feet.x, this.player.feet.z]); }
   private readonly ray = new Ray();
   /** The neighbor's lot the player walked onto. */
   private next: Plot | null = null;
@@ -908,7 +1084,7 @@ export class Game {
     if (!best && this.player.outside) {
       // Seen from behind there is no aiming with the eyes: whatever stands in front of the body counts.
       const { feet, facing } = this.player;
-      for (const u of this.furnishings.usables) {
+      for (const u of [...this.house.lifts.flatMap((l) => l.usables), ...this.furnishings.usables]) {
         const c = new Vector3(...u.box.center).applyMatrix4(u.box.matrix);
         const [dx, dz] = [c.x - feet.x, c.z - feet.z];
         const gap = Math.hypot(dx, dz);
@@ -918,9 +1094,34 @@ export class Game {
     }
     // With a meal in hand, only what is close by comes before eating it.
     if (best && best.d > 1.7 && best.u.reach > 3 && this.deeds.hungry) best = null;
-    this.aimed = best?.u ?? null;
-    const prompt = this.player.rest ? this.deeds.prompt(true) ?? 'Get up' : this.aimed?.prompt() ?? this.deeds.prompt(false) ?? (this.next ? (this.next.home ? `Visit ${this.hood.on(this.next)?.name}` : 'Build on this lot') : '');
+    const cab = this.cab;
+    this.aimed = cab ? null : best?.u ?? null;
+    const prompt = cab ? (cab.ride.to !== null || cab.pick === cab.ride.at ? '' : `Go to floor ${cab.pick + 1}`) : this.player.rest ? this.deeds.prompt(true) ?? 'Get up' : this.aimed?.prompt() ?? this.deeds.prompt(false) ?? (this.life.near(this.standing) ? 'Say hello' : this.next ? (this.next.home ? `Visit ${this.hood.shortOf(this.next)}` : 'Build on this lot') : '');
     if (prompt !== useUi.getState().prompt) useUi.getState().set({ prompt });
+  }
+
+  private depths = new WeakMap<object, number>();
+  /** How much darker than pale walls the walls of a room are, in stops. A deep red room should stay deep red. */
+  private depth(room: { polygon: Vec2[]; min: number[]; max: number[] }): number {
+    const known = this.depths.get(room);
+    if (known !== undefined) return known;
+    const y = (room.min[1]! + room.max[1]!) / 2 - (this.lot.buildings[0]?.origin[1] ?? 0);
+    const level = this.lot.buildings[0]?.levels.find((l) => y > l.elevation && y < l.elevation + l.wallHeight + 0.4);
+    const [x, z] = [room.polygon.reduce((t, p) => t + p[0], 0), room.polygon.reduce((t, p) => t + p[1], 0)].map((v) => v / room.polygon.length) as Vec2;
+    let [sum, all] = [0, 0];
+    if (level) for (const w of Object.values(level.walls)) {
+      const [a, b] = [level.nodes[w.a]!, level.nodes[w.b]!].map((n) => { const p = this.editor.toWorld(n); return [p[0], p[1]] as Vec2; }) as [Vec2, Vec2];
+      const mid: Vec2 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      if (Math.min(...room.polygon.map((p, i) => segmentDistance(mid, p, room.polygon[(i + 1) % room.polygon.length]!))) > 0.25) continue;
+      const long = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const left = (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0;
+      const [r, g, u] = hue(left ? w.left : w.right);
+      sum += long * (0.21 * r + 0.72 * g + 0.07 * u);
+      all += long;
+    }
+    const far = all ? Math.max(0, Math.min(1.7, Math.log2(0.22 / Math.max(0.01, sum / all)))) : 0;
+    this.depths.set(room, far);
+    return far;
   }
 
   /** How strong the window film needs to be for the light right now. */
@@ -928,7 +1129,8 @@ export class Game {
     const p = this.engine.camera.position;
     const room = this.building ? undefined : this.engine.ambient.rooms[this.engine.ambient.roomIndexAt(p.x, p.y, p.z)]?.room;
     let want = 1;
-    this.engine.indoors = !!room;
+    this.engine.indoors = !!room || (!this.building && !this.mapping && !!this.cab);
+    this.engine.shade = room ? this.depth(room) : 0;
     // After dark, light that bounced off every wall would drown the pools the lamps make.
     this.engine.ambient.indoorGain.value = 0.4 + 0.6 * Math.min(1, this.engine.sky.light.total[1] / 3);
     // A lamplit room is about 0.32 bright; from the dark outside it should glow, not burn out.
@@ -951,14 +1153,14 @@ export class Game {
     const at = this.building || this.player.flying ? p : this.player.eyes;
     const rooms = this.engine.ambient;
     const stood = this.building ? undefined : rooms.rooms[rooms.roomIndexAt(at.x, at.y, at.z)]?.room;
-    const name = this.mapping ? this.hood.town.name : stood?.name ?? this.outside(at.x, at.z);
+    const name = this.mapping ? this.hood.town.name : this.cab ? 'Elevator' : stood?.name ?? (this.outside(at.x, at.z) || (at.y > 4 && !this.player.flying && !this.building ? 'Terrace' : ''));
     if (useUi.getState().room !== name) useUi.getState().set({ room: name });
   }
 
   private outside(x: number, z: number): string {
     const p = toTown(this.frameAt, [x, z]);
     const plot = plotAt(this.hood.town, p);
-    return !plot || plot.id === this.hood.town.here ? (plot ? '' : placeName(p)) : this.hood.on(plot)?.name ?? 'Empty lot';
+    return !plot || plot.id === this.hood.town.here ? (plot ? '' : placeName(p)) : this.hood.shortOf(plot);
   }
 
   /** The plan overlay redraws in step with the picture. */
@@ -977,11 +1179,14 @@ export class Game {
       if (Math.floor(clock.hour) !== this.lastHour) { this.lastHour = Math.floor(clock.hour); this.bus.emit('time:hour', { hour: this.lastHour, day: clock.day }); }
     }
     this.greet();
+    if (!this.building && !this.mapping && !this.away) this.lifts(dt);
+    this.house.glow.value = this.streets.glow.value;
     if (engine.setSun(this.sunNow())) this.sunMoved();
     for (const d of this.house.doors) if (d.swing.tick(dt)) { this.house.hang(d); engine.refreshSun(); if (!d.swing.moving) { if (!d.auto && d.swing.target) { const ends = this.house.sight.joins.get(d.key); engine.ambient.invalidate(2, ends && this.house.sight.near(ends)); engine.bakeSun.shadow.needsUpdate = true; } engine.lamps.refreshShadows(); if (!d.swing.target) d.auto = false; } }
     for (const p of this.furnishings.tick(dt)) engine.ambient.invalidate(2, this.house.sight.near([this.house.sight.roomAt([p.x, p.y, p.z])]));
     this.grounds.tick(dt, engine.camera.position);
     this.streets.tick();
+    this.glideOver(dt);
 
     if (this.mapping) {
       this.overview.tick(dt);
@@ -993,9 +1198,12 @@ export class Game {
       this.editor.cam.apply(engine.camera);
     } else if (!this.fixedCamera) {
       if (ui.phase === 'playing' && !this.away) player.update(dt, this.controls.read());
-      player.boom = ui.settings.third && ui.phase === 'playing' && !player.flying ? this.back : 0;
+      // On an upright phone the back of the head would fill the car, so there one looks through their eyes.
+      player.boom = ui.settings.third && ui.phase === 'playing' && !player.flying && !(this.cab && engine.camera.aspect < 1) ? this.back : 0;
       player.apply(engine.camera, dt);
     }
+    this.streets.look(engine.camera);
+    if (!this.building && !this.away) { const around = this.streets.around(player.feet); if (around) player.around = around; }
     this.wearBody(dt);
     this.deeds.tick(dt, this.me);
     this.govern(dt);
@@ -1003,6 +1211,9 @@ export class Game {
     this.turn = (this.turn + 1) % 3;
     if (ui.phase === 'playing' && !this.building && !this.mapping && !this.away && this.turn === 0) this.aim();
     if (this.turn === 1 || this.building || this.away || this.looked.distanceToSquared(engine.camera.position) > 0.25) this.see();
+    this.life.visible = !this.building && !this.fixedCamera && !this.away;
+    this.life.quality = engine.quality.name;
+    this.life.tick(dt, this.player.flying ? null : this.standing, clock.hour, engine.camera);
     engine.lamps.update(this.building ? this.editor.cam.target : engine.camera.position);
     this.updateFilm(dt);
     engine.camera.updateMatrixWorld();

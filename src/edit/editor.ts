@@ -1,6 +1,7 @@
 import type { Group } from 'three/webgpu';
 import { DOORS, WINDOWS } from './kinds';
-import { blocked, carry, follow, nameAfter, restOn, riders, stairsHit } from './furnish';
+import { blocked, carry, follow, nameAfter, inShaft, restOn, riders, stairsHit } from './furnish';
+import { elevatorRefused, tidyElevators } from './elevators';
 import { runFor, tidyStairs } from './stairs';
 import { dressFront } from './front';
 import { Furnishings } from '../catalog/furnishings';
@@ -8,16 +9,19 @@ import { ITEMS } from '../catalog/items';
 import type { Engine } from '../engine/engine';
 import { covered, isOpen, spaces, type Spaces } from '../model/outdoors';
 import { contains, detectRooms, footprints, type DetectedRoom, roomHas } from '../model/rooms';
-import type { Building, Finish, Level, LotDoc, Opening, PlacedObject, Stair, Vec2, WallType, Wall } from '../model/types';
+import { NEW, SIZES } from '../model/elevators';
+import type { Building, Elevator, Finish, Level, LotDoc, Opening, PlacedObject, Stair, Vec2, WallType, Wall } from '../model/types';
 import { add, dist, dot, leftOf, sub, unit } from '../model/walls';
 import { History } from './history';
-import { addLevel, addOpening, addRoom, addWall, editLevel, findOpening, fitOpening, moveNode, moveWall, project, removeWall, restack, setStyle, setWall, roomFinish, BATH_FLOOR, BATH_PAINT, PAINT, uid, wallLength, joinAcross, nestle, wallUnder } from './plan';
+import { addLevel, addOpening, addRoom, addWall, editLevel, findOpening, fitOpening, moveNode, moveWall, project, removeWall, restack, setStyle, setWall, roomFinish, BATH_FLOOR, BATH_PAINT, PAINT, uid, wallLength, joinAcross, nestle, repeatFloor, wallUnder } from './plan';
 import { restyle, restyleHome, styleOf } from './style';
 import { chunkOf, dock, furnish, lift, misfit, PRESETS, setDown, takeAway, type Chunk, type Preset } from './whole';
 import { useEdit, type OpeningKind, type Pick, type Tool } from './state';
 import { gridStep, length, readLength } from './units';
 import { PlanCamera } from './view';
 
+/** Taller than this and the plan's list of floors and the sun's shadows stop working well. */
+export const MOST_FLOORS = 40;
 /** Pixels within which the pointer catches a corner or a wall. */
 const CATCH = 11;
 
@@ -31,6 +35,7 @@ type Drag =
   | { kind: 'opening'; id: string; grab: number; at: number | null }
   | { kind: 'object'; id: string; grab: Vec2; at: { position: PlacedObject['position']; rotation: number } | null }
   | { kind: 'stair'; id: string; grab: Vec2; at: Stair }
+  | { kind: 'elevator'; id: string; grab: Vec2; at: Elevator; why: string | null }
   | { kind: 'room'; from: Vec2 }
   | { kind: 'whole'; from: number; grab: Vec2; hand: Hand }
   | { kind: 'wait'; pick: Pick | null; x: number; y: number };
@@ -71,6 +76,7 @@ export class Editor {
   drag: Drag | null = null;
   ghostOpening: { wall: string; offset: number; spec: OpeningKind } | null = null;
   ghostStair: Stair | null = null;
+  ghostLift: { at: Elevator; why: string | null } | null = null;
   /** The piece being dragged is somewhere it can't stand. */
   dragBad = false;
   ghostItem: { item: string; group: Group | null; position: PlacedObject['position']; rotation: number; ok: boolean; why?: string | null } | null = null;
@@ -271,7 +277,7 @@ export class Editor {
     else this.say('This room is too small for that');
   }
 
-  private dropGhost(): void { this.dropHand(); this.ghostItem?.group?.userData.free(); this.ghostItem = null; this.ghostOpening = null; this.ghostStair = null; }
+  private dropGhost(): void { this.dropHand(); this.ghostItem?.group?.userData.free(); this.ghostItem = null; this.ghostOpening = null; this.ghostStair = null; this.ghostLift = null; }
 
   frame(): void {
     // Opens on the whole house, not on wherever the last one was.
@@ -298,6 +304,8 @@ export class Editor {
   private settleHouse(d: LotDoc): false | undefined {
     const [was, b] = [this.building, d.buildings[0]!];
     if (!tidyStairs(was, b)) { this.say('The stairs need that room. Move or remove them first'); return false; }
+    const why = tidyElevators(was, b);
+    if (why) { this.say(`The elevator would not fit. ${why}`); return false; }
     const gone = was.levels.reduce((n, l) => n + Object.entries(l.objects).filter(([k, o]) => ITEMS[o.item]?.category && b.levels.some((x) => x.id === l.id && !x.objects[k])).length, 0);
     if (gone && was.levels.some((l) => b.levels.some((x) => x.id === l.id && JSON.stringify(x.walls) !== JSON.stringify(l.walls)))) this.say(gone > 1 ? `${gone} pieces had nothing left to stand on and were put away` : 'One piece had nothing left to stand on and was put away');
     dressFront(d);
@@ -311,8 +319,18 @@ export class Editor {
 
   addFloor(): void {
     if (!this.rooms.length && this.building.levels.length === 1) return this.say('Draw some rooms first, then add a floor on top');
-    this.editBuilding('add a floor', (b) => { addLevel(b); });
-    this.setLevel(this.building.levels.length - 1);
+    if (this.building.levels.length >= MOST_FLOORS) return this.say(`${MOST_FLOORS} floors is as tall as it gets`);
+    if (this.editBuilding('add a floor', (b) => { addLevel(b); })) this.setLevel(this.building.levels.length - 1);
+  }
+  /** Puts copies of this floor on top of it, furniture and all. */
+  repeatFloor(times: number): void {
+    const n = Math.min(Math.round(times), MOST_FLOORS - this.building.levels.length);
+    if (n < 1) return this.say(`${MOST_FLOORS} floors is as tall as it gets`);
+    if (!this.rooms.length) return this.say('Draw some rooms on this floor first');
+    const i = this.index;
+    if (!this.editBuilding(n > 1 ? `repeat a floor ${n} times` : 'repeat a floor', (b) => { repeatFloor(b, i, n); })) return;
+    this.setLevel(i + n);
+    this.say(n > 1 ? `Added ${n} floors like this one` : 'Added a floor like this one');
   }
   removeFloor(): void {
     if (this.building.levels.length < 2) return;
@@ -347,6 +365,7 @@ export class Editor {
     if (p.kind === 'opening') this.edit('delete an opening', (l) => { const w = l.walls[p.wall]; if (w) w.openings = w.openings.filter((o) => o.id !== p.id); });
     if (p.kind === 'object') this.edit('remove furniture', (l) => { const o = l.objects[p.id]; if (!o) return false; for (const k of riders(l, p.id)) l.objects[k]!.position[1] = o.position[1]; delete l.objects[p.id]; return true; });
     if (p.kind === 'stair') this.edit('remove stairs', (l) => { delete l.stairs?.[p.id]; });
+    if (p.kind === 'elevator') this.edit('remove an elevator', (_, b) => { delete b.elevators?.[p.id]; });
     if (p.kind === 'room') this.edit('delete a room', (l) => {
       const r = detectRooms(l)[p.id];
       if (!r) return false;
@@ -365,7 +384,14 @@ export class Editor {
     const h = this.drag?.kind === 'whole' ? this.drag.hand : this.hand;
     if (h) { h.q = (h.q + (by < 0 ? 3 : 1)) % 4; this.refresh(); return; }
     if (p?.kind === 'room') return this.turnRoom(p.id, by < 0 ? 3 : 1);
-    if (this.ghostItem || this.ghostStair || this.state.tool === 'stairs') { this.turn += this.state.tool === 'stairs' ? Math.PI / 2 : by; this.refresh(); return; }
+    if (this.ghostItem || this.ghostStair || this.state.tool === 'stairs' || this.state.tool === 'elevator') { this.turn += ['stairs', 'elevator'].includes(this.state.tool) ? Math.PI / 2 : by; this.refresh(); return; }
+    if (p?.kind === 'elevator') {
+      const e = this.building.elevators?.[p.id];
+      if (!e) return;
+      // The next side its doors can open to.
+      for (let k = 1; k < 4; k++) { const f = this.fitLift({ ...e, rotation: wrap(e.rotation + (k * Math.PI) / 2) }, p.id); if (!f.why) { this.edit('turn an elevator', (_, b) => { b.elevators![p.id] = f.at; }); return; } }
+      return this.say('Its doors have no room to open any other way');
+    }
     if (p?.kind === 'object') this.edit('turn furniture', (l) => {
       const o = l.objects[p.id];
       if (!o) return false;
@@ -464,6 +490,7 @@ export class Editor {
     if (p.kind === 'opening') return !!findOpening(l, p.id);
     if (p.kind === 'object') return !!l.objects[p.id];
     if (p.kind === 'stair') return !!l.stairs?.[p.id];
+    if (p.kind === 'elevator') return !!this.building.elevators?.[p.id];
     return p.id < this.rooms.length;
   }
 
@@ -497,6 +524,7 @@ export class Editor {
       const object = this.objectAt(low);
       if (object) return { kind: 'object', id: object };
       for (const [id, s] of Object.entries(l.stairs ?? {})) { const [x, z] = inFrame(low, s.position, s.rotation); if (Math.abs(x) < s.width / 2 && Math.abs(z) < s.run / 2) return { kind: 'stair', id }; }
+      for (const [id, s] of Object.entries(this.building.elevators ?? {})) { const [x, z] = inFrame(low, s.position, s.rotation); if (Math.abs(x) < s.width / 2 && Math.abs(z) < s.depth / 2) return { kind: 'elevator', id }; }
     }
     if (tool === 'select' || (tool === 'paint' && ['inside', 'outside'].includes(this.state.where))) {
       const w = walls[0];
@@ -608,6 +636,7 @@ export class Editor {
     else if (tool === 'wall') this.wallPoint();
     else if (tool === 'door' || tool === 'window') this.placeOpening();
     else if (tool === 'stairs') this.placeStair();
+    else if (tool === 'elevator') this.placeLift();
     else if (tool === 'paint') { if (!this.paint(this.hover) && !this.hover) this.drag = { kind: 'pan', x: e.clientX, y: e.clientY }; }
     else if (tool === 'furnish') { if (this.ghostItem) this.placeItem(e.shiftKey); else this.drag = { kind: 'wait', pick: this.objectAt(this.low) ? { kind: 'object', id: this.objectAt(this.low)! } : null, x: e.clientX, y: e.clientY }; }
   }
@@ -663,6 +692,7 @@ export class Editor {
     if (p.kind === 'opening') { const f = findOpening(l, p.id)!; this.drag = { kind: 'opening', id: p.id, grab: project(l, l.walls[f.wall]!, this.pointer!).along - f.opening.offset - f.opening.width / 2, at: f.opening.offset }; }
     if (p.kind === 'object') { const o = l.objects[p.id]!; this.turn = o.rotation; this.drag = { kind: 'object', id: p.id, grab: sub(this.low, [o.position[0], o.position[2]]), at: null }; }
     if (p.kind === 'stair') { const s = l.stairs![p.id]!; this.drag = { kind: 'stair', id: p.id, grab: sub(this.low, s.position), at: s }; }
+    if (p.kind === 'elevator') { const s = this.building.elevators![p.id]!; this.drag = { kind: 'elevator', id: p.id, grab: sub(this.low, s.position), at: s, why: null }; }
   }
 
   /** Updates hover, snapping, ghosts and drags for the pointer's place. */
@@ -690,7 +720,7 @@ export class Editor {
       return;
     }
     if (d?.kind === 'opening') { const f = findOpening(l, d.id)!; const w = l.walls[f.wall]!; d.at = fitOpening(l, w, this.even(w, project(l, w, p).along - d.grab), f.opening.width, d.id); return; }
-    if (d?.kind === 'object') { const o = l.objects[d.id]!; d.at = this.settle(o.item, sub(this.low, d.grab), o.position[1], d.id); this.dragBad = !this.loose && !!(blocked(l, o.item, d.at, d.id, this.below) ?? this.airborne(o.item, d.at.position));
+    if (d?.kind === 'object') { const o = l.objects[d.id]!; d.at = this.settle(o.item, sub(this.low, d.grab), o.position[1], d.id); this.dragBad = !this.loose && !!(blocked(l, o.item, d.at, d.id, this.below) ?? this.airborne(o.item, d.at.position, d.at.rotation));
       // What stands on it comes along.
       const moved = { objects: { ...l.objects, [d.id]: { ...o } } } as Level;
       const with_ = riders(l, d.id);
@@ -706,17 +736,19 @@ export class Editor {
       return;
     }
     if (d?.kind === 'stair') { const s = l.stairs![d.id]!; const f = this.fitStair({ ...s, position: sub(this.low, d.grab) }); if (this.stairFits) d.at = f; return; }
+    if (d?.kind === 'elevator') { Object.assign(d, this.fitLift({ ...this.building.elevators![d.id]!, position: sub(this.low, d.grab) }, d.id)); return; }
     if (d?.kind === 'room') { this.snapped = this.snap(p); if (!this.loose) this.snapped = { ...this.snapped, point: nestle(this.level, d.from, this.snapped.point)[1] }; return; }
     if (tool === 'room' && this.hand) { this.aimHand(this.hand, this.low); return; }
     if (tool === 'wall' || tool === 'room') { this.snapped = this.snap(p, this.chain[this.chain.length - 1] ?? null); this.applyTyped(); return; }
     if (tool === 'door' || tool === 'window') { this.aimOpening(); return; }
     if (tool === 'stairs') { this.ghostStair = this.fitStair(this.newStair(this.low)); return; }
+    if (tool === 'elevator') { this.ghostLift = this.fitLift(this.newLift(this.low), null); return; }
     if (tool === 'furnish' && this.ghostItem) {
       const g = this.ghostItem;
       const s = this.settle(g.item, this.low, null, null);
       g.position = s.position;
       g.rotation = s.rotation;
-      g.why = this.loose ? null : blocked(l, g.item, s, null, this.below) ?? this.airborne(g.item, s.position);
+      g.why = this.loose ? null : blocked(l, g.item, s, null, this.below) ?? this.airborne(g.item, s.position, s.rotation);
       g.ok = true;
       if (g.group) { g.group.visible = true; g.group.matrix.copy(Furnishings.placeOf(this.building, l.elevation, s)); g.group.updateMatrixWorld(true); }
       return;
@@ -742,7 +774,7 @@ export class Editor {
     if (d.kind === 'opening' && d.at !== null) this.edit('move an opening', (l) => { const f = findOpening(l, d.id)!; f.opening.offset = d.at!; l.walls[f.wall]!.openings.sort((a, b) => a.offset - b.offset); return this.wayClear(this.level, l); });
     if (d.kind === 'object' && d.at) {
       const at = d.at;
-      const why = this.loose ? null : blocked(this.level, this.level.objects[d.id]!.item, at, d.id, this.below) ?? this.airborne(this.level.objects[d.id]!.item, at.position);
+      const why = this.loose ? null : blocked(this.level, this.level.objects[d.id]!.item, at, d.id, this.below) ?? this.airborne(this.level.objects[d.id]!.item, at.position, at.rotation);
       if (why) { this.drag = d; this.cancel(); this.say(why); } else this.edit('move furniture', (l) => carry(l, d.id, at));
     }
     if (d.kind === 'whole') {
@@ -750,6 +782,7 @@ export class Editor {
       const same = !h.q && dist(h.at!, h.chunk.middle) < 0.02;
       if (h.why || same) { this.drag = d; this.cancel(); if (h.why) this.say(h.why); } else this.moveRoom(d.from, h.chunk, h.at!, h.q, 'move a room');
     }
+    if (d.kind === 'elevator') { if (d.why) this.say(d.why); else this.edit('move an elevator', (_, b) => { b.elevators![d.id] = d.at; }); }
     if (d.kind === 'stair') this.edit('move stairs', (l) => { l.stairs![d.id] = d.at; });
     if (d.kind === 'room') { const s = this.snapped?.point; if (s && !this.edit('draw a room', (l) => addRoom(l, ...(this.loose ? [d.from, s] as [Vec2, Vec2] : nestle(l, d.from, s))))) this.say('Press and drag to draw a room'); }
     this.follow();
@@ -924,8 +957,9 @@ export class Editor {
   }
   /** Floor height under a spot: the room's floor, or the lawn outside the ground floor. */
   private groundAt(p: Vec2): number { return this.index === 0 && !this.indoors(p) ? -this.building.origin[1] - this.level.elevation : 0; }
-  private airborne(item: string, at: PlacedObject['position']): string | null {
+  private airborne(item: string, at: PlacedObject['position'], rotation = 0): string | null {
     const mount = ITEMS[item]!.mount ?? 'floor';
+    if (Object.values(this.building.elevators ?? {}).some((e) => inShaft(item, { position: at, rotation }, e))) return 'The elevator is in the way';
     if (mount === 'ceiling') { const k = this.rooms.findIndex((r) => contains(r.polygon, [at[0], at[2]])); if (k >= 0 && this.space.outdoor[k] && !covered(this.level, this.rooms[k]!, this.roomDoc(this.level, k))) return 'There is no ceiling here'; }
     if (ITEMS[item]!.dug && this.groundAt([at[0], at[2]]) === 0) return 'A pool goes in the garden';
     if (mount === 'wall' || this.indoors([at[0], at[2]])) return null;
@@ -946,6 +980,43 @@ export class Editor {
     this.say(top ? 'Added a floor above for the stairs to reach' : 'Stairs added');
     this.setTool('select');
     this.state.set({ picked: { kind: 'stair', id } });
+  }
+
+  /* ——— Elevators ——— */
+  private newLift(p: Vec2): Elevator { return { position: p, rotation: wrap(Math.round(this.turn / (Math.PI / 2)) * (Math.PI / 2)), width: NEW[0], depth: NEW[1], finishes: {} }; }
+  /** Slides an elevator up against walls it is near, and says why it can't stand there if so. */
+  private fitLift(e: Elevator, self: string | null): { at: Elevator; why: string | null } {
+    const step = gridStep(this.metric());
+    const at: Vec2 = this.loose ? [...e.position] : [Math.round(e.position[0] / step) * step, Math.round(e.position[1] / step) * step];
+    const room = this.rooms.find((r) => contains(r.polygon, e.position));
+    const quarter = Math.abs(Math.sin(e.rotation)) > 0.5;
+    if (room) for (const axis of [0, 1] as const) {
+      const half = (axis === 0) !== quarter ? e.width / 2 : e.depth / 2;
+      const [lo, hi] = crossings(room.polygon, e.position, axis);
+      const near = this.loose ? 0.005 : 0.4;
+      if (at[axis] - half < lo + near) at[axis] = lo + half + 0.005;
+      else if (at[axis] + half > hi - near) at[axis] = hi - half - 0.005;
+    }
+    const fit = { ...e, position: at };
+    return { at: fit, why: elevatorRefused(this.building, fit, self) };
+  }
+  private placeLift(): void {
+    const g = this.ghostLift;
+    if (!g) return;
+    if (g.why) return this.say(g.why);
+    const id = uid('e');
+    if (!this.edit('add an elevator', (_, b) => { (b.elevators ??= {})[id] = g.at; })) return;
+    this.say('Elevator added. It stops on every floor');
+    this.setTool('select');
+    this.state.set({ picked: { kind: 'elevator', id } });
+  }
+  sizeLift(id: string, size: { width?: number; depth?: number }): void {
+    const e = this.building.elevators?.[id];
+    if (!e) return;
+    const clamp = (v: number) => Math.max(SIZES[0], Math.min(SIZES[1], v));
+    const f = this.fitLift({ ...e, width: clamp(size.width ?? e.width), depth: clamp(size.depth ?? e.depth) }, id);
+    if (f.why) return this.say(f.why);
+    this.edit('elevator size', (_, b) => { b.elevators![id] = f.at; });
   }
 
   /* ——— Furniture ——— */
@@ -1023,6 +1094,8 @@ export class Editor {
   }
   /** Gives one part of a piece a new finish. */
   dress(id: string, slot: string, finish: Finish): void { this.edit('change a finish', (l) => { const o = l.objects[id]; if (o) o.finishes = { ...o.finishes, [slot]: { ...finish } }; }, `${id}/${slot}`); }
+  /** Changes what a sign says. */
+  letter(id: string, text: string): void { this.edit('write on a sign', (l) => { const o = l.objects[id]; if (o) o.text = text; }); }
   private placeItem(again: boolean): void {
     const g = this.ghostItem;
     if (!g?.ok) return;
@@ -1067,7 +1140,7 @@ export class Editor {
       return this.state.set({ picked: null });
     }
     if (e.key === 'Delete' || e.key === 'Backspace') return this.remove();
-    const tools: Record<string, Tool> = { KeyV: 'select', KeyW: 'wall', KeyB: 'room', KeyD: 'door', KeyN: 'window', KeyT: 'stairs', KeyP: 'paint', KeyF: 'furnish' };
+    const tools: Record<string, Tool> = { KeyV: 'select', KeyW: 'wall', KeyB: 'room', KeyD: 'door', KeyN: 'window', KeyT: 'stairs', KeyE: 'elevator', KeyP: 'paint', KeyF: 'furnish' };
     if (e.code === 'KeyR') return this.rotate(e.shiftKey ? -Math.PI / 4 : Math.PI / 4);
     const tool = tools[e.code];
     if (tool) return this.setTool(tool);

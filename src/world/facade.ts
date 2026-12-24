@@ -1,15 +1,14 @@
-import { Color, Euler, IcosahedronGeometry, Matrix4, Quaternion, Vector3 } from 'three/webgpu';
-import { buildLevel } from '../build/building';
+import { Color, Matrix4, Vector3 } from 'three/webgpu';
+import { buildLevel, mainCladding } from '../build/building';
+import { LightFloors, PANE, TALL } from '../build/light';
 import { MeshSink } from '../build/sink';
 import { box } from '../build/solids';
-import { FURNITURE } from '../catalog/furniture';
-import { ITEMS } from '../catalog/items';
-import { Kit } from '../catalog/kit';
 import materials from '../content/materials.json';
-import { spaces } from '../model/outdoors';
+import { isOpen, spaces } from '../model/outdoors';
 import { contains } from '../model/rooms';
 import type { Finish, LotDoc, Vec2 } from '../model/types';
 import { buildSite } from './site';
+import { FAR, standing } from './standing';
 
 /**
  * A home seen from the street: only its outside, in one piece, in plain colors.
@@ -30,8 +29,6 @@ const tint = new Color();
 const GLASS: [number, number, number] = [0.075, 0.12, 0.155];
 const WARM = 1;
 
-/** Things that stand still outside and are worth seeing from a distance. */
-const SEEN = new Set(Object.entries(ITEMS).filter(([, s]) => s.kit && (s.category === 'Outside' || s.category === 'Dining')).map(([k]) => k));
 
 export function facade(lot: LotDoc): Facade {
   const position: number[] = [];
@@ -62,6 +59,15 @@ export function facade(lot: LotDoc): Facade {
       }
     }
   };
+  /** Adds shapes that are simple already. */
+  const flat = (sink: MeshSink) => {
+    for (const { finish, position: p, normal: n, index } of sink.buckets.values()) {
+      const pane = finish.material === 'glass';
+      const c = pane ? GLASS : hue(finish);
+      const glow = pane ? (finish.color === PANE.lit.color ? WARM : 0.015) : lapped.has(finish.color ?? '') && finish.material === 'paint' ? -1 : 0;
+      for (const i of index) { const k = i * 3; position.push(p[k]!, p[k + 1]!, p[k + 2]!); normal.push(n[k]!, n[k + 1]!, n[k + 2]!); color.push(...c, glow); }
+    }
+  };
   const block = (sink: MeshSink) => { for (const b of sink.buckets.values()) for (const i of b.index) solid.push(b.position[i * 3]!, b.position[i * 3 + 1]!, b.position[i * 3 + 2]!); };
 
   for (const real of lot.buildings) {
@@ -75,14 +81,23 @@ export function facade(lot: LotDoc): Facade {
     const world = new Matrix4().makeRotationY(b.rotation).setPosition(...b.origin);
     const back = world.clone().invert();
     const q = new Vector3();
+    const cladding = mainCladding(b);
+    const light = b.levels.length > TALL ? new LightFloors(b, cladding) : null;
     b.levels.forEach((level, i) => {
-      const built = buildLevel(b, i);
+      if (light && i) {
+        const sink = new MeshSink();
+        light.add(sink, i);
+        flat(sink);
+        if (Object.values(level.walls).some((w) => isOpen(w))) take(standing(b, level, undefined, FAR), 0.0012);
+        return;
+      }
+      const built = buildLevel(b, i, cladding);
       const s = spaces(level);
       const rooms = s.rooms.filter((_, k) => !s.outdoor[k]);
       const outdoors = (x: number, y: number, z: number) => { q.set(x, y, z).applyMatrix4(back); const at: Vec2 = [q.x, q.z]; return !rooms.some((r) => contains(r.polygon, at)); };
       take(built.outside, 0.004, true);
       take(built.roof, 0.012, true);
-      take(built.parts, 0.014, false, outdoors);
+      take(built.parts, light ? 0.05 : 0.014, false, outdoors);
       block(built.collider);
       // Doors stand closed.
       const sink = new MeshSink();
@@ -94,6 +109,13 @@ export function facade(lot: LotDoc): Facade {
           const wide = o.width / 2;
           const z = (s.inside.has(`${id}left`) ? 1 : -1) * (w.thickness / 2 + 0.035);
           for (const x of [o.offset - wide / 2 - 0.09, o.offset + o.width + wide / 2 + 0.09]) box(sink, o.finishes.shutter ?? { material: 'door-paint' }, [x, o.sill + o.height / 2, z], [wide, o.height, 0.04], 0);
+        });
+        // Fine moldings are left out, so something has to close the gap they leave around the glass.
+        for (const o of w.openings) if (o.kind === 'window') sink.within(frame, () => {
+          const out = s.inside.has(`${id}left`) ? 1 : -1;
+          const [l, r, y0, y1, z] = [o.offset - 0.03, o.offset + o.width + 0.03, o.sill - 0.03, o.sill + o.height + 0.03, -out * 0.045];
+          const [x0, x1] = out > 0 ? [l, r] : [r, l];
+          sink.quad(o.finishes.frame ?? { material: 'trim-paint' }, [[x0, y0, z], [x1, y0, z], [x1, y1, z], [x0, y1, z]], [0, 0, out], [[0, 0], [1, 0], [1, 1], [0, 1]]);
         });
         for (const o of w.openings) if (o.kind === 'door') sink.within(frame, () => {
           const clear = /glass|french|slider/.test(o.style);
@@ -111,34 +133,7 @@ export function facade(lot: LotDoc): Facade {
         });
       }
       take(sink, 0);
-      for (const o of Object.values(level.objects)) {
-        const spec = ITEMS[o.item];
-        if (!spec?.kit || !SEEN.has(o.item)) continue;
-        const place = world.clone().multiply(new Matrix4().makeTranslation(0, level.elevation, 0)).multiply(new Matrix4().compose(new Vector3(...o.position), new Quaternion().setFromEuler(new Euler(0, o.rotation, 0)), new Vector3(1, 1, 1)));
-        q.set(0, 0, 0).applyMatrix4(place);
-        if (!outdoors(q.x, q.y, q.z)) continue;
-        const kit = new Kit();
-        const finishes = Object.fromEntries((spec.parts ?? []).map((x) => [x.slot, o.finishes?.[x.slot] ?? x.finish]));
-        FURNITURE[spec.kit]!(kit, finishes, { ...spec.params, ...o.params });
-        const total = [...kit.sink.buckets.values()].reduce((t, x) => t + x.index.length / 3, 0);
-        const sink = new MeshSink();
-        sink.within(place, () => {
-          for (const x of kit.sink.buckets.values()) {
-            const green = x.finish.material === 'foliage' || /leaf|leaves/.test(x.finish.material);
-            // Simple pieces whole; rich ones as blocks, their leaves as one round bush.
-            if (total < 1300 || o.item === 'fountain' || x.finish.material === 'water') { const y = sink.bucket(x.finish); const from = y.position.length / 3; for (let k = 0; k < x.position.length; k += 3) sink.vertex(y, [x.position[k]!, x.position[k + 1]!, x.position[k + 2]!], [x.normal[k]!, x.normal[k + 1]!, x.normal[k + 2]!], [0, 0]); for (const k of x.index) y.index.push(from + k); }
-            else if (green) {
-              const [lo, hi] = [[9, 9, 9], [-9, -9, -9]];
-              x.position.forEach((v, k) => { lo[k % 3] = Math.min(lo[k % 3]!, v); hi[k % 3] = Math.max(hi[k % 3]!, v); });
-              const ball = new IcosahedronGeometry(1, 1);
-              ball.applyMatrix4(new Matrix4().makeScale((hi[0]! - lo[0]!) / 2, (hi[1]! - lo[1]!) / 2, (hi[2]! - lo[2]!) / 2).setPosition((lo[0]! + hi[0]!) / 2, (lo[1]! + hi[1]!) / 2, (lo[2]! + hi[2]!) / 2));
-              sink.geometry(x.finish, ball);
-            }
-          }
-          if (total >= 1300 && o.item !== 'fountain') for (const q of kit.stands) sink.within(q.matrix, () => box(sink, q.finish, [0, 0, 0], q.size, 0));
-        });
-        take(sink, 0.0012);
-      }
+      take(standing(b, level, s), 0.0012);
     });
   }
   const site = buildSite(lot);

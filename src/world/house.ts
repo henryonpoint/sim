@@ -1,13 +1,19 @@
-import { BufferAttribute, Group, Matrix4, Mesh, PlaneGeometry, Vector3, type BufferGeometry, type Material } from 'three/webgpu';
+import { BufferAttribute, Group, Matrix4, Mesh, MeshLambertNodeMaterial, PlaneGeometry, Vector3, type BufferGeometry, type Material } from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildLevel, levelKey, type BuiltLevel, type Portal, type Storey } from '../build/building';
+import { buildLevel, levelKey, mainCladding, type BuiltLevel, type Portal, type Storey } from '../build/building';
+import { LightFloors, PANE, TALL } from '../build/light';
 import type { MovingPart } from '../build/openings';
 import { MeshSink } from '../build/sink';
 import { VIEW_LAYER, blockOnly, inView, type Engine } from '../engine/engine';
 import { tone } from '../engine/tone';
 import { GlareFilm } from '../engine/glass';
+import t from '../engine/tsl';
+import { Lift } from '../live/elevator';
 import { Eased, type Usable } from '../live/things';
-import type { LotDoc } from '../model/types';
+import { floorAt } from '../model/elevators';
+import { isOpen } from '../model/outdoors';
+import type { Building, LotDoc } from '../model/types';
+import { FAR, standing } from './standing';
 import { OUTDOORS, Sight } from './sight';
 import type { Bus } from '../sim/bus';
 
@@ -15,8 +21,12 @@ export interface Door { id: string; key: string; leaves: { group: Group; rough: 
   /** Opened by someone walking up to it, so it closes behind them. */
   auto: boolean; mid: Vector3 }
 
+const { uniform, vec3 } = t;
+
 interface LevelView {
   key: string;
+  /** Its number, counted from the ground. */
+  floor: number;
   built: BuiltLevel;
   group: Group;
   /** Hidden when looking into this floor from above. */
@@ -54,20 +64,71 @@ export class HouseView {
 
   constructor(private readonly engine: Engine, private readonly bus: Bus) {}
 
+  /** The floor the player is on. In a tall building only this one, and those its stairs lead to, are set up in full. */
+  private at = 0;
+  /** The floor the elevator left, while it is under way. */
+  private hold: number | null = null;
+  private lot: LotDoc | null = null;
+  /** The floors that are set up. */
+  floors: number[] = [];
+  lifts: Lift[] = [];
+  private get tall(): Building | null { const b = this.lot?.buildings[0]; return b && b.levels.length > TALL ? b : null; }
+
+  /** The floors to set up in full. */
+  private want(b: Building): Set<number> {
+    const n = b.levels.length;
+    if (n <= TALL) return new Set(b.levels.keys());
+    const out = new Set<number>();
+    const k = Math.min(n - 1, this.at);
+    out.add(k);
+    if (Object.keys(b.levels[k]!.stairs ?? {}).length && k + 1 < n) out.add(k + 1);
+    if (k && Object.keys(b.levels[k - 1]!.stairs ?? {}).length) out.add(k - 1);
+    return out;
+  }
+  /** Which floor this height belongs to. */
+  floorAt(y: number): number { const b = this.lot?.buildings[0]; return b ? floorAt(b, y) : 0; }
+  /** Moves the player to another floor. True when other floors have to be set up for that. */
+  focus(floor: number, hold: number | null = null): boolean {
+    [this.at, this.hold] = [floor, hold];
+    const b = this.tall;
+    if (!b) return false;
+    const want = this.want(b);
+    return want.size !== this.floors.length || this.floors.some((i) => !want.has(i));
+  }
+  /** The lot with furniture only on the floors that are set up. */
+  near(lot: LotDoc): LotDoc {
+    if (!this.tall) return lot;
+    const on = new Set(this.floors);
+    return { ...lot, buildings: lot.buildings.map((b) => ({ ...b, levels: b.levels.map((l, i) => (on.has(i) ? l : { ...l, objects: {} })) })) };
+  }
+
   /** Returns how many floors had to be rebuilt. */
   sync(lot: LotDoc): number {
+    this.lot = lot;
     const old = new Map(this.levels.map((l) => [l.key, l]));
     let made = 0;
-    this.levels = lot.buildings.flatMap((b) => b.levels.map((_, i) => {
-      const key = levelKey(b, i);
-      const same = old.get(key);
-      if (same) { old.delete(key); return same; }
-      made++;
-      return this.make(key, buildLevel(b, i));
-    }));
+    let n = 0;
+    this.floors = [];
+    const far: { b: Building; i: number; key: string }[] = [];
+    this.levels = lot.buildings.flatMap((b) => {
+      const want = this.want(b);
+      const cladding = mainCladding(b);
+      return b.levels.flatMap((_, i) => {
+        const floor = n++;
+        const key = levelKey(b, i, cladding);
+        if (!want.has(i)) { far.push({ b, i, key }); return []; }
+        this.floors.push(floor);
+        const same = old.get(key);
+        if (same) { old.delete(key); same.floor = floor; return [same]; }
+        made++;
+        return [this.make(key, floor, buildLevel(b, i, cladding))];
+      });
+    });
+    this.far = far;
+    this.raise(lot);
     for (const l of old.values()) this.drop(l);
     this.doors = this.levels.flatMap((l) => l.doors);
-    this.usables = this.doors.flatMap((d) => d.leaves.map((l) => l.usable));
+    this.usables = [...this.doors.flatMap((d) => d.leaves.map((l) => l.usable)), ...this.lifts.flatMap((l) => l.usables)];
     if (made || old.size) this.sight = new Sight(this.storeys.flatMap((x) => x.rooms), this.levels.flatMap((l) => l.built.links));
     if (made) {
       const pts = this.storeys.flatMap((s) => s.outline.flat());
@@ -76,15 +137,74 @@ export class HouseView {
         const zs = pts.map((p) => p[1]);
         const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
         const top = Math.max(...this.storeys.map((s) => s.y1));
-        this.engine.coverSun(lot.size[0] / 2 + 1, lot.size[1] / 2 + 1, Math.max(top + 1, 8));
-        this.engine.fitBake([(x0 + x1) / 2, top / 2, (z0 + z1) / 2], Math.hypot(x1 - x0, z1 - z0, top) / 2 + 3);
+        // Around a floor high up, only that floor needs sharp shadows.
+        const low = this.floors[0] ? Math.min(...this.storeys.map((s) => s.y0)) - 1 : -0.5;
+        this.engine.coverSun(lot.size[0] / 2 + 1, lot.size[1] / 2 + 1, Math.max(top + (this.tall ? 4 : 1), 8), low);
+        const foot = this.floors[0] ? low : 0;
+        this.engine.fitBake([(x0 + x1) / 2, (foot + top) / 2, (z0 + z1) / 2], Math.hypot(x1 - x0, z1 - z0, top - foot) / 2 + 3);
       }
     }
     this.setCut(this.cut);
-    return made;
+    return made || old.size;
   }
 
-  get storeys(): Storey[] { return this.levels.map((l) => l.built.storey); }
+  /** The rest of a tall building: plain outsides of the floors nobody is on. */
+  private far: { b: Building; i: number; key: string }[] = [];
+  private readonly rest = new Group();
+  private restKey = '';
+  /** How bright lit windows of far floors are. */
+  readonly glow = uniform(0);
+  private panes: { lit: Material; dark: Material } | null = null;
+  private showRest(): void {
+    const show = this.far.filter((f) => this.cut === null || f.i < this.cut);
+    const key = show.map((f) => f.key).join();
+    if (key === this.restKey) return;
+    this.restKey = key;
+    for (const m of this.rest.children as Mesh[]) m.geometry.dispose();
+    this.rest.clear();
+    if (!show.length) return;
+    if (!this.rest.parent) this.engine.scene.add(this.rest);
+    if (!this.panes) {
+      const pane = (lit: boolean) => { const m = new MeshLambertNodeMaterial(); m.colorNode = vec3(0.075, 0.12, 0.155); m.emissiveNode = vec3(1, 0.72, 0.42).mul(this.glow).mul(lit ? 1 : 0.015); return m; };
+      this.panes = { lit: pane(true), dark: pane(false) };
+    }
+    const sink = new MeshSink();
+    const things = new MeshSink();
+    const light = new Map<Building, LightFloors>();
+    for (const { b, i } of show) {
+      if (!light.has(b)) light.set(b, new LightFloors(b, mainCladding(b)));
+      light.get(b)!.add(sink, i);
+      if (Object.values(b.levels[i]!.walls).some((w) => isOpen(w))) things.within(new Matrix4(), () => { for (const { finish, geometry } of standing(b, b.levels[i]!, undefined, FAR).build()) things.geometry(finish, geometry); });
+    }
+    for (const s of [sink, things]) for (const { finish, geometry } of s.build()) {
+      const glass = finish.material === 'glass';
+      const m = new Mesh(geometry, glass ? (finish.color === PANE.lit.color ? this.panes.lit : this.panes.dark) : this.engine.materials.get(finish) as Material);
+      m.castShadow = m.receiveShadow = true;
+      inView(m);
+      this.rest.add(m);
+    }
+  }
+
+  /** Puts in the elevators the document asks for. One that did not change keeps its car where it is. */
+  private raise(lot: LotDoc): void {
+    const old = new Map(this.lifts.map((l) => [l.key, l]));
+    this.lifts = lot.buildings.flatMap((b) => (b.levels.length < 2 ? [] : Object.entries(b.elevators ?? {})).map(([id, e]) => {
+      const key = JSON.stringify([id, e, b.origin, b.rotation, b.levels.map((l) => l.elevation)]);
+      const same = old.get(key);
+      if (same) { old.delete(key); return same; }
+      return new Lift(this.engine, key, b, e);
+    }));
+    for (const l of old.values()) l.dispose();
+    for (const l of this.lifts) l.serve(this.floors);
+  }
+
+  /** While the elevator is under way, the light of the floor it goes to reaches down or up to where it left. */
+  get storeys(): Storey[] {
+    const all = this.levels.map((l) => l.built.storey);
+    if (!this.tall) return all;
+    const from = this.hold === null ? null : this.lot!.buildings[0]!.origin[1] + this.lot!.buildings[0]!.levels[this.hold]!.elevation;
+    return all.map((s, i) => ({ ...s, y0: i || from === null ? s.y0 : Math.min(s.y0, from), y1: i < all.length - 1 || from === null ? s.y1 : Math.max(s.y1, from + 2.8) }));
+  }
   get portals(): Portal[] { return this.levels.flatMap((l) => l.built.portals); }
   /** Remade only when floors are. */
   doors: Door[] = [];
@@ -95,11 +215,13 @@ export class HouseView {
   setCut(level: number | null): void {
     this.cut = level;
     this.engine.refreshSun();
-    this.levels.forEach((l, i) => {
-      l.group.visible = level === null || i <= level;
-      l.cover.visible = level === null || i < level;
-      l.tops.visible = level === i;
-    });
+    for (const l of this.levels) {
+      l.group.visible = level === null || l.floor <= level;
+      l.cover.visible = level === null || l.floor < level;
+      l.tops.visible = level === l.floor;
+    }
+    for (const l of this.lifts) l.cut = level;
+    this.showRest();
   }
   readonly isOpen = (key: string): boolean => (this.doors.find((d) => d.key === key)?.swing.value ?? 0) > 0.01;
 
@@ -134,7 +256,7 @@ export class HouseView {
   }
   get cutting(): boolean { return this.cut !== null; }
 
-  private make(key: string, built: BuiltLevel): LevelView {
+  private make(key: string, floor: number, built: BuiltLevel): LevelView {
     const { engine } = this;
     const group = new Group();
     const cover = new Group();
@@ -156,7 +278,7 @@ export class HouseView {
     group.updateMatrixWorld(true);
     engine.scene.add(group);
     engine.rough.add(rough);
-    return { key, built, group, rough, cover, tops, doors, collider: built.collider.build().map((g) => g.geometry) };
+    return { key, floor, built, group, rough, cover, tops, doors, collider: built.collider.build().map((g) => g.geometry) };
   }
 
   private drop(l: LevelView): void {

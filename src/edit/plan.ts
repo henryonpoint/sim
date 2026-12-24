@@ -606,6 +606,32 @@ export function addLevel(b: Building, copyWalls = true): Level {
   return l;
 }
 
+/** Puts `times` copies of a floor on top of it, furniture, inner walls and stairs included. Doors that would lead into the air become windows. */
+export function repeatFloor(b: Building, index: number, times: number): void {
+  const from = b.levels[index]!;
+  const plain = structuredClone(from);
+  const { inside, floored } = spaces(plain);
+  for (const [id, w] of Object.entries(plain.walls)) {
+    // Steps down to the garden only make sense on the ground.
+    const ends = floored.has(`${id}left`) !== floored.has(`${id}right`);
+    if (ends && !isOpen(w)) for (const o of w.openings) if (o.kind === 'door' && inside.has(`${id}left`) !== inside.has(`${id}right`)) {
+      const { leaf: _leaf, ...finishes } = o.finishes;
+      Object.assign(o, { kind: 'window', style: 'casement', sill: Math.min(0.9, plain.wallHeight - 1.5), height: Math.min(o.height - 0.9, 1.2), finishes });
+      delete o.hinge; delete o.swing; delete o.grid;
+    }
+  }
+  // What stood on the lawn stays there.
+  if (!index) for (const [id, o] of Object.entries(plain.objects)) if (o.position[1] < -0.02) delete plain.objects[id];
+  const copies = Array.from({ length: times }, () => {
+    const l = structuredClone(plain);
+    l.id = uid('level');
+    for (const w of Object.values(l.walls)) for (const o of w.openings) o.id = uid('o');
+    return l;
+  });
+  b.levels.splice(index + 1, 0, ...copies);
+  restack(b);
+}
+
 /** Restacks floors after one changes height or goes away. */
 export function restack(b: Building, ground = b.levels[0]?.elevation ?? 0): void {
   let y = ground;

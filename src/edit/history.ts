@@ -1,7 +1,9 @@
 import type { Id } from '../model/types';
 
 type Json = unknown;
-export interface Patch { path: string[]; before?: Json; after?: Json }
+export interface Patch { path: string[]; before?: Json; after?: Json;
+  /** A stretch of a list that was swapped for another, from this place on. `before` and `after` are lists then. */
+  at?: number }
 
 /** One edit, as plain data. Can be stored, sent, replayed or reversed. */
 export interface Command {
@@ -16,7 +18,9 @@ export interface Command {
 
 const plain = (v: Json): v is Record<string, Json> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/** The smallest set of changes between two documents. Lists are replaced whole. */
+const named = (v: Json[]): v is { id: string }[] => v.every((x) => plain(x) && typeof x.id === 'string');
+
+/** The smallest set of changes between two documents. Most lists are replaced whole. */
 export function diff(a: Json, b: Json, path: string[] = [], out: Patch[] = []): Patch[] {
   if (a === b) return out;
   if (plain(a) && plain(b)) {
@@ -26,6 +30,17 @@ export function diff(a: Json, b: Json, path: string[] = [], out: Patch[] = []): 
   // Same-length lists of objects (levels, buildings) are compared item by item, so an edit names only what changed.
   if (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.length && a.every(plain) && b.every(plain)) {
     a.forEach((v, i) => diff(v, b[i], [...path, String(i)], out));
+    return out;
+  }
+  // Where floors come or go, only those are kept, not the whole tower twice.
+  if (Array.isArray(a) && Array.isArray(b) && a.length && b.length && named(a) && named(b)) {
+    const least = Math.min(a.length, b.length);
+    let [head, tail] = [0, 0];
+    while (head < least && a[head]!.id === b[head]!.id) head++;
+    while (tail < least - head && a[a.length - 1 - tail]!.id === b[b.length - 1 - tail]!.id) tail++;
+    out.push({ path, at: head, before: structuredClone(a.slice(head, a.length - tail)), after: structuredClone(b.slice(head, b.length - tail)) });
+    for (let i = 0; i < head; i++) diff(a[i], b[i], [...path, String(i)], out);
+    for (let i = tail; i > 0; i--) diff(a[a.length - i], b[b.length - i], [...path, String(b.length - i)], out);
     return out;
   }
   if (JSON.stringify(a) !== JSON.stringify(b)) out.push({ path, before: structuredClone(a), after: structuredClone(b) });
@@ -39,6 +54,7 @@ export function apply<T>(doc: T, patches: Patch[], reverse = false): T {
     let at = next as any;
     for (const k of p.path.slice(0, -1)) at = at[k];
     const last = p.path[p.path.length - 1]!;
+    if (p.at !== undefined) { (at[last] as Json[]).splice(p.at, ((reverse ? p.after : p.before) as Json[]).length, ...structuredClone(value as Json[])); continue; }
     if (value === undefined) delete at[last];
     else at[last] = structuredClone(value);
   }

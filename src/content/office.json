@@ -1,0 +1,19 @@
+{
+  "reception": { "name": "Reception desk", "category": "Study", "kit": "reception", "size": [2.6, 1.17, 0.78], "solid": true, "top": 1.115, "parts": [
+    { "slot": "wood", "name": "Front", "options": "wood", "finish": { "material": "walnut", "color": "#c4aa94" } },
+    { "slot": "top", "name": "Counter", "options": "stone", "finish": { "material": "marble-slab", "color": "#eceae5" } },
+    { "slot": "metal", "name": "Bell", "options": "metal", "finish": { "material": "brass", "color": "#a8966f" } }], "price": null },
+  "office-desk": { "name": "Office desk", "category": "Study", "kit": "office-desk", "size": [1.5, 1.185, 0.75], "solid": true, "back": true, "top": 0.74, "parts": [
+    { "slot": "wood", "name": "Top", "options": "wood", "finish": { "material": "oak-solid", "color": "#d9bd94" } },
+    { "slot": "metal", "name": "Frame", "options": "metal", "finish": { "material": "steel" } },
+    { "slot": "cup", "name": "Cup", "options": "pots", "finish": { "material": "clay", "color": "#b9693f" } }], "price": null },
+  "office-chair": { "name": "Office chair", "category": "Study", "kit": "office-chair", "size": [0.6, 0.98, 0.58], "solid": true, "seats": [[0, 1.18, 0.02]], "parts": [
+    { "slot": "fabric", "name": "Fabric", "options": "fabric", "finish": { "material": "linen", "color": "#5f7f86" } },
+    { "slot": "metal", "name": "Base", "options": "metal", "finish": { "material": "steel" } }], "price": null },
+  "meeting-table": { "name": "Meeting table", "category": "Study", "kit": "meeting-table", "size": [2.6, 0.76, 1.1], "solid": true, "top": 0.75, "parts": [
+    { "slot": "top", "name": "Top", "options": "wood", "finish": { "material": "walnut", "color": "#c4aa94" } },
+    { "slot": "metal", "name": "Legs", "options": "metal", "finish": { "material": "steel" } }], "price": null },
+  "book-stack": { "name": "Library shelf", "category": "Study", "kit": "book-stack", "size": [2.0, 2.0, 0.6], "solid": true, "parts": [
+    { "slot": "wood", "name": "Shelf", "options": "wood", "finish": { "material": "oak-solid" } },
+    { "slot": "books", "name": "Books", "options": "pots", "finish": { "material": "clay", "color": "#4d6a66" } }], "price": null }
+}

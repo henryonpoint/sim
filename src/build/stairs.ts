@@ -11,8 +11,8 @@ const RAIL = 0.92;
 
 export const stairFrame = (s: Stair, y: number) => new Matrix4().makeRotationY(s.rotation).setPosition(s.position[0], y, s.position[1]);
 
-/** Steps rise from the south end (+Z) to the north end, closed below. */
-export function buildStair(s: MeshSink, collider: MeshSink, st: Stair, rise: number, railLeft: boolean, railRight: boolean): void {
+/** Steps rise from the south end (+Z) to the north end, closed below unless `over` another flight, which needs the headroom. */
+export function buildStair(s: MeshSink, collider: MeshSink, st: Stair, rise: number, railLeft: boolean, railRight: boolean, over = false): void {
   const n = Math.max(3, Math.round(rise / 0.18));
   const r = rise / n;
   const d = st.run / (n - 1);
@@ -24,9 +24,10 @@ export function buildStair(s: MeshSink, collider: MeshSink, st: Stair, rise: num
   for (let i = 0; i < n - 1; i++) {
     const top = r * (i + 1);
     const z = z0 - d * (i + 0.5);
-    box(s, paint, [0, (top - 0.03) / 2, z], [w - 0.012, top - 0.03, d + 0.001], 0.001, 0);
+    const low = over ? Math.max(0, top - r - 0.14) : 0;
+    box(s, paint, [0, (low + top - 0.03) / 2, z], [w - 0.012, top - 0.03 - low, d + 0.001], 0.001, 0);
     box(s, tread, [0, top - 0.015, z + NOSE / 2], [w + (railLeft || railRight ? 0.03 : 0), 0.03, d + NOSE], 0.008, 0, i * 1.7 + 0.3);
-    box(collider, SOLID, [0, top / 2, z], [w, top, d], 0);
+    box(collider, SOLID, [0, (low + top) / 2, z], [w, top - low, d], 0);
   }
   const slope = Math.atan2(rise - r, st.run);
   for (const [on, side] of [[railLeft, -1], [railRight, 1]] as const) {

@@ -1,4 +1,5 @@
 import type { QualityName } from '../engine/quality';
+import type { Look } from '../live/body';
 
 export interface Settings {
   quality: QualityName | 'auto';
@@ -13,6 +14,8 @@ export interface Settings {
   metric: boolean;
   theme: 'light' | 'dark' | 'auto';
   textScale: number;
+  /** Clothes last tried on in a shop. Left out: what the player came in. */
+  outfit?: Pick<Look, 'top' | 'wears' | 'legs' | 'below'>;
 }
 
 export const DEFAULTS: Settings = {

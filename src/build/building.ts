@@ -11,6 +11,8 @@ import { arcade, colonnade, railing, runsOf, type Edge } from './edges';
 import { buildRoof, flatRoof, leanRoof, slabRoof } from './roof';
 import { isLap, skin } from './skin';
 import { around, box, sweep } from './solids';
+import { SHAFT } from '../model/elevators';
+import { buildShaft, shaftFrame } from './elevator';
 import { buildGuard, buildStair, stairFrame } from './stairs';
 
 type V3 = [number, number, number];
@@ -183,16 +185,18 @@ export function mainCladding(b: Building): Finish {
 const PARTS = ['shell', 'parts', 'outside', 'ceiling', 'tops', 'roof', 'collider', 'blocker', 'lid'] as const;
 
 export function buildBuilding(b: Building): BuiltLevel[] {
-  return b.levels.map((_, i) => buildLevel(b, i));
+  const cladding = mainCladding(b);
+  return b.levels.map((_, i) => buildLevel(b, i, cladding));
 }
 
 /** Everything a floor's picture depends on: itself, the stairs below it, what stands on it, and shared finishes. */
-export function levelKey(b: Building, index: number): string {
+export function levelKey(b: Building, index: number, cladding = mainCladding(b)): string {
   const above = b.levels[index + 1];
-  return JSON.stringify([b.origin, b.rotation, b.roofs, b.foundation, mainCladding(b), b.levels[index], b.levels[index - 1]?.stairs, above && [above.nodes, Object.values(above.walls).map((w) => [w.a, w.b, w.thickness])], index === b.levels.length - 1]);
+  return JSON.stringify([b.origin, b.rotation, b.roofs, b.foundation, cladding, b.elevators, b.levels[index], b.levels[index - 1]?.stairs, above && [above.nodes, Object.values(above.walls).map((w) => [w.a, w.b, w.thickness])], index === b.levels.length - 1]);
 }
 
-export function buildLevel(b: Building, index: number): BuiltLevel {
+/** `cladding` is asked for once by whoever builds many floors: finding it looks at every wall of the building. */
+export function buildLevel(b: Building, index: number, cladding = mainCladding(b)): BuiltLevel {
   const level = b.levels[index]!;
   const world = new Matrix4().makeRotationY(b.rotation).setPosition(...b.origin);
   const outlines = outlineWalls(level);
@@ -204,7 +208,7 @@ export function buildLevel(b: Building, index: number): BuiltLevel {
     id: level.id, ...sinks, doors: [], portals: [], links: [],
     storey: { y0: base + level.elevation - (index ? level.slabThickness / 2 : 0.05), y1: base + top + (index === b.levels.length - 1 ? 0.05 : level.slabThickness / 2), outline: indoors(level, outlines).map((o) => o.map(at)), rooms: [] },
   };
-  PARTS.reduceRight<() => void>((fn, k) => () => sinks[k].within(world, fn), () => fill(b, index, level, outlines, out, world))();
+  PARTS.reduceRight<() => void>((fn, k) => () => sinks[k].within(world, fn), () => fill(b, index, level, outlines, out, world, cladding))();
   return out;
 }
 
@@ -214,14 +218,13 @@ function indoors(level: Level, outlines: Record<string, WallOutline>): Vec2[][] 
   return outlineOf(level, s.rooms.filter((_, i) => !s.outdoor[i]));
 }
 
-function fill(b: Building, index: number, level: Level, outlines: Record<string, WallOutline>, out: BuiltLevel, world: Matrix4): void {
+function fill(b: Building, index: number, level: Level, outlines: Record<string, WallOutline>, out: BuiltLevel, world: Matrix4, cladding: Finish): void {
   const { shell, parts, outside, ceiling, tops, collider, blocker, lid } = out;
   const space = spaces(level, outlines);
   const { rooms, inside, floored } = space;
   const docOf = (room: DetectedRoom) => level.rooms.find((r) => roomHas(room, r.anchor));
   const y = level.elevation;
   const trim = b.roofs[0]?.trim ?? TRIM;
-  const cladding = mainCladding(b);
   const ground = index === 0;
 
   // Open edges first: columns, arches and railings, each corner post drawn once.
@@ -399,8 +402,10 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
   const own = Object.values(level.stairs ?? {});
   const below = Object.values(index ? (b.levels[index - 1]!.stairs ?? {}) : {});
   const last = index === b.levels.length - 1;
-  const up = last ? [] : own.map(cutFor);
-  const down = below.map(cutFor);
+  const lifts = Object.values(b.elevators ?? {});
+  const shafts = b.levels.length > 1 ? lifts.map((e) => cutFor({ position: e.position, rotation: e.rotation, width: e.width - SHAFT, run: e.depth - SHAFT, finishes: {} })) : [];
+  const up = last ? [] : [...own.map(cutFor), ...shafts];
+  const down = index ? [...below.map(cutFor), ...shafts] : [];
   rooms.forEach((room, k) => {
     const f: RoomFinish = docOf(room) ?? {
       anchor: room.center, name: 'Room', floor: { material: 'subfloor' }, ceiling: { material: 'paint', color: '#f4f2ec' },
@@ -458,13 +463,15 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
 
   const near = (p: Vec2, l: Record<string, WallOutline>) => Object.values(l).some((o) => segmentDistance(p, o.a, o.b) < o.wall.thickness / 2 + 0.16);
   const spot = (st: Stair, x: number, z: number): Vec2 => { const v = new Vector3(x, 0, z).applyMatrix4(stairFrame(st, 0)); return [v.x, v.z]; };
+  /** Flights right above each other: the upper one starts where the hole of the lower one does. */
+  const stacked = (p: Stair, q: Stair) => Math.hypot(p.position[0] - q.position[0], p.position[1] - q.position[1]) < 0.6 && Math.cos(p.rotation - q.rotation) > 0.99;
   if (!last) for (const st of own) {
     const rise = b.levels[index + 1]!.elevation - y;
     const foot = new Vector3(st.position[0], 0, st.position[1]).applyMatrix4(world);
     out.links.push({ a: [foot.x, foot.z], b: [foot.x, foot.z], y0: b.origin[1] + y, y1: b.origin[1] + y + rise, thickness: 0, door: null, clear: true, stairs: true });
     const open = (side: number) => !near(spot(st, (side * st.width) / 2, 0), outlines);
     const m = stairFrame(st, y);
-    parts.within(m, () => collider.within(m, () => buildStair(parts, collider, st, rise, open(-1), open(1))));
+    parts.within(m, () => collider.within(m, () => buildStair(parts, collider, st, rise, open(-1), open(1), below.some((q) => stacked(st, q)))));
   }
   for (const st of below) {
     const m = stairFrame(st, y);
@@ -473,6 +480,7 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
     parts.within(m, () => collider.within(m, () => {
       for (const [from, to] of [[[-w, r], [-w, -r]], [[w, r], [w, -r]], [[-w, r], [w, r]]] as [Vec2, Vec2][]) {
         const mid = spot(st, (from[0] + to[0]) / 2, (from[1] + to[1]) / 2);
+        if (from[0] !== to[0] && !last && own.some((q) => stacked(st, q))) continue;
         if (!near(mid, outlines)) buildGuard(parts, collider, st, from, to);
       }
       // The cut edge of the floor.
@@ -482,6 +490,11 @@ function fill(b: Building, index: number, level: Level, outlines: Record<string,
         parts.quad(p, [[a[0], -slab, a[1]], [c[0], -slab, c[1]], [c[0], 0, c[1]], [a[0], 0, a[1]]], n, [[0, 0], [len, 0], [len, slab], [0, slab]]);
       }
     }));
+  }
+
+  if (shafts.length) for (const e of lifts) {
+    const m = shaftFrame(e, y);
+    shell.within(m, () => parts.within(m, () => collider.within(m, () => blocker.within(m, () => buildShaft(out, e, index, level.wallHeight, last ? level.wallHeight : b.levels[index + 1]!.elevation - y)))));
   }
 
   // Roofs: the main one on top, and one of its own where the floor above is smaller.

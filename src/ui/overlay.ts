@@ -2,7 +2,8 @@ import { ITEMS } from '../catalog/items';
 import type { Editor, Hand } from '../edit/editor';
 import type { Pick } from '../edit/state';
 import { length } from '../edit/units';
-import type { Level, Opening, Stair, Vec2 } from '../model/types';
+import { DOORWAY, footprint, fromShaft } from '../model/elevators';
+import type { Level, Opening, Elevator, Stair, Vec2 } from '../model/types';
 import { add, dist, leftOf, outlineWalls, sub, unit } from '../model/walls';
 import { findOpening, project } from '../edit/plan';
 
@@ -96,6 +97,7 @@ export class PlanOverlay {
     if (s.level > 0) for (const o of Object.values(outlineWalls(e.building.levels[s.level - 1]!))) this.line([o.a, o.b], e.floor, 'rgba(35,36,31,0.35)', 1, [5, 4]);
     for (const [, wall] of Object.entries(l.walls)) for (const o of wall.openings) if (o.kind === 'door') this.swing(l, wall.a, wall.b, o, 'rgba(35,36,31,0.5)');
     for (const st of Object.values(l.stairs ?? {})) this.stair(st, 'rgba(35,36,31,0.55)');
+    for (const [id, x] of Object.entries(e.building.elevators ?? {})) if (e.drag?.kind !== 'elevator' || e.drag.id !== id) this.shaft(x, 'rgba(35,36,31,0.6)');
     if (s.tool !== 'furnish' && !e.drag && s.tool !== 'wall' && (e.hand?.into ?? null) === null) this.names();
     if (e.hover && !e.drag) this.outline(e.hover, false);
     if (s.picked) this.outline(s.picked, true);
@@ -172,6 +174,18 @@ export class PlanOverlay {
     this.line([at(-0.14, -hr + 0.32), at(0, -hr + 0.14), at(0.14, -hr + 0.32)], this.editor.floor, color, 1.5);
   }
 
+  /** An elevator: its shaft, a cross, and a bar where the doors are. */
+  private shaft(x: Elevator, color: string): void {
+    const [a, b, c, d] = footprint(x) as [Vec2, Vec2, Vec2, Vec2];
+    this.path([a, b, c, d], this.editor.floor, true);
+    this.c.strokeStyle = color;
+    this.c.lineWidth = 2;
+    this.c.stroke();
+    this.line([a, c], this.editor.floor, color, 1);
+    this.line([b, d], this.editor.floor, color, 1);
+    this.line([fromShaft(x, -DOORWAY[0] / 2, x.depth / 2), fromShaft(x, DOORWAY[0] / 2, x.depth / 2)], this.editor.floor, color, 6);
+  }
+
   private box(item: string, position: readonly number[], rotation: number, params?: Record<string, number>): Vec2[] {
     const spec = ITEMS[item]!;
     const [w, , d] = spec.size as [number, number, number];
@@ -208,6 +222,7 @@ export class PlanOverlay {
     if (p.kind === 'room') { const r = e.rooms[p.id]; if (r) { this.area(r.polygon, e.floor, picked ? 'rgba(47,127,109,0.16)' : 'rgba(255,255,255,0.13)', stroke, picked ? 2.5 : 1.5); if (picked && e.state.tool === 'select') this.grip(r.center); } }
     if (p.kind === 'object') { const o = l.objects[p.id]; if (o && ITEMS[o.item]) this.area(this.box(o.item, o.position, o.rotation, o.params), e.floor, picked ? 'rgba(47,127,109,0.12)' : 'rgba(255,255,255,0.12)', stroke, 2); }
     if (p.kind === 'stair') { const s = l.stairs?.[p.id]; if (s) this.stair(s, picked ? MARK : '#fff'); }
+    if (p.kind === 'elevator') { const x = e.building.elevators?.[p.id]; if (x) this.shaft(x, picked ? MARK : '#fff'); }
   }
 
   /** Four arrows: this can be dragged. */
@@ -321,6 +336,7 @@ export class PlanOverlay {
     }
     if (d?.kind === 'object' && d.at) { const o = l.objects[d.id]!; this.area(this.box(o.item, d.at.position, d.at.rotation, o.params), e.floor, 'rgba(47,127,109,0.12)', MARK, 2); return; }
     if (d?.kind === 'stair') { this.stair(d.at, MARK); return; }
+    if (d?.kind === 'elevator') { this.shaft(d.at, d.why ? BAD : MARK); return; }
     if (e.chain.length && snap) {
       const from = e.chain[e.chain.length - 1]!;
       this.wallDraft(from, snap.point);
@@ -348,6 +364,7 @@ export class PlanOverlay {
       }
     }
     if (s.tool === 'stairs' && e.ghostStair) this.stair(e.ghostStair, e.stairFits ? MARK : BAD);
+    if (s.tool === 'elevator' && e.ghostLift) this.shaft(e.ghostLift.at, e.ghostLift.why ? BAD : MARK);
     if (e.ghostItem?.ok) this.area(this.box(e.ghostItem.item, e.ghostItem.position, e.ghostItem.rotation), e.floor, e.ghostItem.why ? 'rgba(190,70,50,0.16)' : 'rgba(47,127,109,0.1)', e.ghostItem.why ? BAD : MARK, 2);
   }
 }

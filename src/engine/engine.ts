@@ -293,11 +293,13 @@ export class Engine {
   }
 
   indoors = false;
+  /** Dark walls around the player, in stops: the picture is not brightened to make them pale. */
+  shade = 0;
 
   /** The part of the world the sun's shadows have to cover. */
   private readonly lit = new Box3(new Vector3(-20, 0, -20), new Vector3(20, 9, 20));
-  coverSun(x: number, z: number, top: number): void {
-    this.lit.min.set(-x, -0.5, -z);
+  coverSun(x: number, z: number, top: number, low = -0.5): void {
+    this.lit.min.set(-x, low, -z);
     this.lit.max.set(x, top, z);
     this.fitSun();
   }
@@ -390,7 +392,7 @@ export class Engine {
   private wantKey(): number {
     if (!this.indoors) return Math.log2(KEY);
     const day = Math.min(1, this.sky.light.total[1] / 3);
-    return Math.log2(KEY_EVENING + (KEY_INDOORS - KEY_EVENING) * day);
+    return Math.log2(KEY_EVENING + (KEY_INDOORS - KEY_EVENING) * day) - this.shade;
   }
 
   /** Jumps straight to the right exposure, for loading and photos. */

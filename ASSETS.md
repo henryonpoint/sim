@@ -17,7 +17,7 @@ CC0 1.0, read on 2026-12-23 in `LICENSE.ASSETS.md` of https://github.com/makehum
 - `public/assets/people.bin`: bodies shaped from the base mesh by `tools/people/build.py`. Clothes, shoes, eyes' colors and hair are made by that script.
 
 ## Made here
-The neighborhood (street, river, hills, trees, lamps), the homes the game draws and their names, the ready-made rooms, styles, room pictures, television pictures, shower, pan, food and bath foam are made in this project's own code.
+The city (streets, river, hills, trees, lamps), its cars, the buildings the game draws and all shop and building names, shop and office pieces with their pictures, the ready-made rooms, styles, room pictures, television pictures, shower, pan, food and bath foam are made in this project's own code.
 
 ## Other
 - Figtree typeface, SIL Open Font License 1.1 (license file read in the package).

@@ -30,6 +30,7 @@ const TOOLS: { id: Tool; name: string; key: string; d: string }[] = [
   { id: 'door', name: 'Doors', key: 'D', d: 'M5 20h14M7.5 20V4h9v16M13.7 12.3v.1' },
   { id: 'window', name: 'Windows', key: 'N', d: 'M5 4h14v16H5zM12 4v16M5 12h14' },
   { id: 'stairs', name: 'Stairs', key: 'T', d: 'M4 19h4v-4h4v-4h4V7h4' },
+  { id: 'elevator', name: 'Elevator', key: 'E', d: 'M5 3.5h14v17H5zM12 3.5v17M8.500 13.500v-3M7.300 11.500l1.200-1.200 1.200 1.200M15.500 10.500v3M14.300 12.500l1.200 1.200 1.200-1.200' },
   { id: 'furnish', name: 'Furnish', key: 'F', d: 'M5 11V7.5A2.5 2.5 0 017.500 5h9A2.500 2.500 0 0119 7.500V11M3.500 11.500a1.800 1.800 0 013.500 0V14h10v-2.500a1.800 1.800 0 013.500 0V18h-17zM6 18v2M18 18v2' },
   { id: 'paint', name: 'Finishes', key: 'P', d: 'M5 4h12v5H5zM17 6.5h2.5V12H11v3M9.5 15h3v5.5h-3z' },
 ];
@@ -88,6 +89,7 @@ function Hint() {
     wall: touch ? 'Tap to start, tap again for each corner. Tap the last corner to stop.' : 'Click for each corner. Type a length for an exact size. Esc to stop.',
     door: 'Point at a wall and click.', window: 'Point at a wall and click.',
     stairs: touch ? 'Tap inside a room.' : 'Click inside a room. R turns them.',
+    elevator: touch ? 'Tap inside a room. It stops on every floor.' : 'Click inside a room. R turns its doors. It stops on every floor.',
     paint: where === 'style' ? 'Pick a style, then a room.' : 'Pick a finish, then click what it goes on.', furnish: item ? (touch ? 'Tap where it goes.' : 'Click where it goes. R turns it, Shift keeps placing, Alt places freely.') : 'Choose a piece to place, or click one in the plan.',
   };
   return text[tool] ? <p className="hint">{text[tool]}</p> : null;
@@ -198,7 +200,7 @@ function ReadyRooms({ game, metric }: { game: Game; metric: boolean }) {
   );
 }
 
-const SHELVES = ['Living', 'Bedroom', 'Dining', 'Kitchen', 'Bathroom', 'Study', 'Lighting', 'Rugs', 'Decor', 'Outside'];
+const SHELVES = ['Living', 'Bedroom', 'Dining', 'Kitchen', 'Bathroom', 'Study', 'Lighting', 'Rugs', 'Decor', 'Outside', 'Shop'];
 
 function Furnish({ game, metric }: { game: Game; metric: boolean }) {
   const s = useEdit();
@@ -376,12 +378,19 @@ function Inspector({ game, metric }: { game: Game; metric: boolean }) {
     title = 'Stairs';
     turn = 'Turn';
     body = <Size label="Width" value={st.width} metric={metric} onSet={(m) => e.widenStair(p.id, m)} />;
+  } else if (p.kind === 'elevator') {
+    const x = e.building.elevators?.[p.id];
+    if (!x) return null;
+    title = 'Elevator';
+    turn = 'Turn';
+    body = <><Fact name="Stops" value={`${e.building.levels.length} floors`} /><Size label="Width" value={x.width} metric={metric} onSet={(m) => e.sizeLift(p.id, { width: m })} /><Size label="Depth" value={x.depth} metric={metric} onSet={(m) => e.sizeLift(p.id, { depth: m })} /></>;
   } else if (p.kind === 'object') {
     const o = l.objects[p.id];
     if (!o) return null;
     title = game.itemName(o.item);
     turn = 'Turn';
-    body = <><Parts key={p.id} game={game} id={p.id} item={o.item} finishes={o.finishes ?? {}} /><button className="quiet" onClick={() => e.duplicate()}>Make a copy</button></>;
+    const says = o.text ?? ITEMS[o.item]?.text;
+    body = <>{says !== undefined && <label className="size"><span>Says</span><input key={p.id + says} defaultValue={says} maxLength={24} onBlur={(x) => { const text = x.target.value.trim(); if (text && text !== says) e.letter(p.id, text); }} onKeyDown={(x) => { if (x.key === 'Enter') x.currentTarget.blur(); }} /></label>}<Parts key={p.id} game={game} id={p.id} item={o.item} finishes={o.finishes ?? {}} /><button className="quiet" onClick={() => e.duplicate()}>Make a copy</button></>;
   }
   return (
     <aside className="card side inspect" aria-label={title}>
@@ -406,6 +415,9 @@ function Floors({ game, metric }: { game: Game; metric: boolean }) {
   const e = game.editor;
   const b = e.building;
   const [open, setOpen] = useState(false);
+  const [times, setTimes] = useState(1);
+  const here = useRef<HTMLButtonElement>(null);
+  useEffect(() => { here.current?.scrollIntoView({ block: 'nearest' }); }, [s.level, b.levels.length]);
   const roof = b.roofs.find((r) => !r.low);
   const lean = b.roofs.find((r) => r.low);
   const main = (label: string, fn: (r: Roof) => void) => e.editBuilding(label, (x) => { for (const r of x.roofs) if (!r.low) fn(r); });
@@ -422,7 +434,13 @@ function Floors({ game, metric }: { game: Game; metric: boolean }) {
     <section ref={card} className="card floors" aria-label="Floors">
       <div className="stack">
         <button className="add" onClick={() => e.addFloor()}>Add a floor</button>
-        {b.levels.map((l, i) => <button key={l.id} aria-pressed={s.level === i} onClick={() => e.setLevel(i)}>{name(i)}</button>).reverse()}
+        {b.levels.map((l, i) => <button key={l.id} ref={s.level === i ? here : undefined} aria-pressed={s.level === i} onClick={() => e.setLevel(i)}>{name(i)}</button>).reverse()}
+      </div>
+      <div className="repeat">
+        <button className="quiet" onClick={() => e.repeatFloor(times)}>Repeat this floor</button>
+        <button className="quiet" aria-label="Fewer copies" disabled={times < 2} onClick={() => setTimes(times - 1)}>−</button>
+        <output aria-label="Copies">{times}×</output>
+        <button className="quiet" aria-label="More copies" disabled={times > 23} onClick={() => setTimes(times + 1)}>+</button>
       </div>
       <div className="pair">
         <button className="quiet" aria-pressed={s.tilted} onClick={() => e.setTilt(!s.tilted)}>{s.tilted ? 'Flat view' : 'Angled view'}</button>
