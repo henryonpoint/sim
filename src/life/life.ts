@@ -20,7 +20,7 @@ const LEVELS: Record<QualityName, { people: number; cars: number; bodies: number
   high: { people: 58, cars: 22, bodies: 7, close: 13, range: 100 },
   ultra: { people: 64, cars: 22, bodies: 9, close: 16, range: 110 },
 };
-const [MOST_PEOPLE, MOST_CARS, MOST_PARKED, MOST_BENCHES] = [40, 22, 110, 110];
+const [MOST_PEOPLE, MOST_CARS, MOST_PARKED, MOST_BENCHES] = [64, 22, 110, 110];
 /** Cars the player has driven that are kept about. */
 const MOST_OWN = 4;
 

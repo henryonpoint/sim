@@ -158,15 +158,16 @@ With a brownstone open: up to 386 draw calls from the street. Shops: up to 351. 
 - Driving takes about 0.3 ms per frame on the build machine for traffic, people and physics together (99% of frames under 1.5 ms).
 - `node tools/play-drive.cjs` plays all of this.
 
-## Done: new people
-Asked for by the owner: "stylized cartoon people that look amazing". The old ones mixed real proportions with cartoon faces, which looked goofy.
-- True cartoon characters: big round heads, large bright eyes, button noses, compact bodies, chunky hands and sneakers.
-- Seven hairstyles, four tops (tee, sweater, hoodie, jacket), three bottoms and new color palettes; ten outfits on the street.
-- Everything is modelled by our own script, so new hair and clothes are cheap to add.
+## Done: the people of So Fashion, and looser movement
+Asked for by the owner: "a bit more organic ... more people that look nice, maybe a little more cartoony ... the characters from So Fashion".
+- 24 people with their own face, hair and clothes, taken from the owner's other game So Fashion (all made in code there). `tools/people/fashion` takes them apart into heads and outfits on one skeleton, `pack.mjs` packs them; after the first 24 they come again in other colors.
+- Any head goes with any outfit. The shirt button at the top right lets you choose who you are and what you wear; the person turns round to be looked at. The choice is kept.
+- Movement is on springs: soft starts, a little overshoot, weight shifting from leg to leg, leaning into bends, hair and hems that trail behind, blinking. Four ways of walking and standing, one per person.
+- Close by they are drawn in full (about 18,000 triangles), further off as a simple figure (about 4,200); up to 64 are out at the busiest hour, 46 on medium.
 
 ## Next
 1. Traffic lights, a garage for more cars, driving over the bridge.
-2. Choosing and changing your own person; people who live in particular homes.
+2. People who live in particular homes; designing a face of your own (now you choose one of 24).
 3. Driveways, paths and planting by hand.
 4. Curved walls, turning stairs.
 5. Buildings from a description (needs a decision about an AI service).
@@ -185,6 +186,7 @@ Asked for by the owner: "stylized cartoon people that look amazing". The old one
 - Only some of the 8 looks were judged from inside.
 - A room with stairs in it, or one that wraps around another, cannot be dragged as a whole; it says why.
 - Where kitchen counters or bathroom fixtures fill the shared wall, a dropped room gets a door to the garden instead of to its neighbor.
+- People: from afar, tight curls become one soft mass and small prints get coarse. A long knitted dress shows its inside at a full run. Everyone has the same height within a few percent; there are no children or old bodies, only grey hair.
 - Nobody undresses: people bathe and shower in their clothes. Only cars make a sound.
 - Older pieces without recolorable parts (armchair, coffee table, bookcase) keep their color when a style is applied.
 - The cottage front is still flat; the new porches and roofs are used only in the villa and the modern home. There are no bays or curved walls.
