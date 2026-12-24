@@ -52,7 +52,7 @@ export interface Person {
   stuck: number;
 }
 
-const SKINS = ['#f4cbab', '#ecb48c', '#dea077', '#c98a5c', '#a96d42', '#87522f', '#693f27', '#f1c09b'];
+const SKINS = ['#efb48c', '#e8a67c', '#dc986c', '#c98a5c', '#a96d42', '#87522f', '#693f27', '#f0bb98'];
 const HAIRS = ['#2e1d17', '#452b1b', '#643c26', '#8a552d', '#b87a3a', '#dcae5c', '#241d20', '#a4482a', '#c9c2b8', '#3a241b', '#74492a', '#c98f4a', '#7a4d72', '#3f6f86'];
 const DARK = ['#2e1d17', '#241d20', '#3a241b', '#452b1b', '#643c26'];
 const EYES = ['#3f8f6c', '#4379ae', '#7a4c28', '#5a3a24', '#8a6430'];

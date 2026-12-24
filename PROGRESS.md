@@ -61,7 +61,7 @@ Measuring light adds calls while it runs; it is paced by the time it takes. One 
 ## Done (Phase 2, in progress): a game you can play
 Asked for by the owner: faster, more cartoony, third person, doors that connect rooms, more than a building tool, natural people.
 - Third person by default, camera behind the player, kept out of walls. V or the person button switches, the wheel moves it closer or back.
-- A person with real proportions, a natural walk and run, sitting and lying (`src/live/body.ts`). Bodies, faces, clothes and hair are separate parts that can be mixed and recolored; only the player wears one so far.
+- A person with real proportions, a natural walk and run, sitting and lying (`src/live/body.ts`). Bodies, faces, clothes and hair are separate parts that can be mixed and recolored; since replaced, see "new people".
 - Faces are drawn as cartoons on purpose (big eyes, button nose, round cheeks, a smile, chunky hair), not modelled on real ones: the owner found the realistic faces weird. They blink, and the mouth opens to talk.
 - Walking is twice as fast (3.1 m/s, running 6.2).
 - Doors open as you walk up and close behind you. An open door never blocks.
@@ -158,6 +158,12 @@ With a brownstone open: up to 386 draw calls from the street. Shops: up to 351. 
 - Driving takes about 0.3 ms per frame on the build machine for traffic, people and physics together (99% of frames under 1.5 ms).
 - `node tools/play-drive.cjs` plays all of this.
 
+## Done: new people
+Asked for by the owner: "stylized cartoon people that look amazing". The old ones mixed real proportions with cartoon faces, which looked goofy.
+- True cartoon characters: big round heads, large bright eyes, button noses, compact bodies, chunky hands and sneakers.
+- Seven hairstyles, four tops (tee, sweater, hoodie, jacket), three bottoms and new color palettes; ten outfits on the street.
+- Everything is modelled by our own script, so new hair and clothes are cheap to add.
+
 ## Next
 1. Traffic lights, a garage for more cars, driving over the bridge.
 2. Choosing and changing your own person; people who live in particular homes.
@@ -197,7 +203,7 @@ With a brownstone open: up to 386 draw calls from the street. Shops: up to 351. 
 - Frame rate has never been measured on a real graphics card. The build machine draws in software.
 - WebGPU was checked at low quality only. High was looked at on WebGL 2 only. Medium was looked at on WebGL 2. Ultra is unchecked.
 - Evenings outside are too dark: at 8 PM the player and the yard can hardly be seen beside the bright windows.
-- The new people and flat materials have only been looked at on WebGL 2, not WebGPU, and not on a phone or a real graphics card.
+- The new people have been looked at on software WebGL 2 and WebGPU, not on a phone or a real graphics card.
 - Clothes are fitted to one build per body. Hems can open slightly in extreme poses.
 
 ## Decisions

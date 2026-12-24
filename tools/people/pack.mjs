@@ -7,7 +7,7 @@ const OUT = path.resolve(import.meta.dirname, '../../public/assets/people.bin');
 const src = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 await S.ready;
 /** Triangles kept up close and far away. */
-const KEEP = (k) => (k.startsWith('hair') ? (/long|bob/.test(k) ? [5200, 560] : [4200, 460]) : k === 'head' ? [4200, 620] : k === 'face' ? [5600, 900] : k === 'hands' || k === 'arms' ? [3000, 260] : k === 'shoes' ? [2600, 300] : k === 'legs' || k === 'shins' ? [1100, 160] : k === 'top:jacket' || k === 'top:hoodie' ? [5400, 620] : k.startsWith('top') ? [4200, 560] : [2600, 380]);
+const KEEP = (k) => (k.startsWith('hair') ? (/long|bob/.test(k) ? [5200, 560] : [4200, 460]) : k === 'head' ? [4200, 620] : k === 'face' ? [5600, 900] : k === 'hands' || k === 'arms' ? [3000, 260] : k === 'shoes' ? [2600, 300] : k === 'legs' || k === 'shins' ? [1100, 160] : k === 'top:jacket' || k === 'top:hoodie' ? [5400, 620] : k.startsWith('top') ? [4200, 560] : [2600, 560]);
 const chunks = [];
 let size = 0;
 const put = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength); const at = size; chunks.push(b); const pad = (4 - (b.length % 4)) % 4; if (pad) chunks.push(Buffer.alloc(pad)); size += b.length + pad; return [at, a.length]; };
