@@ -59,6 +59,13 @@ input[type='range'] { width: 100%; height: 22px; accent-color: var(--accent); cu
 .panel header { display: flex; justify-content: space-between; align-items: center; }
 .panel h3 { font-size: 1.1em; font-weight: 600; }
 .text { color: var(--accent); font-weight: 560; padding: 4px 0; justify-self: start; }
+.you-tabs { display: flex; gap: 6px; }
+.you-tabs button { padding: 6px 12px; border-radius: 999px; }
+.you-tabs button[aria-pressed='true'] { background: var(--accent); color: #fff; }
+.you-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.you-grid button { aspect-ratio: 1; border-radius: 12px; background-size: 800% auto; box-shadow: inset 0 0 0 1px #0001; transition: transform 0.12s; }
+.you-grid button:hover { transform: scale(1.05); }
+.you-grid button[aria-pressed='true'] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .row { display: grid; gap: 4px; }
 .row-top { display: flex; justify-content: space-between; }
 select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--paper-solid); }

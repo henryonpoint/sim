@@ -245,7 +245,7 @@ export class Life {
       const seen = !p.off && d < level.range && this.view.intersectsSphere(ballAt(p));
       if (!seen) { if (f.body) this.undress(f); continue; }
       const tall = p.look.tall ?? 1;
-      const hip = this.crowd.hips[p.look.body === 'man' ? 0 : 1]! * tall;
+      const hip = this.crowd.hip * tall;
       list.push({ p, f, d, y: p.y + (BENCH.seat + 0.085 - hip - p.y) * f.low });
     }
     list.sort((a, b) => a.d - b.d);
@@ -347,7 +347,7 @@ export class Life {
     if (!s) return;
     if ((s.left -= dt) < 0 || s.who.off || (s.who.hail <= 0 && s.who.state !== 'dodge')) return this.hush();
     const f = this.figures[s.who.id]!;
-    const p = this.v.set(s.who.x, (s.who.look.body === 'man' ? 1.84 : 1.8) * (s.who.look.tall ?? 1) - 0.42 * Math.max(0, f.low), s.who.z).applyMatrix4(this.group.matrixWorld).project(camera);
+    const p = this.v.set(s.who.x, 1.94 * (s.who.look.tall ?? 1) - 0.42 * Math.max(0, f.low), s.who.z).applyMatrix4(this.group.matrixWorld).project(camera);
     const [w, h] = [innerWidth, innerHeight];
     const [px, py] = [((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h];
     const on = p.z < 1 && px > -40 && px < w + 40;

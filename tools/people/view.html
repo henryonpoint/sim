@@ -5,16 +5,10 @@ const r = new T.WebGPURenderer({ forceWebGL: true, antialias: true }); await r.i
 const s = new T.Scene(); s.background = new T.Color('#a9c4cf'); s.add(new T.HemisphereLight('#e4eeff', '#b7a892', 2.1)); const d = new T.DirectionalLight('#fff1dc', 1.9); d.position.set(-3, 5, -5); s.add(d);
 const f = new T.Mesh(new T.PlaneGeometry(30, 30).rotateX(-Math.PI / 2), new T.MeshLambertNodeMaterial({ color: '#8fae78' })); s.add(f);
 await loadPeople();
-const M = { body: 'man', skin: '#dba27c', hair: '#5a3623', hairdo: 'swept', eyes: '#4f8f6e', top: '#3f7f8c', wears: 'tee', legs: '#3b4d6b', below: 'jeans', shoes: '#d9704f' }, W = { ...M, body: 'woman' };
-const L = [M,
-  { ...W, skin: '#f2cdb0', hair: '#8f3f25', hairdo: 'long', eyes: '#4b8a7a', top: '#e3b04b', below: 'skirt', legs: '#5d6fa3', shoes: '#efe4cd' },
-  { ...M, skin: '#83522f', hair: '#1d1a1c', hairdo: 'curly', eyes: '#6b4a2e', top: '#d9704f', wears: 'hoodie', legs: '#6b5b4b', shoes: '#efe4cd' },
-  { ...W, skin: '#a56c45', hair: '#2a1c16', hairdo: 'bun', eyes: '#6b4a2e', top: '#c9738d', wears: 'sweater', shoes: '#4d9a86' },
-  { ...M, skin: '#f0c3a0', hair: '#d2a65a', hairdo: 'crop', eyes: '#5a7fa8', top: '#7b9e6b', wears: 'jacket', legs: '#c7b48e', below: 'shorts', shoes: '#3b4d6b' },
-  { ...W, skin: '#e9b48f', hair: '#2a1c16', hairdo: 'bob', eyes: '#6b4a2e', top: '#5d6fa3', wears: 'jacket', legs: '#2f3542', shoes: '#b9553f' },
-  { ...W, skin: '#c68a5f', hair: '#7d4f2b', hairdo: 'pony', eyes: '#4f8f6e', top: '#4d9a86', wears: 'hoodie', legs: '#8a7a5f', below: 'shorts', shoes: '#e9e4da' },
-  { ...W, skin: '#5f3a24', hair: '#1d1a1c', hairdo: 'curly', eyes: '#6b4a2e', top: '#efe4cd', legs: '#7b4b52', shoes: '#d9b45a' }];
+const { CAST } = await import('/src/live/manners.ts'); const L = CAST.map((who) => ({ who, outfit: who }));
 const c = new T.PerspectiveCamera(32, innerWidth / innerHeight, 0.05, 50); c.layers.enableAll(); for (const l of [d]) l.layers.enableAll();
-window.show = async (o) => { const all = L.map((l, i) => { if (o.only && !o.only.includes(i)) return null; const b = new Body(l); b.act = o.acts?.[i] ?? 'none'; for (let k = 0; k < 90; k++) b.update(1 / 30, o.speeds?.[i] ?? 0); const n = o.only ? o.only.indexOf(i) : i; b.stand((n - ((o.only?.length ?? L.length) - 1) / 2) * -(o.gap ?? 0.85), b.act === 'sit' ? b.eyes - 0.42 : 0, 0, o.yaws?.[n] ?? o.yaw ?? 0); s.add(b.group); if (o.far) b.far = true; return b; }); c.fov = o.fov ?? 32; c.updateProjectionMatrix(); c.position.set(...o.from); c.lookAt(...o.to); c.updateMatrixWorld(); await r.renderAsync(s, c); await r.renderAsync(s, c); all.forEach((b) => b?.dispose()); return r.info.render.triangles; };
+window.show = async (o) => { const all = L.map((l, i) => { if (o.only && !o.only.includes(i)) return null; const b = new Body(l); b.act = o.acts?.[i] ?? 'none'; b.time = o.time ?? 4; for (let k = 0; k < 90; k++) b.update(1 / 30, o.speeds?.[i] ?? 0); const n = o.only ? o.only.indexOf(i) : i; for (const [count, speed, turn] of o.then?.[n] ?? []) for (let k = 0; k < count; k++) { b.group.rotation.y += (turn ?? 0) / 60; b.update(1 / 60, speed); }
+ b.stand((n - ((o.only?.length ?? L.length) - 1) / 2) * -(o.gap ?? 0.85), b.act === 'sit' ? b.eyes - 0.42 : 0, 0, o.yaws?.[n] ?? o.yaw ?? 0); s.add(b.group); if (o.far) b.far = true; return b; }); c.fov = o.fov ?? 32; c.updateProjectionMatrix(); c.position.set(...o.from); c.lookAt(...o.to); c.updateMatrixWorld(); await r.renderAsync(s, c); await r.renderAsync(s, c); all.forEach((b) => b?.dispose()); return r.info.render.triangles; };
+window.count = L.length; if (location.search === '?plain') { s.remove(f); s.background.set('#dfe7e4'); }
 window.ready = 1;
 </script>

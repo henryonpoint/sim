@@ -1,4 +1,5 @@
-import type { Look } from '../live/body';
+import type { Look } from '../live/figure';
+import { CAST, stride } from '../live/manners';
 import { gapTo, SIZES, type InTheWay, type Someone, type Turns } from './traffic';
 import { CURB, facing, footing, HALF_WALK, HALF_ZEBRA, yawOf, type Drive, type Walk, type Ways } from './ways';
 import { AVENUES, STREETS } from '../model/city';
@@ -52,28 +53,15 @@ export interface Person {
   stuck: number;
 }
 
-const SKINS = ['#efb48c', '#e8a67c', '#dc986c', '#c98a5c', '#a96d42', '#87522f', '#693f27', '#f0bb98'];
-const HAIRS = ['#2e1d17', '#452b1b', '#643c26', '#8a552d', '#b87a3a', '#dcae5c', '#241d20', '#a4482a', '#c9c2b8', '#3a241b', '#74492a', '#c98f4a', '#7a4d72', '#3f6f86'];
-const DARK = ['#2e1d17', '#241d20', '#3a241b', '#452b1b', '#643c26'];
-const EYES = ['#3f8f6c', '#4379ae', '#7a4c28', '#5a3a24', '#8a6430'];
-const TOPS = ['#2f8a96', '#e0663f', '#eab13c', '#6fa35c', '#d6678a', '#4f68ad', '#f3e8d2', '#a4568a', '#3ba38a', '#c74a3a', '#8b7cc4', '#f2b795'];
-const LEGS = ['#35507c', '#2c3344', '#74604a', '#a08a62', '#4a6654', '#8a4c58', '#d3bd90', '#5a74a4'];
-const SHOES = ['#f0ebe0', '#3d3230', '#cc5638', '#3f7288', '#e5b748', '#d6678a'];
-/** Every way people are dressed. Few, so that a crowd takes few draws; the colors do the rest. */
-export const OUTFITS: Pick<Look, 'body' | 'hairdo' | 'wears' | 'below'>[] = [
-  { body: 'woman', hairdo: 'long', wears: 'tee', below: 'skirt' }, { body: 'man', hairdo: 'swept', wears: 'hoodie', below: 'jeans' },
-  { body: 'woman', hairdo: 'bun', wears: 'sweater', below: 'jeans' }, { body: 'man', hairdo: 'curly', wears: 'tee', below: 'shorts' },
-  { body: 'woman', hairdo: 'curly', wears: 'jacket', below: 'jeans' }, { body: 'man', hairdo: 'crop', wears: 'jacket', below: 'jeans' },
-  { body: 'woman', hairdo: 'bob', wears: 'sweater', below: 'skirt' }, { body: 'man', hairdo: 'curly', wears: 'hoodie', below: 'jeans' },
-  { body: 'woman', hairdo: 'pony', wears: 'hoodie', below: 'shorts' }, { body: 'man', hairdo: 'crop', wears: 'sweater', below: 'jeans' },
-];
+const TOPS = ['#5fb7c4', '#f08a5d', '#f7c548', '#8cc084', '#ef8fb0', '#6d83d6', '#fff3e0', '#b48cd9', '#5cc4a5', '#e0605a', '#8f7be8', '#ffb59e'];
+const BOTTOMS = ['#3a4e70', '#2f2b3d', '#8a705a', '#cdb58a', '#5f8068', '#a85c70', '#efe2c8', '#6f97cf'];
+const SHOES = ['#ffffff', '#4a3a3a', '#e0705a', '#5f9fc0', '#f7c548', '#ef8fb0'];
+/** Everybody of the cast in their own clothes first; after that they come again in other colors. */
 export function dressUp(i: number, rnd: () => number): Look {
   const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)]!;
-  const top = pick(TOPS);
-  const skin = pick(SKINS);
-  // Deeper skin mostly goes with dark hair and brown eyes.
-  const deep = SKINS.indexOf(skin) >= 3 && SKINS.indexOf(skin) <= 6;
-  return { ...OUTFITS[i % OUTFITS.length]!, skin, hair: pick(deep ? DARK : HAIRS), eyes: pick(deep ? EYES.slice(2) : EYES), top, legs: pick(LEGS.filter((c) => c !== top)), shoes: pick(SHOES), tall: 0.93 + rnd() * 0.15 };
+  const who = CAST[i % CAST.length]!;
+  const paint = { top: pick(TOPS), bottom: pick(BOTTOMS), shoes: pick(SHOES), coat: pick(TOPS) };
+  return { who, outfit: who, ...(i < CAST.length ? {} : { paint }), tall: 0.95 + rnd() * 0.11 };
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -445,7 +433,7 @@ export class Walkers {
     return false;
   }
   /** Moves the legs along with the ground, so that feet do not slide. */
-  private pace(p: Person, moved: number): void { p.phase += moved * (p.look.below === 'skirt' ? STRIDE.skirt : STRIDE.plain)[p.look.body] / (p.look.tall ?? 1); }
+  private pace(p: Person, moved: number): void { p.phase += moved * stride(p.look.who, PACE) / (p.look.tall ?? 1); }
 
   private stroll(p: Person, dt: number, env: Surroundings, far: number): void {
     const [d, start] = this.way(p);
@@ -550,12 +538,8 @@ export class Walkers {
   private dirFrom(k: Walk, node: number): Vec2 { return k.a === node ? k.dir : [-k.dir[0], -k.dir[1]]; }
 }
 
-/** How far the stride moves on for every meter walked, by body: taken from the way `Body` walks at an easy pace. */
+/** An easy walk, in meters a second. */
 export const PACE = 1.4;
-const swing = 0.26 + PACE * 0.085;
-const stride = (leg: number, k: number) => Math.PI / (4 * Math.sin(swing * k) * leg);
-const LEG = { man: 0.8, woman: 0.727 };
-const STRIDE = { plain: { man: stride(LEG.man, 1), woman: stride(LEG.woman, 1) }, skirt: { man: stride(LEG.man, 0.75), woman: stride(LEG.woman, 0.75) } };
 
 /** More people by day, a few at night. */
 export function busy(hour: number): number {

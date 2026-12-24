@@ -1,53 +1,60 @@
-// Lightens the parts made by toon.py and packs them into one small file. usage: node pack.mjs PEOPLE.json
+// Lightens the people made by fashion/bake.cjs and packs them into one small file, with their painted faces beside it. usage: node pack.mjs OUT.json
 import fs from 'node:fs';
 import path from 'node:path';
-import { MeshoptSimplifier as S } from 'meshoptimizer';
+import { MeshoptEncoder as E, MeshoptSimplifier as S } from 'meshoptimizer';
 
-const OUT = path.resolve(import.meta.dirname, '../../public/assets/people.bin');
+const TO = path.resolve(import.meta.dirname, '../../public/assets');
 const src = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-await S.ready;
+await S.ready; await E.ready;
 /** Triangles kept up close and far away. */
-const KEEP = (k) => (k.startsWith('hair') ? (/long|bob/.test(k) ? [5200, 560] : [4200, 460]) : k === 'head' ? [4200, 620] : k === 'face' ? [5600, 900] : k === 'hands' || k === 'arms' ? [3000, 260] : k === 'shoes' ? [2600, 300] : k === 'legs' || k === 'shins' ? [1100, 160] : k === 'top:jacket' || k === 'top:hoodie' ? [5400, 620] : k.startsWith('top') ? [4200, 560] : [2600, 560]);
+const KEEP = { heads: [8600, 1500], outfits: [9800, 1200] };
+const STRIDE = 28;
 const chunks = [];
 let size = 0;
-const put = (a) => { const b = Buffer.from(a.buffer, a.byteOffset, a.byteLength); const at = size; chunks.push(b); const pad = (4 - (b.length % 4)) % 4; if (pad) chunks.push(Buffer.alloc(pad)); size += b.length + pad; return [at, a.length]; };
-const head = { slots: src.slots, joints: src.jointNames, people: {} };
-let near = 0;
-for (const [name, p] of Object.entries(src.people)) {
-  const parts = {};
-  for (const [k, m] of Object.entries(p.parts)) {
-    const n = m.c.length;
-    const pos = new Float32Array(m.v);
-    const attr = new Float32Array(n * 5);
-    for (let i = 0; i < n; i++) { attr.set([m.n[i * 3], m.n[i * 3 + 1], m.n[i * 3 + 2], m.c[i], m.s[i]], i * 5); }
-    /** Each shape by itself, with a share of the triangles that goes with its size. */
-    const shapes = new Map();
-    for (let i = 0; i < m.t.length; i += 3) { const k = m.k[m.t[i]]; if (!shapes.has(k)) shapes.set(k, []); shapes.get(k).push(m.t[i], m.t[i + 1], m.t[i + 2]); }
-    const share = [...shapes.values()].map((t) => (t.length / 3) ** 0.8);
-    const all = share.reduce((a, b) => a + b, 0);
-    const cut = (want, error, flags) => [...shapes.values()].flatMap((t, i) => {
-      const n = Math.round((want * share[i]) / all) * 3;
-      return t.length <= n ? t : [...S.simplifyWithAttributes(new Uint32Array(t), pos, 3, attr, 5, [0.35, 0.35, 0.35, 3, 0.25], null, n, error, flags)[0]];
+const put = (b) => { const at = size; chunks.push(Buffer.from(b)); const pad = (4 - (b.length % 4)) % 4; if (pad) chunks.push(Buffer.alloc(pad)); size += b.length + pad; return [at, b.length]; };
+const doc = { joints: src.joints, at: src.at, cols: src.cols, cell: src.cell, face: src.face, legs: src.legs, body: src.body, people: src.people, heads: {}, outfits: {} };
+for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(src[kind])) {
+  const n = m.v.length / 3;
+  const pos = new Float32Array(m.v);
+  const attr = new Float32Array(n * 8);
+  for (let i = 0; i < n; i++) attr.set([m.n[i * 3], m.n[i * 3 + 1], m.n[i * 3 + 2], m.c[i * 4], m.c[i * 4 + 1], m.c[i * 4 + 2], m.c[i * 4 + 3], m.e[i * 2] / 6], i * 8);
+  /** Each shape by itself, with a share of the triangles that goes with its size. */
+  const shapes = new Map();
+  for (let i = 0; i < m.t.length; i += 3) { const k = m.k[m.t[i]]; if (!shapes.has(k)) shapes.set(k, []); shapes.get(k).push(m.t[i], m.t[i + 1], m.t[i + 2]); }
+  // The size on the body counts as well as the detail it was made with.
+  const area = (t) => { let s = 0; for (let i = 0; i < t.length; i += 3) { const [a, b, c] = [t[i] * 3, t[i + 1] * 3, t[i + 2] * 3]; const u = [0, 1, 2].map((q) => m.v[b + q] - m.v[a + q]); const w = [0, 1, 2].map((q) => m.v[c + q] - m.v[a + q]); s += Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2; } return s; };
+  const all = [...shapes.values()];
+  const cut = (want, near) => {
+    const share = all.map((t) => (t.length / 3) ** 0.6 * (area(t) + 0.0004) ** 0.4);
+    const sum = share.reduce((a, b) => a + b, 0);
+    return all.flatMap((t, i) => {
+      const n = Math.max(near ? (kind === 'outfits' ? 90 : 12) : 4, Math.round((want * share[i]) / sum)) * 3;
+      if (t.length <= n) return t;
+      const flags = near ? [] : ['Prune'];
+      return [...S.simplifyWithAttributes(new Uint32Array(t), pos, 3, attr, 8, [0.3, 0.3, 0.3, 3, 3, 3, 0.35, 0.2], null, n, near ? 0.02 : 0.4, flags)[0]];
     });
-    const lods = [cut(KEEP(k)[0], 0.05, []), cut(KEEP(k)[1], 0.25, ['Prune'])];
-    const map = new Map();
-    const index = lods.map((l) => Uint16Array.from(l, (i) => { if (!map.has(i)) map.set(i, map.size); return map.get(i); }));
-    const c = map.size;
-    const [P, N, J, W, C] = [new Int16Array(c * 3), new Int8Array(c * 3), new Uint8Array(c * 4), new Uint8Array(c * 4), new Uint8Array(c * 3)];
-    for (const [i, o] of map) {
-      for (let q = 0; q < 3; q++) { P[o * 3 + q] = Math.round(m.v[i * 3 + q] * 15000); N[o * 3 + q] = Math.round(m.n[i * 3 + q] * 127); }
-      let left = 255;
-      for (let q = 3; q >= 0; q--) { J[o * 4 + q] = m.j[i * 4 + q]; W[o * 4 + q] = q ? Math.round(m.w[i * 4 + q] * 255) : left; left -= W[o * 4 + q]; }
-      C[o * 3] = m.c[i]; C[o * 3 + 1] = Math.round(Math.min(1.99, m.s[i]) * 127); C[o * 3 + 2] = Math.round(Math.min(1, m.b[i]) * 255);
-    }
-    parts[k] = { p: put(P), n: put(N), j: put(J), w: put(W), c: put(C), near: put(index[0]), far: put(index[1]) };
-    if (name === 'man') { near += lods[0].length / 3; console.log(k, c, lods.map((l) => l.length / 3).join(' ')); }
+  };
+  const lods = [cut(KEEP[kind][0], true), cut(KEEP[kind][1], false)];
+  const [map, c] = E.reorderMesh(new Uint32Array(lods.flat()), true, true);
+  const b = Buffer.alloc(c * STRIDE);
+  for (let i = 0; i < n; i++) {
+    if (!(map[i] < c)) continue;
+    const o = map[i] * STRIDE;
+    for (let q = 0; q < 3; q++) { b.writeInt16LE(Math.round(m.v[i * 3 + q] * 15000), o + q * 2); b.writeInt8(Math.round(Math.max(-1, Math.min(1, m.n[i * 3 + q])) * 127), o + 8 + q); }
+    let left = 255;
+    for (let q = 3; q >= 0; q--) { b[o + 12 + q] = m.j[i * 4 + q]; const w = q ? Math.round(m.w[i * 4 + q] * 255) : left; b[o + 16 + q] = w; left -= w; }
+    for (let q = 0; q < 3; q++) b[o + 20 + q] = m.c[i * 4 + q];
+    b[o + 23] = Math.round(Math.min(2, m.c[i * 4 + 3]) * 127.5);
+    b.writeInt16LE(Math.round(m.e[i * 2] * 250), o + 24); b.writeInt16LE(Math.round(m.e[i * 2 + 1] * 30000), o + 26);
   }
-  head.people[name] = { joints: p.joints, height: p.height, parts };
+  const index = lods.map((l) => Uint32Array.from(l, (i) => map[i]));
+  doc[kind][id] = { n: c, v: put(E.encodeVertexBuffer(b, c, STRIDE)), near: [index[0].length, ...put(E.encodeIndexBuffer(new Uint8Array(index[0].buffer), index[0].length, 4))], far: [index[1].length, ...put(E.encodeIndexBuffer(new Uint8Array(index[1].buffer), index[1].length, 4))] };
+  if (process.env.SAY) console.log(kind, id, c, lods.map((l) => l.length / 3).join(' '));
 }
-const json = Buffer.from(JSON.stringify(head));
+const json = Buffer.from(JSON.stringify(doc));
 const lead = Buffer.alloc(4 + Math.ceil(json.length / 4) * 4, 32);
 lead.writeUInt32LE(lead.length - 4, 0);
 json.copy(lead, 4);
-fs.writeFileSync(OUT, Buffer.concat([lead, ...chunks]));
-console.log((fs.statSync(OUT).size / 1024).toFixed(0), 'KB');
+fs.writeFileSync(path.join(TO, 'people.bin'), Buffer.concat([lead, ...chunks]));
+fs.writeFileSync(path.join(TO, 'faces.webp'), Buffer.from(src.faces.split(',')[1], 'base64'));
+for (const f of ['people.bin', 'faces.webp']) console.log(f, (fs.statSync(path.join(TO, f)).size / 1024).toFixed(0), 'KB');

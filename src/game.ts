@@ -13,8 +13,8 @@ import { Start, Unreachable } from './engine/start';
 import { Controls } from './live/controls';
 import { Player } from './live/player';
 import { Shade } from './live/shade';
-import { Body, loadPeople } from './live/body';
-import { Deeds, type Outfit } from './live/deeds';
+import { Body, loadPeople, type Look } from './live/body';
+import { Deeds } from './live/deeds';
 import { Life } from './life/life';
 import type { Lift } from './live/elevator';
 import { hue } from './world/facade';
@@ -195,7 +195,7 @@ export class Game {
     const street = this.hood.open({ ...this.home, changed: this.written || Date.now(), doc: this.lot, made: this.untouched }, !this.query.has('template'));
     street.then(() => this.hood.begin(4), () => {});
     await loadPeople();
-    this.me = new Body({ body: 'man', skin: '#e0a47c', hair: '#523220', hairdo: 'swept', eyes: '#3f8f6c', top: '#2f8a96', wears: 'hoodie', legs: '#35507c', below: 'jeans', shoes: '#f0ebe0', ...useUi.getState().settings.outfit });
+    this.me = new Body(useUi.getState().settings.me ?? { who: 'max', outfit: 'max', paint: { top: '#3fa7b5' } });
     engine.scene.add(this.me.group, this.shade.mesh);
     this.deeds = new Deeds(engine.scene, this.player);
     // The first capture after a change also draws the sun's shadows, which need the whole house.
@@ -212,7 +212,7 @@ export class Game {
     await step(0.55, 'Moving the furniture in');
     this.furnishings = new Furnishings(engine, this.bus, this.player);
     this.furnishings.onDeed = (id, place, yaw, part) => this.deeds.begin(id, place, yaw, useUi.getState().settings.third, part);
-    this.deeds.onDress = (outfit) => { useUi.getState().setting({ outfit }); this.dressUp(outfit); };
+    this.deeds.onDress = ({ outfit, paint }) => this.become({ who: this.me.look.who, outfit, paint });
     await this.furnishings.sync(this.house.near(this.lot), (f) => ui.set({ progress: 0.55 + f * 0.2 }));
 
     await step(0.75, 'Growing the garden');
@@ -1127,10 +1127,12 @@ export class Game {
   private readonly shade = new Shade();
   private inSun = false;
   private sunLook = 0;
-  /** Puts the player in other clothes. */
-  private dressUp(outfit: Outfit): void {
+  get look(): Look { return this.me.look; }
+  /** Makes the player somebody else, or puts them in other clothes. */
+  become(look: Look): void {
     const old = this.me;
-    this.me = new Body({ ...old.look, ...outfit });
+    useUi.getState().setting({ me: look });
+    this.me = new Body(look);
     this.engine.scene.add(this.me.group);
     old.dispose();
   }
@@ -1140,10 +1142,13 @@ export class Game {
     me.visible = !this.building && !this.wheel.car && (player.outside || this.mapping);
     this.shade.mesh.visible = me.visible && !player.rest;
     if (!me.visible) return;
-    // On light settings the simpler figure takes over a few steps from the camera, where the difference cannot be seen.
-    me.far = isLight(this.engine.quality) && this.engine.camera.position.distanceTo(player.feet) > 3.2;
     me.act = player.rest ? player.rest.act ?? (player.rest.pitch > 0.2 ? 'lie' : 'sit') : 'none';
     const at = player.rest ? player.rest.position : player.feet;
+    // While choosing who to be, the person turns around to be looked at.
+    if (useUi.getState().panel === 'you' && !player.rest && Math.hypot(player.velocity.x, player.velocity.z) < 0.2) {
+      const to = player.yaw + Math.PI - 0.35;
+      player.facing += Math.atan2(Math.sin(to - player.facing), Math.cos(to - player.facing)) * (1 - Math.exp(-dt * 7));
+    }
     me.update(dt, player.rest ? 0 : Math.hypot(player.velocity.x, player.velocity.z), !player.grounded);
     me.stand(at.x, player.rest ? (me.act === 'bathe' ? at.y : player.rest.floor ?? at.y) : player.ground, at.z, player.rest ? player.rest.yaw : player.facing);
     const sun = this.engine.sunFrom;

@@ -12,7 +12,7 @@ CC0, confirmed on 2026-12-23 at https://polyhaven.com/license: "Our assets are a
 Rejected: mid_century_lounge_chair, a recognizable designer piece.
 
 ## Made here
-The people: bodies, faces, hair, clothes and shoes are modelled from simple shapes by `tools/people/toon.py` and packed by `tools/people/pack.mjs` (`public/assets/people.bin`). No outside model is used.
+The people: the 24 characters, their hair, faces and clothes come from the project owner's own game So Fashion, where they are made entirely by code. `tools/people/fashion` takes them apart, `tools/people/pack.mjs` packs them (`public/assets/people.bin`, `faces.webp`, `portraits.webp`). No outside model is used.
 
 The city (streets, river, hills, trees, lamps), its cars, the buildings the game draws and all shop and building names, shop and office pieces with their pictures, the ready-made rooms, styles, room pictures, television pictures, shower, pan, food and bath foam are made in this project's own code.
 

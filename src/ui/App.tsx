@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GAME_NAME } from '../config';
 import type { Game } from '../game';
+import { CAST } from '../live/manners';
 import { DEFAULTS } from '../storage/settings';
 import { useEdit } from '../edit/state';
 import { BuildMode, Homes, TopBar } from './Build';
@@ -25,6 +26,7 @@ const Icon = ({ d, fill }: { d: string; fill?: boolean }) => (
 const PLAY = 'M8 5.5v13l10.5-6.5z';
 const PAUSE = 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z';
 const SLIDERS = 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4';
+const SHIRT = 'M8 4 3.5 7l2 4L8 10v10h8V10l2.5 1 2-4L16 4c-.8 1.6-2.2 2.4-4 2.4S8.8 5.6 8 4Z';
 const PERSON = 'M12 4.2a3 3 0 1 0 0 6 3 3 0 0 0 0-6M5.5 20c0-4 2.8-6.5 6.5-6.5s6.5 2.5 6.5 6.5';
 const KEYS = 'M3.5 7h17v10h-17zM7 10.5h.01M10.3 10.5h.01M13.6 10.5h.01M17 10.5h.01M8 14h8';
 
@@ -69,9 +71,11 @@ export function App({ game }: { game: Game }) {
           <nav className="corner">
             {!building && !s.map && <IconButton label={s.drive ? (s.settings.third ? 'Look over the hood' : 'See the car from behind') : s.settings.third ? 'Look through your own eyes' : 'See yourself from behind'} on={s.settings.third} onClick={() => game.toggleView()}><Icon d={PERSON} /></IconButton>}
             {!s.touch && <IconButton label="Controls" on={s.panel === 'keys'} onClick={() => s.set({ panel: s.panel === 'keys' ? 'none' : 'keys' })}><Icon d={KEYS} /></IconButton>}
+            {!building && !s.map && <IconButton label="Choose who you are" on={s.panel === 'you'} onClick={() => { s.set({ panel: s.panel === 'you' ? 'none' : 'you' }); if (!s.drive) s.setting({ third: true }); }}><Icon d={SHIRT} /></IconButton>}
             <IconButton label="Settings" on={s.panel === 'settings'} onClick={() => s.set({ panel: s.panel === 'settings' ? 'none' : 'settings' })}><Icon d={SLIDERS} /></IconButton>
           </nav>
           {s.panel === 'settings' && <SettingsPanel />}
+          {s.panel === 'you' && <YouPanel game={game} />}
           {s.panel === 'keys' && (building ? <BuildKeys /> : s.drive ? <Keys keys={DRIVE_KEYS} /> : <KeysPanel />)}
           {!building && !s.map && s.touch && <Stick game={game} />}
         </>
@@ -126,6 +130,27 @@ function Time({ game }: { game: Game }) {
 
 function Row({ label, value, children }: { label: string; value?: string; children: ReactNode }) {
   return <label className="row"><span className="row-top"><span>{label}</span>{value && <span className="faint">{value}</span>}</span>{children}</label>;
+}
+
+/** Pick a face, then clothes. Everything fits everybody. */
+function YouPanel({ game }: { game: Game }) {
+  const { settings, set } = useUi();
+  const [tab, setTab] = useState<'face' | 'clothes'>('face');
+  const me = settings.me ?? game.look;
+  const now = tab === 'face' ? me.who : me.outfit;
+  return (
+    <aside className="card panel you" aria-label="You">
+      <header><h3>You</h3><button className="text" onClick={() => set({ panel: 'none' })}>Done</button></header>
+      <div className="you-tabs">{(['face', 'clothes'] as const).map((k) => <button key={k} className="text" aria-pressed={tab === k} onClick={() => setTab(k)}>{k === 'face' ? 'Person' : 'Clothes'}</button>)}</div>
+      <div className="you-grid">
+        {CAST.map((id, i) => {
+          const at = i + (tab === 'face' ? 0 : CAST.length);
+          return <button key={id} aria-label={`${tab === 'face' ? 'Person' : 'Outfit'} ${i + 1}`} aria-pressed={now === id} style={{ backgroundImage: `url(${import.meta.env.BASE_URL}assets/portraits.webp)`, backgroundPosition: `${((at % 8) / 7) * 100}% ${(Math.floor(at / 8) / (CAST.length / 4 - 1)) * 100}%` }}
+            onClick={() => game.become(tab === 'face' ? { ...me, who: id } : { ...me, outfit: id, paint: undefined })} />;
+        })}
+      </div>
+    </aside>
+  );
 }
 
 function SettingsPanel() {

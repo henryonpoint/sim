@@ -29,7 +29,7 @@ interface UiState {
   locked: boolean;
   hidden: boolean;
   overlay: boolean;
-  panel: 'none' | 'settings' | 'keys' | 'homes' | 'car';
+  panel: 'none' | 'settings' | 'keys' | 'homes' | 'car' | 'you';
   hour: number;
   speed: number;
   room: string;

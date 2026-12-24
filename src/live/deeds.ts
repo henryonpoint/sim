@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { PEOPLE_LAYER } from '../engine/engine';
 import t from '../engine/tsl';
 import type { Act, Body, Look } from './body';
+import { CAST } from './manners';
 import type { Player } from './player';
 
 /** What can be carried in a hand and finished off. */
@@ -13,12 +14,8 @@ const DRINKS = new Set<Food>(['coffee', 'juice']);
 const DISHES = new Set<Food>(['bowl', 'popcorn']);
 
 /** Things to put on in a clothes shop. */
-export type Outfit = Pick<Look, 'top' | 'wears' | 'legs' | 'below'>;
-export const OUTFITS: Outfit[] = [
-  { top: '#e0663f', wears: 'jacket', legs: '#2c3344', below: 'jeans' }, { top: '#eab13c', wears: 'tee', legs: '#4a6654', below: 'shorts' }, { top: '#4f68ad', wears: 'hoodie', legs: '#74604a', below: 'jeans' },
-  { top: '#6fa35c', wears: 'jacket', legs: '#d3bd90', below: 'shorts' }, { top: '#d6678a', wears: 'tee', legs: '#35507c', below: 'jeans' }, { top: '#f3e8d2', wears: 'sweater', legs: '#4a6654', below: 'jeans' },
-  { top: '#c74a3a', wears: 'hoodie', legs: '#2c3344', below: 'shorts' }, { top: '#2f8a96', wears: 'hoodie', legs: '#35507c', below: 'jeans' },
-];
+export type Outfit = Pick<Look, 'outfit' | 'paint'>;
+export const OUTFITS: Outfit[] = CAST.map((outfit) => ({ outfit }));
 
 /**
  * Things to do at home and in town. A piece of furniture names its deed in the catalog; this

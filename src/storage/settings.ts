@@ -16,7 +16,8 @@ export interface Settings {
   theme: 'light' | 'dark' | 'auto';
   textScale: number;
   /** Clothes last tried on in a shop. Left out: what the player came in. */
-  outfit?: Pick<Look, 'top' | 'wears' | 'legs' | 'below'>;
+  /** Who the player is, and what they wear. */
+  me?: Look;
 }
 
 export const DEFAULTS: Settings = {
