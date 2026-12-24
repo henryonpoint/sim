@@ -173,7 +173,22 @@ Asked for by the owner: "stylized cartoon people that look amazing". The old one
 - Cars more than 42 m away are drawn as simple shapes and trees more than about 120 m away as two balls on a stick. That pays for the larger city.
 - `tools/play-town.cjs` visits five lots that stand askew; `tools/play-drive.cjs` drives all of Willow Lane.
 
-@@TABLE@@
+| Medium quality, busiest of 8 directions, all passes counted, the cottage open | draw calls | triangles | before: draw calls | triangles |
+| --- | --- | --- | --- | --- |
+| Maple Street | 105 | 416,000 | 104 | 768,000 |
+| Elm Street | 113 | 461,000 | 102 | 685,000 |
+| Main Street | 116 | 485,000 | 108 | 785,000 |
+| Grand Street | 116 | 488,000 | 118 | 832,000 |
+| Corner of West Avenue and Main Street | 115 | 465,000 | 118 | 871,000 |
+| Willow Lane | 122 | 532,000 | | |
+| River Walk | 119 | 569,000 | | |
+| Park Crescent | 115 | 588,000 | | |
+| The park | 115 | 509,000 | | |
+| Acorn Court | 125 | 628,000 | | |
+| Map of the whole city | 101 | 483,000 | 112 | 351,000 |
+
+The numbers move with the people and cars that happen to be about. Memory on the graphics side: 231 MB, before 236 MB.
+
 ## Next
 1. Traffic lights, a garage for more cars, driving over the bridge.
 2. Choosing and changing your own person; people who live in particular homes.
