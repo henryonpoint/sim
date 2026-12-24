@@ -1,13 +1,14 @@
 import { SKINS } from './architect';
 import { uid } from '../edit/plan';
-import { SITES, type Zone } from '../model/city';
+import { type Zone } from '../model/city';
 import { drawnFrom, drawnId, emptyTown, growTown, siteOf, type Plot, type TownDoc } from '../model/town';
 import type { Vec2 } from '../model/types';
 import type { HomeEntry, HomeStorage } from '../storage/homes';
 import { Crew } from './crew';
 import type { Outline } from './outline';
 
-export const TOWN = 'city';
+/** The shelf the city is kept on. Earlier versions had their own, see `HomeStorage`. */
+export const TOWN = 'metro';
 
 /** What can be put on a plot. */
 export type Pick = { home: string } | { template: string } | { surprise: true };
@@ -75,10 +76,8 @@ export class Neighborhood {
     }
   }
 
-  /** A number for every plot. Consecutive ones look different from each other. */
-  private fill(plots: Plot[]): void {
-    for (const p of plots) { const { zone, street } = siteOf(p); this.assign(p, zone, SITES.filter((s) => s.street === street).findIndex((s) => s.id === p.id)); }
-  }
+  /** A number for every plot, picked so that neighbors differ. */
+  private fill(plots: Plot[]): void { for (const p of plots) { const { zone, seed } = siteOf(p); this.assign(p, zone, seed); } }
   private assign(p: Plot, zone: Zone, seed: number): void { p.home = drawnId(zone, seed, uid('')); p.name = undefined; }
 
   /** A first city: the player's other homes, the ready-made ones, and the rest drawn for the occasion. */

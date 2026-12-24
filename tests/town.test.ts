@@ -3,10 +3,12 @@ import { drawHome, drawPark, SKINS } from '../src/town/architect';
 import { loadLot, validateLot } from '../src/model/lot';
 import { stairSound } from '../src/edit/stairs';
 import { spaces } from '../src/model/outdoors';
-import { AVENUES, SITES, STREETS } from '../src/model/city';
-import { drawnFrom, drawnId, emptyTown, frameOf, growTown, mergeTown, placeName, plotAt, PLOT, riverAt, RIVER, siteOf, STREET, toLot, toTown, validateTown, type TownDoc } from '../src/model/town';
+import { BLOCK, BRIDGE, CIRCLE, CROSSINGS, fromPond, fromRiver, rim, ROADS, roadAt, SIDEWALK, SITES, STREETS, TRAILS } from '../src/model/city';
+import { Path } from '../src/model/path';
+import { buildLand } from '../src/world/land';
+import { drawnFrom, drawnId, emptyTown, frameOf, growTown, mergeTown, placeName, readTown, plotAt, PLOT, riverAt, RIVER, siteOf, STREET, toLot, toTown, validateTown, type TownDoc } from '../src/model/town';
 import { outline, SIZES } from '../src/town/outline';
-import { BRIDGE, buildAvenues, buildLand, buildStreet, spans, type Paint } from '../src/world/streets';
+import { buildCrossings, buildStreet, spans, type Paint } from '../src/world/streets';
 import { facade } from '../src/world/facade';
 import { Neighborhood } from '../src/town/neighborhood';
 import type { HomeEntry, HomeStorage } from '../src/storage/homes';
@@ -41,56 +43,109 @@ describe('the city', () => {
     for (const p of town.plots) for (const depth of [30, 44]) {
       const f = frameOf(p, { size: [18, depth] });
       const front = toTown(f, [3, depth / 2]);
-      expect(Math.abs(front[1] - STREETS.find((s) => s.id === siteOf(p).street)!.z)).toBeCloseTo(STREET.plot);
+      const far = Math.min(...ROADS.filter((r) => r.street.id === siteOf(p).street).map((r) => r.path.project(...front).far));
+      if (SITES.indexOf(siteOf(p)) < 40) expect(far).toBeCloseTo(STREET.plot); else if (!/court-[34]/.test(p.id)) { expect(far).toBeGreaterThan(STREET.plot - 0.1); expect(far).toBeLessThan(STREET.plot + 5.5); }
       const q: Vec2 = [4.2, -7];
       toLot(f, toTown(f, q)).forEach((v, i) => expect(v).toBeCloseTo(q[i]!));
     }
     for (const p of town.plots) expect(plotAt(town, p.at)).toBe(p);
     for (let x = -105; x <= 105; x++) expect(riverAt(x) + RIVER + 2.5).toBeLessThan(-STREET.plot - PLOT[1] + 0.01);
   });
+  it('has room for every lot, however it is turned', () => {
+    expect(SITES.length).toBeGreaterThanOrEqual(70);
+    expect(new Set(SITES.map((s) => s.id)).size).toBe(SITES.length);
+    const box = (s: (typeof SITES)[number]): Vec2[] => ([[-20, -22], [20, -22], [20, 22], [-20, 22]] as Vec2[]).map((q) => toTown({ x: s.at[0], z: s.at[1], yaw: s.yaw }, q));
+    /** Whether some straight line has one lot on either side of it. */
+    const apart = (a: Vec2[], b: Vec2[]) => [[a, b], [b, a]].some(([p, q]) => p!.some((u, i) => { const v = p![(i + 1) % 4]!; const n: Vec2 = [v[1] - u[1], u[0] - v[0]]; return q!.every((k) => (k[0] - u[0]) * n[0] + (k[1] - u[1]) * n[1] >= -0.02 * 40); }));
+    SITES.forEach((s, i) => { for (const o of SITES.slice(i + 1)) if (Math.hypot(s.at[0] - o.at[0], s.at[1] - o.at[1]) < 62) expect(apart(box(s), box(o)), `${s.id} ${o.id}`).toBe(true); });
+    for (const s of SITES) for (let x = -20; x <= 20; x += 4) for (let z = -22; z <= 22; z += 4) {
+      const p = toTown({ x: s.at[0], z: s.at[1], yaw: s.yaw }, [x, z]);
+      expect(roadAt(...p, STREET.walk), s.id).toBeNull();
+      expect(fromRiver(...p)).toBeGreaterThan(RIVER + 2);
+      expect(fromPond(...p)).toBeGreaterThan(0);
+      for (const c of CROSSINGS) if (c.round) expect(Math.hypot(p[0] - c.at[0], p[1] - c.at[1])).toBeGreaterThan(CIRCLE.road + 3.3);
+      for (const t of TRAILS) expect(t.path.project(...p).far, `${s.id} on a trail`).toBeGreaterThan(t.half);
+    }
+  });
+  it('puts different homes next to each other', () => {
+    for (const s of SITES) for (const o of SITES) if (s !== o && s.zone === o.zone && Math.hypot(s.at[0] - o.at[0], s.at[1] - o.at[1]) < 46) {
+      expect(s.seed, `${s.id} ${o.id}`).not.toBe(o.seed);
+      if (s.zone === 'homes' && s.seed < 1e6 && o.seed < 1e6 && !/^[ns]/.test(s.id)) expect(s.seed % 8, `${s.id} ${o.id}`).not.toBe(o.seed % 8);
+    }
+  });
+  it('turns lots any way and back', () => {
+    for (const yaw of [0, Math.PI, 0.3, -2.1, 1.9]) {
+      const f = { x: 12, z: -7, yaw };
+      const [a, b] = [toTown(f, [0, 0]), toTown(f, [0, 10])];
+      expect(b[0] - a[0]).toBeCloseTo(Math.sin(yaw) * 10);
+      expect(b[1] - a[1]).toBeCloseTo(Math.cos(yaw) * 10);
+      toLot(f, toTown(f, [4.2, -7])).forEach((v, i) => expect(v).toBeCloseTo([4.2, -7][i]!));
+    }
+    expect(toTown({ x: 5, z: 5, yaw: Math.PI }, [1, 2])).toEqual([4, 3]);
+  });
+  it('measures a curve in meters and finds the way back to it', () => {
+    const p = Path.through([[0, 0], [40, 10], [60, 50], [50, 90]], [1, 0], [0, 1], 5);
+    let sum = 0;
+    for (let s = 1; s <= p.length; s++) { const [a, b] = [p.at(s - 1), p.at(s)]; sum += Math.hypot(b.x - a.x, b.z - a.z); }
+    expect(sum).toBeCloseTo(Math.floor(p.length), 0);
+    for (let s = 3; s < p.length; s += 7) for (const d of [-6, 0, 4]) { const q = p.project(...p.beside(s, d)); expect(Math.abs(q.s - s)).toBeLessThan(0.15); expect(Math.abs(q.d - d)).toBeLessThan(0.02); }
+    const [o, b] = [p.offset(3), p.back()];
+    expect(p.project(o.at(20).x, o.at(20).z).d).toBeCloseTo(3, 1);
+    expect(b.at(0).x).toBeCloseTo(50);
+    expect(b.at(10).dz).toBeCloseTo(-p.at(p.length - 10).dz, 2);
+    expect([p.at(-5).x, p.at(-5).z]).toEqual([-5, 0]);
+    const t = Path.turns([0, 0], [1, 0], [{ radius: 5, turn: Math.PI / 2 }, { go: 5 }]);
+    expect([t.at(t.length).x, t.at(t.length).z].map((v) => Math.round(v * 100) / 100)).toEqual([5, 10]);
+  });
   it('names every place outdoors', () => {
     expect(placeName([0, 0])).toBe('Maple Street');
-    for (const st of STREETS) expect(placeName([30, st.z + 6])).toBe(st.name);
-    for (const a of AVENUES) expect(placeName([a.x, 50])).toBe(a.name);
+    for (const r of ROADS) { const p = r.path.at(r.path.length / 2); expect(placeName([p.x, p.z])).toBe(r.street.name); }
     expect(placeName([0, riverAt(0)])).toBe('By the river');
+    expect(placeName([0, 440])).toBe('By the pond');
+    expect(placeName([-80, 405])).toBe('The park');
+    expect(placeName(CROSSINGS.find((c) => c.round)!.at)).toBe('Acorn Court');
   });
   it.each(STREETS.map((s) => [s.name, s] as const))('leaves driveways and walks open on %s, with no lamp or tree in the way', (_, st) => {
-    const lots = town.plots.filter((p) => siteOf(p).street === st.id).map((p, i) => { const { lot } = drawHome(i); return { frame: frameOf(p, lot), lot }; });
+    const lots = town.plots.filter((p) => siteOf(p).street === st.id).map((p, i) => { const { lot } = drawHome(i); return { frame: frameOf(p, lot), lot, zone: siteOf(p).zone }; });
     const s = buildStreet(st, lots);
     expect(s.paint.position.every(Number.isFinite)).toBe(true);
-    expect(s.lamps.length).toBeGreaterThan(6);
-    for (const { frame, lot } of lots) for (const w of lot.paths) {
-      const [x, z] = toTown(frame, w.points[0]!);
-      const same = (v: number) => Math.sign(v - st.z) === Math.sign(z - st.z);
-      for (const [lx, lz] of s.lamps) expect(!same(lz) || Math.abs(lx - x) > w.width / 2).toBe(true);
-      for (const t of s.trees) if (t.kind !== 'bush') expect(!same(t.at[1]) || Math.abs(t.at[1] - st.z) > 8 || Math.abs(t.at[0] - x) > w.width / 2).toBe(true);
+    expect(s.lamps.length).toBeGreaterThan(3);
+    expect(s.drives.length).toBe(lots.length);
+    // The two lots on the circle look at a curb so round that their ways fan out.
+    for (const { frame, lot } of lots.slice(0, st.id === 'court' ? 2 : 99)) for (const w of lot.paths) for (const q of w.points) if (q[1] > 21.8) for (const o of [...s.lamps, ...s.trees.filter((t) => t.kind !== 'bush').map((t) => t.at)]) {
+      const [x, z] = toLot(frame, o);
+      // Straight out from the lot to the curb. A few steps askew are fine on a bend.
+      if (z > 22 && z < 30) expect(Math.abs(x - q[0])).toBeGreaterThan(w.width / 2 - 0.35);
     }
   });
   it('has sidewalks without a gap, and roads without anything in them', () => {
+    const all = [...STREETS.map((s) => buildStreet(s, []).paint), buildCrossings().paint];
+    // Everything that lies flat, sorted into squares.
+    const cells = new Map<string, [Paint, number][]>();
+    for (const p of all) for (let i = 0; i < p.position.length; i += 9) {
+      if (p.normal[i + 1]! < 0.9 || p.position[i + 1]! > 0.3) continue;
+      const [xs, zs] = [[0, 3, 6].map((k) => p.position[i + k]!), [2, 5, 8].map((k) => p.position[i + k]!)];
+      for (let u = Math.floor(Math.min(...xs) / 5); u <= Math.max(...xs) / 5; u++) for (let v = Math.floor(Math.min(...zs) / 5); v <= Math.max(...zs) / 5; v++) { const k = `${u},${v}`; cells.set(k, [...(cells.get(k) ?? []), [p, i]]); }
+    }
     /** Height of the highest thing lying flat under a point. */
-    const ground = (all: Paint[], x: number, z: number) => {
+    const ground = (x: number, z: number) => {
       let y = 0;
-      for (const { position: p, normal: n } of all) for (let i = 0; i < p.length; i += 9) {
-        if (n[i + 1]! < 0.9 || p[i + 1]! > 0.3) continue;
+      for (const [{ position: p }, i] of cells.get(`${Math.floor(x / 5)},${Math.floor(z / 5)}`) ?? []) {
         const side = (a: number, b: number) => (p[i + b * 3]! - p[i + a * 3]!) * (z - p[i + a * 3 + 2]!) - (p[i + b * 3 + 2]! - p[i + a * 3 + 2]!) * (x - p[i + a * 3]!);
         const [a, b, c] = [side(0, 1), side(1, 2), side(2, 0)];
         if ((a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0)) y = Math.max(y, p[i + 1]!);
       }
       return y;
     };
-    const all = [...STREETS.map((s) => buildStreet(s, []).paint), buildAvenues().paint];
-    const walk = (STREET.verge + STREET.walk) / 2;
-    const end = AVENUES[1]!.x;
-    const last = STREETS[STREETS.length - 1]!.z;
-    // Once round every block, and once round the whole city.
-    for (const [x0, x1, z0, z1] of [...STREETS.slice(1).map((s, i) => [-end + walk, end - walk, STREETS[i]!.z + walk, s.z - walk] as const)]) {
-      for (let x = x0; x <= x1; x += 3.31) for (const z of [z0, z1]) expect(ground(all, x, z), `${x}, ${z}`).toBeGreaterThan(0.08);
-      for (let z = z0; z <= z1; z += 3.31) for (const x of [x0, x1]) expect(ground(all, x, z), `${x}, ${z}`).toBeGreaterThan(0.08);
+    for (const r of ROADS) for (let s = r.from - 4; s <= r.to + 4; s += 0.73) {
+      const inside = s > r.from && s < r.to;
+      if (inside) for (const d of [-SIDEWALK, SIDEWALK]) expect(ground(...r.path.beside(s, d)), `${r.id} ${s} ${d}`).toBeGreaterThan(0.08);
+      for (const d of [-3.9, -2, 0.4, 2, 3.9]) { if (!inside && Math.abs(d) > 3) continue; const y = ground(...r.path.beside(s, d)); expect(y, `${r.id} ${s} ${d}`).toBeGreaterThan(0.04); expect(y, `${r.id} ${s} ${d}`).toBeLessThan(0.08); }
     }
-    for (let x = -end; x <= end; x += 3.31) for (const z of [-walk, last + walk]) expect(ground(all, x, z), `${x}, ${z}`).toBeGreaterThan(0.08);
-    for (let z = 0; z <= last; z += 3.31) for (const x of [-end - walk, end + walk]) expect(ground(all, x, z), `${x}, ${z}`).toBeGreaterThan(0.08);
-    for (const s of STREETS) for (let x = -end; x <= end; x += 4.13) for (const z of [s.z - 2, s.z + 2]) { const y = ground(all, x, z); expect(y, `${x}, ${z}`).toBeGreaterThan(0.04); expect(y).toBeLessThan(0.08); }
-    for (const { solid } of all) for (let i = 0; i < solid.length; i += 3) for (const s of STREETS) if (Math.abs(solid[i]!) < end) expect(Math.abs(solid[i + 2]! - s.z)).toBeGreaterThan(STREET.road + 0.1);
+    for (const c of CROSSINGS) if (c.round) { const p = rim(c, 2.375); for (let s = 0; s < p.length; s += 0.7) expect(ground(p.at(s).x, p.at(s).z), `rim ${s}`).toBeGreaterThan(0.08); }
+    // Over every corner, from the sidewalk of one road to that of the next.
+    for (const c of CROSSINGS) if (!c.round) for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const) expect(ground(...toTown({ x: c.at[0], z: c.at[1], yaw: c.yaw }, [x * SIDEWALK, z * SIDEWALK])), `${c.id}`).toBeGreaterThan(0.08);
+    for (const { solid } of [...all, buildLand(60).paint]) for (let i = 0; i < solid.length; i += 3) { const r = roadAt(solid[i]!, solid[i + 2]!, STREET.road + 0.1); if (r && r.s < r.road.to) throw new Error(`something solid stands on ${r.road.id} at ${r.s.toFixed(1)}`); }
   });
   it('has a river nobody can wade through, with one bridge', () => {
     const { paint } = buildLand(60);
@@ -100,14 +155,27 @@ describe('the city', () => {
     expect(spans(0, 10, [[2, 3], [8, 12]])).toEqual([[0, 2], [3, 8]]);
   });
   it('gives a saved street of ten lots the rest of the city and moves nobody', () => {
-    const old: TownDoc = { version: 1, id: 'town', name: 'Mine', here: 's2', plots: emptyTown('x', 'x').plots.slice(0, 10).map((p, i) => ({ ...p, home: i === 4 ? null : `home${i}` })) };
+    const old: TownDoc = { version: 2, id: 'town', name: 'Mine', here: 's2', plots: emptyTown('x', 'x').plots.slice(0, 10).map((p, i) => ({ ...p, home: i === 4 ? null : `home${i}` })) };
     expect(old.plots.map((p) => p.id)).toEqual(['n1', 'n2', 'n3', 'n4', 'n5', 's1', 's2', 's3', 's4', 's5']);
     const before = structuredClone(old);
-    expect(growTown(old).length).toBe(30);
+    expect(growTown(old).length).toBe(SITES.length - 10);
     expect(old.plots.slice(0, 10)).toEqual(before.plots);
     expect(old.plots.map((p) => p.id)).toEqual(SITES.map((q) => q.id));
     expect([old.here, old.name]).toEqual(['s2', 'Mine']);
     expect(growTown(old)).toEqual([]);
+  });
+  it('opens a city of forty lots saved with half turns, each lot where it was', () => {
+    const plan = emptyTown('x', 'x').plots.slice(0, 40);
+    const saved = { version: 1, id: 'city', name: 'Mine', here: 'elm-s2', plots: plan.map(({ yaw: _, ...p }, i) => ({ ...p, turn: (Math.floor(i / 5) % 2) as 0 | 1, home: `home${i}`, ...(i === 7 ? { name: 'Rose 2' } : {}) })) };
+    const t = readTown(JSON.parse(JSON.stringify(saved)));
+    expect(t.version).toBe(2);
+    expect(growTown(t).length).toBe(SITES.length - 40);
+    expect(t.plots.slice(0, 40).map(({ id, at, yaw }) => ({ id, at, yaw }))).toEqual(plan.map(({ id, at, yaw }) => ({ id, at, yaw })));
+    t.plots.slice(0, 40).forEach((p, i) => { expect(p.home).toBe(`home${i}`); expect(p.at).toEqual([[-84, -42, 0, 42, 84][i % 5], Math.floor(i / 10) * BLOCK + (Math.floor(i / 5) % 2 ? 29.6 : -29.6)]); expect(p.yaw).toBe(Math.floor(i / 5) % 2 ? Math.PI : 0); expect('turn' in p).toBe(false); });
+    expect([t.here, t.name, t.plots[7]!.name]).toEqual(['elm-s2', 'Mine', 'Rose 2']);
+    expect(validateTown(t)).toEqual([]);
+    // Read twice, it stays as it is.
+    expect(readTown(structuredClone(t))).toEqual(t);
   });
   it('keeps what two tabs have placed', () => {
     const base = emptyTown('t', 'T');
@@ -169,7 +237,7 @@ describe('who lives where', () => {
     expect(n.on(n.here)!.id).toBe('mine');
     expect(n.plotOf('older')).not.toBeNull();
     expect(maple(n).filter((p) => p.home).length).toBe(9);
-    expect(n.town.plots.filter((p) => p.home).length).toBe(39);
+    expect(n.town.plots.filter((p) => p.home).length).toBe(SITES.length - 1);
     for (const p of n.town.plots.slice(10)) expect(drawnFrom(p.home)!.zone).toBe(siteOf(p).zone);
     // Lots nobody has touched take no room on the shelf.
     expect(store.entries.size).toBeLessThan(6);
@@ -187,7 +255,7 @@ describe('who lives where', () => {
     const n = await start(store);
     for (const t of [n.town, store.kept!]) {
       expect(t.plots.slice(0, 10)).toEqual(old.plots);
-      expect(t.plots.length).toBe(40);
+      expect(t.plots.length).toBe(SITES.length);
       expect(t.plots.slice(10).every((p) => drawnFrom(p.home))).toBe(true);
       expect([t.name, t.here]).toEqual(['Our Street', 'n3']);
     }

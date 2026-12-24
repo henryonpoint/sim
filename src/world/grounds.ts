@@ -8,9 +8,9 @@ import species from '../content/plants.json';
 import { inView, type Engine } from '../engine/engine';
 import t from '../engine/tsl';
 import { contains, segmentDistance } from '../model/rooms';
-import { EDGE } from '../model/city';
 import { PLOT, toLot, type Frame } from '../model/town';
 import type { LotDoc, Vec2 } from '../model/types';
+import { GROUND, GROUND_MID } from './land';
 import { Lawn, lawnGround } from './lawn';
 import { buildSite, dug } from './site';
 import { lightTree, type TreeShape } from './tree';
@@ -22,7 +22,7 @@ const SPECIES = species as Record<string, Species>;
 
 /** The lot around the buildings: ground, lawn, planting, walks and fences. */
 export class Grounds {
-  private readonly far = new PlaneGeometry(1000, 1000).rotateX(-Math.PI / 2);
+  private readonly far = new PlaneGeometry(2400, 2400).rotateX(-Math.PI / 2);
   private siteKey = '';
   private readonly siteGroup = new Group();
   private siteSolid: BufferGeometry[] = [];
@@ -47,7 +47,7 @@ export class Grounds {
 
     engine.scene.add(this.siteGroup);
 
-    const ground = this.ground = new Mesh(new PlaneGeometry(860, 960, 60, 66).rotateX(-Math.PI / 2), this.groundMaterial());
+    const ground = this.ground = new Mesh(new PlaneGeometry(...GROUND, 70, 88).rotateX(-Math.PI / 2), this.groundMaterial());
     ground.receiveShadow = true;
     inView(ground);
     // For bounced light the lawn is calmer in color: eyes balance out the green it would throw on the ceiling.
@@ -76,8 +76,9 @@ export class Grounds {
   private ground!: Mesh;
   /** The grass reaches to the hills on every side of the city, not of the open lot. */
   settle(frame: Frame): void {
-    const [x, z] = toLot(frame, [0, (EDGE.north + EDGE.south) / 2]);
+    const [x, z] = toLot(frame, GROUND_MID);
     this.ground.position.set(x, 0, z);
+    this.ground.rotation.y = -frame.yaw;
     this.ground.updateMatrixWorld(true);
   }
 

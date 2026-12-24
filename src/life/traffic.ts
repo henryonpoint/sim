@@ -1,5 +1,5 @@
 import { LANE } from '../model/city';
-import { along, facing, PARK, yawOf, type Drive, onLane, onTurn, STOP, BOX, type Bay, type Lane, type Spot, type Turn, type Ways } from './ways';
+import { along, blocked, facing, PARK, yawOf, type Drive, onLane, onTurn, STOP, BOX, type Bay, type Lane, type Spot, type Turn, type Ways } from './ways';
 
 /**
  * Cars that drive themselves. A car is plain data (where it is, where it points,
@@ -107,6 +107,8 @@ export function touching(a: Spot & { kind: CarKind }, b: Spot & { kind: CarKind 
 const BESIDE = 0.8;
 /** A car never comes closer to anyone than this by its own doing. */
 const TOUCH = 0.32;
+/** Cars drive this far around the player. */
+const ABOUT = 250;
 const GO = 2.1;
 const SLOW = 2.6;
 
@@ -145,10 +147,12 @@ export class Traffic {
     let least = Infinity;
     const others = [...this.parked, ...this.own].filter((c) => c !== self);
     for (const l of this.ways.lanes) for (let s = STOP + 7; s < l.length - STOP - 7; s += 1.5) {
-      const [x, z] = [l.from[0] + l.dir[0] * s - l.dir[1] * (PARK - LANE), l.from[1] + l.dir[1] * s + l.dir[0] * (PARK - LANE)];
+      if (s === STOP + 7 && !l.path.near(near.x, near.z, least)) break;
+      const [x, z] = l.path.beside(s, PARK - LANE);
       const d = Math.hypot(x - near.x, z - near.z);
-      if (d >= least || drives.some((q) => q.street === l.street && q.south === l.dir[0] > 0 && Math.abs(q.x - x) < q.width / 2 + SIZES[kind].length / 2 + 0.8)) continue;
-      const at = { x, z, yaw: yawOf(l.dir[0], l.dir[1]) };
+      if (d >= least || blocked(drives, x, z, SIZES[kind].length / 2 + 0.8)) continue;
+      const q = l.path.at(s);
+      const at = { x, z, yaw: yawOf(q.dx, q.dz) };
       if (others.some((o) => touching({ ...at, kind }, o, 1.2))) continue;
       best = at; least = d;
     }
@@ -156,12 +160,13 @@ export class Traffic {
   }
 
   /** Puts a car on the road where there is room and `fits` agrees. */
-  private enter(c: Car, fits: (x: number, z: number) => boolean): boolean {
-    for (let k = 0; k < 12; k++) {
-      const lane = this.ways.lanes[Math.floor(this.rnd() * this.ways.lanes.length)]!;
+  private enter(c: Car, fits: (x: number, z: number) => boolean, around: { x: number; z: number }): boolean {
+    const near = this.ways.lanes.filter((l) => l.path.near(around.x, around.z, ABOUT * 0.8));
+    for (let k = 0; k < 12 && near.length; k++) {
+      const lane = near[Math.floor(this.rnd() * near.length)]!;
       const s = 14 + this.rnd() * (lane.length - 44);
       const at = onLane(lane, s);
-      if (!fits(at.x, at.z) || this.cars.some((o) => !o.off && Math.hypot(o.x - at.x, o.z - at.z) < 16) || this.own.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 22)) continue;
+      if (!fits(at.x, at.z) || Math.hypot(at.x - around.x, at.z - around.z) > ABOUT || this.cars.some((o) => !o.off && Math.hypot(o.x - at.x, o.z - at.z) < 16) || this.own.some((o) => Math.hypot(o.x - at.x, o.z - at.z) < 22)) continue;
       Object.assign(c, at, { lane, s, speed: lane.speed * 0.8, off: false, goes: false, still: 0, next: this.choose(lane) });
       return true;
     }
@@ -170,9 +175,11 @@ export class Traffic {
   private choose(lane: Lane): Turn { return lane.turns[Math.floor(this.rnd() * lane.turns.length)]!; }
 
   /** Brings the number on the road closer to `want`, out of sight if `hidden` says where that is. */
-  fill(want: number, hidden: (x: number, z: number) => boolean): void {
+  fill(want: number, hidden: (x: number, z: number) => boolean, around = { x: 0, z: 0 }): void {
+    // Cars keep to the part of town the player is in; those left behind come round again there.
+    for (const c of this.cars) if (!c.off && Math.hypot(c.x - around.x, c.z - around.z) > ABOUT + 40 && !c.goes && c.s < c.lane.length) { c.off = true; this.turns.done(c); }
     const out = this.cars.filter((c) => !c.off);
-    if (out.length < want) { const c = this.cars.find((q) => q.off); if (c) this.enter(c, hidden); }
+    if (out.length < want) { const c = this.cars.find((q) => q.off); if (c) this.enter(c, hidden, around); }
     else if (out.length > want) { const c = out.find((q) => !q.goes && q.s < q.lane.length && hidden(q.x, q.z)); if (c) { c.off = true; this.turns.done(c); } }
   }
 
@@ -184,10 +191,10 @@ export class Traffic {
     for (const c of this.stray) {
       let found: { lane: Lane; s: number } | null = null;
       if (Math.abs(c.speed) < 0.1) for (const lane of this.ways.lanes) {
-        const [dx, dz] = [c.x - lane.from[0], c.z - lane.from[1]];
-        const s = dx * lane.dir[0] + dz * lane.dir[1];
-        const out = dz * lane.dir[0] - dx * lane.dir[1];
-        const turn = Math.abs(Math.sin(c.yaw - yawOf(lane.dir[0], lane.dir[1])));
+        if (!lane.path.near(c.x, c.z, 5)) continue;
+        const { s, d: out } = lane.path.project(c.x, c.z);
+        const q = lane.path.at(s);
+        const turn = Math.abs(Math.sin(c.yaw - yawOf(q.dx, q.dz)));
         const inner = out - SIZES[c.kind].width / 2 - (turn * SIZES[c.kind].length) / 2;
         if (s > 9 && s < lane.length - 9 && inner > 0.1 && inner < 1.05) found = { lane, s };
       }

@@ -1,8 +1,7 @@
 import type { Look } from '../live/body';
 import { gapTo, SIZES, type InTheWay, type Someone, type Turns } from './traffic';
-import { CURB, facing, footing, HALF_WALK, HALF_ZEBRA, yawOf, type Drive, type Walk, type Ways } from './ways';
-import { AVENUES, STREETS } from '../model/city';
-import { STREET } from '../model/town';
+import { blocked, CURB, facing, footing, HALF_ZEBRA, onWalk, yawOf, type Drive, type Walk, type Ways } from './ways';
+import { onRoadway, SIDEWALK } from '../model/city';
 import type { Vec2 } from '../model/types';
 
 /** What the body is doing, as far as the picture needs to know. */
@@ -79,26 +78,30 @@ export function dressUp(i: number, rnd: () => number): Look {
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const turnTo = (p: Person, yaw: number, dt: number, quick = 6) => { p.yaw = wrap(p.yaw + wrap(yaw - p.yaw) * (1 - Math.exp(-dt * quick))); };
 const across = (d: Vec2): Vec2 => [-d[1], d[0]];
-/** How far from the middle of the sidewalk people walk at most. */
-const EDGE = HALF_WALK - 0.2;
-const SEAT_AT = 4.93;
+/** How far from the middle of the sidewalk benches stand, and from the edge of a trail. */
+const SEAT_AT = SIDEWALK - 4.93;
+const SEAT_BY = 0.42;
 
 /** A car that may come from anywhere, unlike those that keep to their lanes. */
 export interface Danger { x: number; z: number; yaw: number; speed: number; length: number; width: number; horn: boolean }
 export interface Surroundings { car?: Danger | null; /** Cars left standing where people may want to walk. */ left?: InTheWay[]; /** Told when somebody had to jump aside. */ jumped?: (p: Person) => void; me: Someone | null; /** Whether a spot can change without anybody noticing. */ hidden: (x: number, z: number) => boolean; /** How far people are kept around the player. */ range: number }
 
-/** Benches where the grass strip has nothing else on it. `keep` holds lamps, trees and the like. */
+/** Benches where the grass strip has nothing else on it, and along the trails. `keep` holds lamps, trees and the like. */
 export function layBenches(w: Ways, drives: Drive[], keep: Vec2[], share = 1): Bench[] {
   const out: Bench[] = [];
   for (const k of w.walks) {
-    if (k.zebra || !k.street) continue;
-    const z = STREETS.find((s) => s.id === k.street)!.z;
-    const south = k.from[1] > z ? 1 : -1;
-    for (let i = 0; i < 6 * share; i++) for (let slide = 0; slide < 14; slide += 1.5) {
-      const s = ((i + 0.5) / (6 * share)) * k.length + (i % 2 ? slide : -slide);
-      const [x, bz] = [k.from[0] + k.dir[0] * s, z + south * SEAT_AT];
-      if (s < 9 || s > k.length - 9 || keep.some((q) => Math.abs(q[1] - bz) < 1.3 && Math.abs(q[0] - x) < 1.7) || drives.some((d) => d.street === k.street && d.south === south > 0 && Math.abs(d.x - x) < d.width / 2 + 1.6)) continue;
-      out.push({ x, z: bz, yaw: yawOf(0, south), walk: k, s, side: south, taken: [null, null] });
+    if (k.zebra || (!k.street && k.road)) continue;
+    // Beside a trail on alternate sides, looking at it; beside a road with the back to the cars.
+    const many = Math.max(1, Math.round((k.length / 35) * share));
+    for (let i = 0; i < many; i++) for (let slide = 0; slide < 14; slide += 1.5) {
+      const s = ((i + 0.5) / many) * k.length + (i % 2 ? slide : -slide);
+      if (s < 9 || s > k.length - 9) continue;
+      const side = k.road || (k.half > 1.3 || (i + k.id) % 2 ? 1 : -1);
+      const q = k.path.at(s);
+      const [x, z] = k.path.beside(s, side * (k.road ? SEAT_AT : k.half + SEAT_BY));
+      if (keep.some((p) => { const [u, v] = [p[0] - x, p[1] - z]; return Math.abs(u * q.dz - v * q.dx) < 1.3 && Math.abs(u * q.dx + v * q.dz) < 1.7; }) || blocked(drives, x, z, 1.6)) continue;
+      if (w.walks.some((o) => o !== k && !o.zebra && o.path.near(x, z, 2) && Math.abs(onWalk(o, x, z).d) < o.half + 0.3 && onWalk(o, x, z).s > -1 && onWalk(o, x, z).s < o.length + 1)) continue;
+      out.push({ x, z, yaw: yawOf(q.dz * side, -q.dx * side), walk: k, s, side, taken: [null, null] });
       break;
     }
   }
@@ -141,21 +144,12 @@ export class Walkers {
   }
   private enter(p: Person, me: Vec2, from: number, to: number, fits: (x: number, z: number) => boolean): boolean {
     // Only walks that pass near enough, longer stretches more often.
-    const near = this.ways.walks.flatMap((k) => {
-      if (k.zebra || k.length < 20) return [];
-      const [dx, dz] = [me[0] - k.from[0], me[1] - k.from[1]];
-      const m = dx * k.dir[0] + dz * k.dir[1];
-      const reach = to ** 2 - (dx * k.dir[1] - dz * k.dir[0]) ** 2;
-      if (reach <= 0) return [];
-      const [a, b] = [Math.max(3, m - Math.sqrt(reach)), Math.min(k.length - 3, m + Math.sqrt(reach))];
-      return b > a ? [{ k, a, b }] : [];
-    });
-    const all = near.reduce((n, q) => n + q.b - q.a, 0);
-    for (let i = 0; i < 24 && all; i++) {
-      let r = this.rnd() * all;
-      const { k, a, b } = near.find((q) => (r -= q.b - q.a) < 0) ?? near[0]!;
-      const s = a + this.rnd() * (b - a);
-      const [x, z] = [k.from[0] + k.dir[0] * s, k.from[1] + k.dir[1] * s];
+    const near: [Walk, number][] = [];
+    for (const k of this.ways.walks) if (!k.zebra && k.length >= 14 && k.path.near(me[0], me[1], to)) for (let s = 5; s < k.length - 3; s += 4) { const q = k.path.at(s); if (Math.hypot(q.x - me[0], q.z - me[1]) < to) near.push([k, s]); }
+    for (let i = 0; i < 24 && near.length; i++) {
+      const [k, at] = near[Math.floor(this.rnd() * near.length)]!;
+      const s = Math.min(k.length - 3, at + (this.rnd() - 0.5) * 4);
+      const { x, z } = k.path.at(s);
       const d = Math.hypot(x - me[0], z - me[1]);
       if (d < from || d > to || !fits(x, z) || this.people.some((o) => !o.off && Math.hypot(o.x - x, o.z - z) < 2.2)) continue;
       const ahead = this.rnd() < 0.5;
@@ -199,10 +193,12 @@ export class Walkers {
   }
 
   /* ——— Finding the way ——— */
-  /** Direction of travel, and where this walk starts for this person. */
+  /** Direction of travel, and where this walk would start for this person if it ran straight on from here. */
   private way(p: Person): [Vec2, Vec2] {
-    const { from, dir, length } = p.walk;
-    return p.ahead ? [dir, from] : [[-dir[0], -dir[1]], [from[0] + dir[0] * length, from[1] + dir[1] * length]];
+    const [t, s] = [p.ahead ? 1 : -1, p.s];
+    const q = p.walk.path.at(p.ahead ? s : p.walk.length - s);
+    const d: Vec2 = [q.dx * t, q.dz * t];
+    return [d, [q.x - d[0] * s, q.z - d[1] * s]];
   }
   private end(p: Person): number { return p.ahead ? p.walk.b : p.walk.a; }
   private choose(p: Person): Walk {
@@ -210,8 +206,8 @@ export class Walkers {
     const [d] = this.way(p);
     const all = this.ways.at[node]!.filter((k) => k !== p.walk);
     const score = all.map((k) => {
-      const t = k.a === node ? 1 : -1;
-      const straight = k.dir[0] * t * d[0] + k.dir[1] * t * d[1] > 0.9;
+      const o = this.dirFrom(k, node);
+      const straight = o[0] * d[0] + o[1] * d[1] > 0.9;
       // Two crosswalks in a row lead round in circles.
       return (straight ? 1.6 : 1) * (k.zebra ? (p.walk.zebra ? 0.3 : 0.9) : k.length < 20 ? 0.5 : 1);
     });
@@ -220,9 +216,9 @@ export class Walkers {
   }
   /** Takes up the walk again from wherever they stand. */
   private back(p: Person): void {
-    const [d, start] = this.way(p);
-    p.s = (p.x - start[0]) * d[0] + (p.z - start[1]) * d[1];
-    p.aside = -(p.x - start[0]) * d[1] + (p.z - start[1]) * d[0];
+    const q = onWalk(p.walk, p.x, p.z);
+    p.s = p.ahead ? q.s : p.walk.length - q.s;
+    p.aside = p.ahead ? q.d : -q.d;
   }
   private turnBack(p: Person): void { p.ahead = !p.ahead; p.habit = 0.12 + this.rnd() * 0.5; this.back(p); p.next = this.choose(p); }
   onRoad(p: Person): boolean { return !!p.walk.zebra && p.s > CURB - 0.3 && p.s < p.walk.length - CURB + 0.3; }
@@ -234,12 +230,11 @@ export class Walkers {
   private greet(p: Person, o: Person): void {
     // Both step to the grass side, so that others can pass.
     const k = p.walk;
-    const mid = ((p.x + o.x) / 2 - k.from[0]) * k.dir[0] + ((p.z + o.z) / 2 - k.from[1]) * k.dir[1];
+    const mid = onWalk(k, (p.x + o.x) / 2, (p.z + o.z) / 2).s;
     const out = this.roadSide(k) * 0.6;
-    const r = across(k.dir);
     for (const [q, f] of [[p, o], [o, p]] as const) {
       const to = mid + (q.ahead ? -0.48 : 0.48);
-      q.goal = [k.from[0] + k.dir[0] * to + r[0] * out, k.from[1] + k.dir[1] * to + r[1] * out];
+      q.goal = k.path.beside(to, out);
       Object.assign(q, { friend: f, state: 'meet', left: 5 });
     }
   }
@@ -251,12 +246,7 @@ export class Walkers {
     if (o?.friend === p) this.part(o);
   }
   /** Which side of a walk, in its own direction, the road lies on: 1 is right. */
-  private roadSide(k: Walk): number {
-    const at: Vec2 = [k.from[0] + k.dir[0] * (k.length / 2), k.from[1] + k.dir[1] * (k.length / 2)];
-    const r = across(k.dir);
-    const near = this.ways.lanes.reduce((m, l) => { const s = (at[0] - l.from[0]) * l.dir[0] + (at[1] - l.from[1]) * l.dir[1]; if (s < 0 || s > l.length) return m; const v: Vec2 = [l.from[0] + l.dir[0] * s - at[0], l.from[1] + l.dir[1] * s - at[1]]; return Math.hypot(...v) < Math.hypot(...m) ? v : m; }, [1e9, 1e9] as Vec2);
-    return near[0] * r[0] + near[1] * r[1] > 0 ? 1 : -1;
-  }
+  private roadSide(k: Walk): number { return k.road || 1; }
   private sitDown(p: Person, now = false): boolean {
     const b = this.benches.find((q) => q.walk === p.walk && (now || (Math.abs((p.ahead ? p.s : p.walk.length - p.s) - q.s) < 1.2)) && q.taken.includes(null));
     if (!b) return false;
@@ -349,8 +339,7 @@ export class Walkers {
       if ((p.left -= dt) < 0) { p.state = 'stroll'; p.stuck = 0; p.rest = 10; this.back(p); }
     }
     // A hop that comes down where the feet belong.
-    const road = STREETS.some((s) => Math.abs(p.z - s.z) < STREET.road) && Math.abs(p.x) < AVENUES[1]!.x || AVENUES.some((q) => Math.abs(p.x - q.x) < STREET.road);
-    const y = (road ? 0.05 : 0.11) + (risk ? 0.2 * Math.abs(Math.sin(p.since * 9)) : 0);
+    const y = (onRoadway(p.x, p.z) ? 0.05 : 0.11) + (risk ? 0.2 * Math.abs(Math.sin(p.since * 9)) : 0);
     p.y += (y - p.y) * (1 - Math.exp(-dt * 16));
     return true;
   }
@@ -466,7 +455,7 @@ export class Walkers {
     };
     for (const q of this.people) if (q !== p && !q.off && q.state !== 'seated') { const f = facing(q.yaw); see(q.x, q.z, f[0] * q.speed, f[1] * q.speed, false); }
     if (me) see(me.x, me.z, me.vx, me.vz, true);
-    const edge = zebra ? HALF_ZEBRA - 0.3 : EDGE;
+    const edge = zebra ? HALF_ZEBRA - 0.3 : p.walk.half - 0.2;
     let quick = 0.9;
     if (others.length) {
       let least = Infinity;
@@ -547,7 +536,7 @@ export class Walkers {
     if (this.rnd() < dt * 0.22 && this.sitDown(p)) return;
     if (this.rnd() < dt * 0.02) this.gazeAt(p);
   }
-  private dirFrom(k: Walk, node: number): Vec2 { return k.a === node ? k.dir : [-k.dir[0], -k.dir[1]]; }
+  private dirFrom(k: Walk, node: number): Vec2 { const [t, q] = k.a === node ? [1, k.path.at(0)] : [-1, k.path.at(k.length)]; return [q.dx * t, q.dz * t]; }
 }
 
 /** How far the stride moves on for every meter walked, by body: taken from the way `Body` walks at an easy pace. */

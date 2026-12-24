@@ -9,6 +9,9 @@ import { useUi } from './store';
 
 /** Homes narrower than this on the screen show their sign only if they matter to the player. */
 const CLOSE = 58;
+/** Streets with lots along them, and short names for some. */
+const LIVED = STREETS.filter((s) => s.zone);
+const SHORT: Record<string, string> = { willow: 'Willow', crescent: 'Park', court: 'Acorn' };
 
 /** The city from above: every home is a sign you can tap, as many as fit without covering each other. */
 export function MapView({ game }: { game: Game }) {
@@ -39,7 +42,7 @@ export function MapView({ game }: { game: Game }) {
         if (k === 'car') return 0.5;
         if (k === hood.town.here) return 1;
         const name = k.split('/');
-        if (name[1]) return name[1] === '0' ? 2 : 7;
+        if (name[1]) return name[1] === '0' && LIVED.some((s) => s.id === name[0]) ? 2 : 7;
         const p = hood.plot(k);
         const own = !!p.home && !hood.madeOn(p);
         return own ? 3 : !close ? 9 : p.home ? 5 : 4;
@@ -121,7 +124,7 @@ export function MapView({ game }: { game: Game }) {
         <input aria-label="Name of the neighborhood" defaultValue={hood.town.name} maxLength={32} onBlur={(e) => { const n = e.target.value.trim(); if (n) hood.rename(n); else e.target.value = hood.town.name; }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
         <p className="faint">Tap a home to visit or change it.</p>
         <div className="jumps" role="group" aria-label="Go to a street">
-          {STREETS.map((q) => <button key={q.id} data-street={q.id} aria-pressed={q.id === street} onClick={() => game.survey(q.id)}>{q.name.replace(' Street', '')}</button>)}
+          {LIVED.map((q) => <button key={q.id} data-street={q.id} aria-pressed={q.id === street} onClick={() => game.survey(q.id)}>{SHORT[q.id] ?? q.name.replace(' Street', '')}</button>)}
           <button data-street="all" onClick={() => game.survey(null)}>Whole city</button>
         </div>
         <button className="quiet fresh" disabled={busy} title="Your own homes stay where they are" onClick={() => run(game.newNeighbors(street))}>{busy ? 'Drawing new homes' : `New neighbors on ${STREETS.find((q) => q.id === street)!.name}`}</button>

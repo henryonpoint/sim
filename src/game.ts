@@ -24,7 +24,7 @@ import { loadLot } from './model/lot';
 import { Wheel } from './drive/wheel';
 import type { Still } from './drive/physics';
 import type { Car, CarKind } from './life/traffic';
-import { EDGE, STREETS, type Zone } from './model/city';
+import { EDGE, PLOT, ROADS, SITES, STREETS, type Zone } from './model/city';
 import { drawnFrom, frameOf, placeName, plotAt, siteOf, toLot, toTown, type Frame, type Plot } from './model/town';
 import { contains, interiorPoint, segmentDistance, type DetectedRoom } from './model/rooms';
 import type { LotDoc, Vec2 } from './model/types';
@@ -58,6 +58,9 @@ const breathe = () => new Promise<void>((r) => setTimeout(r));
 /** What each kind of car is called. */
 export const CARS: Record<CarKind, string> = { pip: 'little car', wagon: 'wagon', van: 'camper van', pickup: 'pickup', cab: 'taxi', bus: 'bus' };
 
+/** The closest spot inside the edges of the world. */
+const inside = ([x, z]: Vec2): Vec2 => [Math.max(EDGE.west, Math.min(EDGE.east, x)), Math.max(EDGE.north, Math.min(EDGE.south, z))];
+
 /** Ties the document, the simulation, the renderer and the player together. */
 export class Game {
   readonly engine: Engine;
@@ -78,7 +81,7 @@ export class Game {
   life!: Life;
   /** The player at the wheel of a car. */
   wheel!: Wheel;
-  private frameAt: Frame = { x: 0, z: 0, turn: 0 };
+  private frameAt: Frame = { x: 0, z: 0, yaw: 0 };
   private saving = 0;
   private stale = false;
   private edits = 0;
@@ -486,11 +489,13 @@ export class Game {
     if (!this.query.has('nocar')) this.wheel.restore();
     this.player.around = this.streets.around(this.player.feet, true) ?? [];
     this.grounds.settle(this.frameAt);
-    const [a, b] = [toLot(this.frameAt, [-EDGE.x, EDGE.north]), toLot(this.frameAt, [EDGE.x, EDGE.south])];
-    this.player.bounds.set(new Vector3(Math.min(a[0], b[0]), -5, Math.min(a[1], b[1])), new Vector3(Math.max(a[0], b[0]), 400, Math.max(a[1], b[1])));
+    // The world ends at straight lines in town, which may run askew here.
+    const f = this.frameAt;
+    this.player.bounds.set(new Vector3(-2000, -5, -2000), new Vector3(2000, 400, 2000));
+    this.player.within = ([x, z]) => { const [a, b] = toTown(f, [x, z]); return a > EDGE.west && a < EDGE.east && b > EDGE.north && b < EDGE.south ? null : toLot(f, inside([a, b])); };
   }
   /** The sun keeps its place over the street, whichever way the open home faces. */
-  private sunNow(): [number, number, number] { const [x, y, z] = this.clock.sun(); return this.frameAt.turn ? [-x, y, -z] : [x, y, z]; }
+  private sunNow(): [number, number, number] { const [x, y, z] = this.clock.sun(); const [u, v] = toLot({ x: 0, z: 0, yaw: this.frameAt.yaw }, [x, z]); return [u, y, v]; }
 
   /**
    * Walks over to another home: what was the open lot becomes part of the street,
@@ -532,7 +537,7 @@ export class Game {
       this.aimed = null;
       // Where the player stands, seen from the street.
       const spot = toTown(this.frameAt, [player.feet.x, player.feet.z]);
-      const turned = this.frameAt.turn !== plot.turn;
+      const turned = this.frameAt.yaw - plot.yaw;
 
       hood.move(plot);
       this.home = { id: entry.id, name: entry.name };
@@ -566,7 +571,7 @@ export class Game {
       if (then === 'spot') {
         const [x, z] = toLot(this.frameAt, spot);
         const { yaw, pitch } = player;
-        player.place(x, z, yaw + (turned ? Math.PI : 0), Math.max(0.6, player.feet.y + 0.3));
+        player.place(x, z, yaw + turned, Math.max(0.6, player.feet.y + 0.3));
         player.pitch = pitch;
       } else { this.arrive(); this.wheel.fetch(this.standing); }
       player.around = this.streets.around(player.feet, true) ?? [];
@@ -606,7 +611,7 @@ export class Game {
   }
 
   /* ——— The neighborhood from above ——— */
-  readonly overview = new PlanCamera(620, 1100);
+  readonly overview = new PlanCamera(1360, 1500);
   private mapping = false;
   /** Where the view from above is on its way to. */
   private gliding: { at: Vec2; span: number } | null = null;
@@ -619,7 +624,7 @@ export class Game {
     this.mapping = true;
     const { overview } = this;
     // North is always up, whichever way the open home faces.
-    overview.yaw = overview.wantYaw = this.frameAt.turn * Math.PI;
+    overview.yaw = overview.wantYaw = -this.frameAt.yaw;
     overview.lean = 0.35;
     overview.wantLean = 0.78;
     this.survey(siteOf(this.hood.here).street);
@@ -636,12 +641,20 @@ export class Game {
     const s = STREETS.find((q) => q.id === street);
     // The card at the left covers part of a wide screen.
     const aside = (span: number) => (innerWidth > 720 ? (-span * 150) / innerHeight : 0);
-    if (!s) { const span = Math.max(400, 285 / wide); this.gliding = { at: [aside(span), wide > 1 ? 140 : 185], span }; return; }
+    if (!s) { const span = Math.max(610, 560 / wide); this.gliding = { at: [aside(span) - 4, wide > 1 ? 262 : 300], span }; return; }
     const here = this.hood.here;
-    // A narrow screen shows half a street at a time, the player's own half first.
-    const x = wide > 1 ? 0 : siteOf(here).street === s.id ? here.at[0] * 0.6 : 0;
-    const span = wide > 1 ? Math.max(112, 226 / Math.max(0.6, wide - 300 / innerHeight)) : 190;
-    this.gliding = { at: [x + aside(span), s.z + (wide > 1 ? 0 : 22)], span };
+    const lots = SITES.filter((q) => q.street === s.id).map((q) => q.at);
+    if (!lots.length) return;
+    const [xs, zs] = [lots.map((p) => p[0]), lots.map((p) => p[1])];
+    const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    const mid: Vec2 = [(x0 + x1) / 2, (z0 + z1) / 2];
+    const [w, h] = [x1 - x0 + PLOT[0] + 18, z1 - z0 + PLOT[1]];
+    // Seen at a slant, more of the ground fits from top to bottom than straight down.
+    if (wide > 1) { const span = Math.max(112, h * 0.8 + 32, w / Math.max(0.6, wide - 300 / innerHeight)); this.gliding = { at: [mid[0] + aside(span), mid[1]], span }; return; }
+    // A narrow screen shows part of a long street at a time, the player's own part first.
+    const span = Math.max(190, Math.min(430, h + 40));
+    const x = w > span * wide * 1.2 ? (siteOf(here).street === s.id ? mid[0] + (here.at[0] - mid[0]) * 0.6 : mid[0]) : mid[0];
+    this.gliding = { at: [x, mid[1] + span * 0.11], span };
   }
   private glideOver(dt: number): void {
     const g = this.gliding;
@@ -658,8 +671,12 @@ export class Game {
   /** The street closest to the middle of the view from above. */
   get surveyed(): string {
     const { target } = this.overview;
-    const [, z] = toTown(this.frameAt, [target.x, target.z]);
-    return [...STREETS].sort((a, b) => Math.abs(a.z - z) - Math.abs(b.z - z))[0]!.id;
+    // The card at the left moves the middle of what shows to the right.
+    const shift = innerWidth > 720 ? (this.overview.span * 150) / innerHeight : 0;
+    const [x, z] = toTown(this.frameAt, [target.x, target.z]);
+    let [best, least] = [STREETS[0]!.id, Infinity];
+    for (const s of SITES) { const d = Math.hypot(s.at[0] - x - shift, s.at[1] - z); if (d < least) { least = d; best = s.street; } }
+    return best;
   }
   closeMap(lock = true): void {
     if (!this.mapping) return;
@@ -670,6 +687,13 @@ export class Game {
     this.sightKey = '';
     if (lock && !useUi.getState().touch) this.controls.lock();
   }
+  /** Where the name of each street is written: at its middle, and toward both ends. */
+  private readonly names = STREETS.flatMap((s) => [0.5, 0.18, 0.82].map((t, i): [string, Vec2] => {
+    const roads = ROADS.filter((r) => r.street === s);
+    let left = t * roads.reduce((n, r) => n + r.path.length, 0);
+    const on = roads.find((r) => (left -= r.path.length) <= 0) ?? roads.at(-1)!;
+    return [`${s.id}/${i}`, on.path.beside(on.path.length + left, 0)];
+  }));
   /** Where each plot shows on the screen, and the name of each street at its middle and both ends. */
   signs(w: number, h: number): Record<string, Vec2> {
     const at = (p: Vec2, height: number) => this.overview.screen(this.engine.camera, w, h, toLot(this.frameAt, p), height);
@@ -677,7 +701,7 @@ export class Game {
     return Object.fromEntries([
       ...(car ? [['car', at([car.x, car.z], 2)] as const] : []),
       ...this.hood.town.plots.map((p) => [p.id, at(p.at, p.home ? 7 : 1)] as const),
-      ...STREETS.flatMap((s) => [0, -63, 63].map((x, i) => [`${s.id}/${i}`, at([x, s.z], 0)] as const)),
+      ...this.names.map(([k, p]) => [k, at(p, 0)] as const),
     ]);
   }
   /** Which plot lies under a point on the screen. */
@@ -692,7 +716,7 @@ export class Game {
     const [a, b] = [overview.ground(engine.camera, w, h, ...from, 0), overview.ground(engine.camera, w, h, ...to, 0)];
     if (!a || !b) return;
     const t = toTown(this.frameAt, [overview.target.x + a[0] - b[0], overview.target.z + a[1] - b[1]]);
-    const [x, z] = toLot(this.frameAt, [Math.max(-EDGE.x, Math.min(EDGE.x, t[0])), Math.max(EDGE.north, Math.min(EDGE.south, t[1]))]);
+    const [x, z] = toLot(this.frameAt, inside(t));
     overview.target.set(x, 0, z);
   }
 
@@ -761,7 +785,7 @@ export class Game {
     const cam = this.engine.camera;
     cam.fov = useUi.getState().settings.fov;
     cam.near = 0.06;
-    cam.far = 900;
+    cam.far = 1400;
     cam.updateProjectionMatrix();
   }
   private leavePlan(): DetectedRoom | undefined {
@@ -1061,7 +1085,7 @@ export class Game {
     try {
       // Whoever has walked off by the time it is loaded stays where they are.
       const still = () => { if (this.building || this.mapping || this.away || this.busy || player.rest || player.flying) return null; const q = this.life.carNear(this.standing, 1.4, player.feet.y); return q && Math.hypot(q.x - c.x, q.z - c.z) < 1 ? q : null; };
-      await this.wheel.enter(() => player.yaw - this.frameAt.turn * Math.PI, still);
+      await this.wheel.enter(() => player.yaw + this.frameAt.yaw, still);
     } catch (e) { console.warn('Driving could not be loaded', e); this.editor.say('The car would not start: part of the game could not be downloaded. Check your connection and try again'); } finally { this.starting = false; }
     if (!this.wheel.car) return;
     this.deeds.clear();
@@ -1078,7 +1102,7 @@ export class Game {
     const [x, z] = toLot(this.frameAt, out.at);
     const { player } = this;
     player.around = this.streets.around(new Vector3(x, 0, z), true) ?? player.around;
-    player.place(x, z, out.yaw + this.frameAt.turn * Math.PI, out.y + 0.5);
+    player.place(x, z, out.yaw - this.frameAt.yaw, out.y + 0.5);
     this.lens();
     useUi.getState().set({ drive: null, prompt: '', panel: useUi.getState().panel === 'car' ? 'none' : useUi.getState().panel });
   }

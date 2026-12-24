@@ -14,6 +14,12 @@
   "elm": ["All these front steps! Great legs.", "I live on the third floor. Good views.", "Somebody up there plays piano.", "I sit on these steps all summer.", "Elm Street has the best windows."],
   "main": ["I came for bread and left with a hat.", "Just looking! That's what I always say.", "The window displays are new today.", "I know every shop on this street.", "Is it sale season? It feels like it."],
   "broadway": ["Don't look up too long. I got dizzy.", "I took the stairs. Never again.", "I'm told the top floor sways a bit.", "Big street, tiny me.", "I could count these windows all day."],
+  "willow": ["This lane never goes straight. Neither do I.", "Every bend has another garden.", "I got lost here once. Best day ever.", "Such a quiet lane. I love it.", "Round the next corner it's even greener."],
+  "riverside": ["The river is right over there.", "I walk to the water every day.", "Have you tried the cafe tables?", "Smells like coffee and river.", "I skip stones here. Badly."],
+  "crescent": ["We all look out on the park. Lucky us!", "I go round the park twice before lunch.", "My front window has the best tree.", "It's a circle, almost. I counted."],
+  "court": ["Only one way in, and one way out.", "I know everybody round this circle.", "It's so quiet down at this end.", "We all wave to each other here."],
+  "park": ["Have you been to the bandstand?", "The pond is nice today.", "I'm on my third lap. Or my fourth?", "Best shortcut in the city.", "I come here to look at the water."],
+  "quay": ["Look at that river go!", "I could stand at this railing all day.", "One coffee, one river. Perfect.", "The parasols are my favorite part.", "Fresh air! I can almost taste it."],
   "seated": ["Best seat in town.", "Sit down, there's always room.", "I'm people watching. You're very good.", "Just resting my feet a minute."],
   "dodge": ["Whoa!", "Hey! Sidewalk!", "Yikes!", "I'm walking here!", "My sandwich!", "Whoops! Your turn, then.", "Easy there, speedy!", "Left foot! That's the brake!", "I felt a breeze!", "Nice driving. Sort of."]
 }

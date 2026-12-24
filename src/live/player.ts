@@ -68,6 +68,8 @@ export class Player {
   boxes: MovingBox[] = [];
   /** Floors that move, such as an elevator's. */
   decks: MovingBox[] = [];
+  /** Sends a spot beyond the edge of the world back inside; null if it is fine where it is. */
+  within: ((at: [number, number]) => [number, number] | null) | null = null;
   readonly bounds = new Box3(new Vector3(-60, -5, -60), new Vector3(60, 80, 60));
 
   setWorld(geometry: BufferGeometry): void {
@@ -217,6 +219,8 @@ export class Player {
       this.pushOut(height);
     }
     this.feet.clamp(this.bounds.min, this.bounds.max);
+    const back = this.within?.([this.feet.x, this.feet.z]);
+    if (back) [this.feet.x, this.feet.z] = back;
 
     if (!this.flying) {
       const g = this.groundBelow(this.feet.y + STEP + 0.12);
