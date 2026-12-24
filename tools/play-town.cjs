@@ -17,8 +17,10 @@ const { chromium } = require('playwright');
       let t = 1e6; window.run = (s) => { for (let i = 0; i < s * 60; i++) g.frame((t += 1000 / 60)); };
       // Without pictures the game still has to move while it waits.
       setInterval(() => { if (g.busy && !g.veiled) g.frame((t += 1000 / 60)); }, 30);
-      window.town = () => { const f = g.frameAt, p = g.player.feet; return (f.turn ? [f.x - p.x, f.z - p.z] : [f.x + p.x, f.z + p.z]).map((v) => +v.toFixed(2)); };
-      window.lot = (x, z) => { const f = g.frameAt; return f.turn ? [f.x - x, f.z - z] : [x - f.x, z - f.z]; };
+      window.town = () => { const f = g.frameAt, p = g.player.feet; const [c, s] = [Math.cos(f.yaw), Math.sin(f.yaw)]; return [f.x + p.x * c + p.z * s, f.z - p.x * s + p.z * c].map((v) => +v.toFixed(2)); };
+      window.lot = (x, z) => { const f = g.frameAt; const [c, s, a, b] = [Math.cos(f.yaw), Math.sin(f.yaw), x - f.x, z - f.z]; return [a * c - b * s, a * s + b * c]; };
+      // Along the sidewalk of a road, `d` from its middle, from one spot to another.
+      window.along = (road, d, from, to) => { const { path } = game.life.ways.lanes.find((l) => l.road.id === road).road; for (let k = 0; k <= 12; k++) if (!go(...path.beside(from + ((to - from) * k) / 12, d), 12)) return false; return true; };
       window.go = (x, z, s = 30) => { const p = g.player; const [a, b] = lot(x, z); for (let i = 0; i < s * 60; i++) { const dx = a - p.feet.x, dz = b - p.feet.z; if (Math.hypot(dx, dz) < 0.3) { g.controls.keys.clear(); run(0.3); return true; } p.yaw = Math.atan2(-dx, -dz); g.controls.keys.add('KeyW'); g.controls.keys.add('ShiftLeft'); g.frame((t += 1000 / 60)); } g.controls.keys.clear(); return false; };
       window.street = (id = 'maple') => g.hood.town.plots.filter((p) => (id === 'maple' ? !p.id.includes('-') : p.id.startsWith(id + '-'))).map((p) => (p.home ? g.hood.nameOf(p) : '-'));
       window.drawn = (...ids) => g.hood.town.plots.filter((p) => ids.some((i) => (i === 'maple' ? !p.id.includes('-') : p.id.startsWith(i)))).every((p) => p.id === g.hood.town.here || g.streets.shows(p, g.hood.look(p)) && !g.streets.fronts.get(p.id).waiting);
@@ -56,18 +58,27 @@ const { chromium } = require('playwright');
   ok = await ev(() => { const r = go(-25, -60) && go(-63, -60) && go(-63, -85), t = town(); go(-63, -60); go(-25, -60); return [r, t]; }); say(ok[0], `the footbridge takes you over it: ${ok[1]}`);
   ok = await ev(() => { go(-25, -30); const r = go(-42, -30, 6); return [r, town()]; }); say(!ok[0] && ok[1][0] > -40, `a neighbor's wall stops you: ${ok[1]}`);
   // Round the corner to the next street.
-  ok = await ev(() => { go(-25, -30, 2); return go(-25, -10) && go(-25, -6.4) && go(-10, -6.4) && go(-10, 6.4) && go(106.6, 6.4) && go(106.6, 50); }); await page.waitForTimeout(150);
+  ok = await ev(() => { go(-25, -30, 2); return go(-25, -10) && go(-25, -6.4) && go(-10, -6.4) && go(-10, 6.4) && go(106.6, 6.4) && along('east-1', 6.375, 8, 60); }); await page.waitForTimeout(150);
   s = await page.locator('.time span').textContent(); say(ok && s === 'East Avenue', `down the avenue: ${s}`);
   await page.waitForFunction(() => drawn('elm-n5'), null, { timeout: 90000 });
-  ok = await ev(() => { const r = go(106.6, 96.8) && go(84.5, 96.8) && go(84.5, 92); run(0.2); return [r, town()]; }); await page.waitForTimeout(150);
+  ok = await ev(() => { const r = along('east-1', 6.375, 60, 96) && go(84.5, 96.8) && go(84.5, 92); run(0.2); return [r, town()]; }); await page.waitForTimeout(150);
   s = await page.locator('.prompt').textContent().catch(() => ''); say(ok[0] && /Visit \w/.test(s), `onto a lot on Elm Street at ${ok[1]}: ${s}`);
   await page.keyboard.press('e'); await there();
   s = await ev(() => [game.hood.here.id, town(), Object.keys(game.lot.buildings[0].levels[0].walls).length, game.hood.on(game.hood.here).made]);
   say(s[0] === 'elm-n5' && Math.hypot(s[1][0] - ok[1][0], s[1][1] - ok[1][1]) < 0.7 && s[2] > 3 && s[3], `it opens where you stand: ${s.slice(0, 2).join(' ')}`);
   await page.waitForTimeout(300); say(await ev(async () => { const r = indexedDB.open('homes'); await new Promise((y) => (r.onsuccess = y)); const q = r.result.transaction('homes').objectStore('homes').getAllKeys(); await new Promise((y) => (q.onsuccess = y)); r.result.close(); return !q.result.some((k) => k.startsWith('draw:')); }), 'a lot you only visit is not stored');
+  // Lots that stand askew, on streets that bend: arriving, standing still and walking on.
+  for (const id of ['willow-6', 'riverside-3', 'riverside-8', 'crescent-7', 'court-3']) {
+    await ev((id) => { const q = game.hood.plot(id); const f = game.frameAt; const [c, s] = [Math.cos(q.yaw), Math.sin(q.yaw)]; const [x, z] = [q.at[0] + 17 * c + 19 * s, q.at[1] - 17 * s + 19 * c]; const [a, b] = lot(x, z); game.player.place(a, b, -f.yaw + q.yaw, 1); }, id);
+    await page.waitForFunction((id) => drawn(id), id, { timeout: 90000 }); await ev(() => run(0.3)); await page.waitForTimeout(150);
+    const from = await ev(() => [town(), game.player.yaw + game.frameAt.yaw, game.engine.sunFrom.toArray()]); const says = await page.locator('.prompt').textContent().catch(() => '');
+    await page.keyboard.press('e'); await there();
+    s = await ev(([f]) => { const near = (a, b) => Math.abs(Math.sin((a - b) / 2)) < 0.02; const y = game.frameAt.yaw; const sun = game.engine.sunFrom; const at = town(); const yaw = near(game.player.yaw + y, f[1]); const way = game.lot.paths.flatMap((w) => w.points).filter((q) => q[1] > 21.8).sort((p, q) => q[0] - p[0])[0]; const to = (u, v) => { const q = game.frameAt; return go(q.x + u * Math.cos(q.yaw) + v * Math.sin(q.yaw), q.z - u * Math.sin(q.yaw) + v * Math.cos(q.yaw), 12); }; to(way[0], 19); const front = to(way[0], 27); return [game.hood.here.id, at, yaw, front, Math.hypot(sun.x, sun.z)]; }, [from]);
+    say(/Visit/.test(says) && s[0] === id && Math.hypot(s[1][0] - from[0][0], s[1][1] - from[0][1]) < 0.7 && s[2] && s[3], `${says}: ${id} opens where you stand, facing the same way, and you can walk out to the street`);
+  }
   // The map.
   await mode('Map'); await ev(() => run(1));
-  say((await page.locator('.sign').count()) === 40, 'the map shows forty lots');
+  say((await page.locator('.sign').count()) === 73, 'the map shows all 73 lots');
   await page.locator('.jumps button', { hasText: 'Main' }).click(); await ev(() => run(3)); await page.waitForTimeout(400);
   s = await ev(() => { const b = [...document.querySelectorAll('.sign:not(.sign-off), .sign-street:not(.sign-off)')].map((e) => e.getBoundingClientRect()); return [b.length, b.some((p, i) => b.some((q, j) => j > i && p.left < q.right && p.right > q.left && p.top < q.bottom && p.bottom > q.top)), document.querySelector('.jumps [aria-pressed=true]').textContent, [...document.querySelectorAll('.sign-street:not(.sign-off)')].map((e) => e.textContent)]; });
   say(s[0] > 5 && !s[1] && s[2] === 'Main' && s[3].includes('Main Street'), `flies to Main Street, ${s[0]} signs and none over another`);

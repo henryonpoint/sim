@@ -165,6 +165,31 @@ Asked for by the owner: "a bit more organic ... more people that look nice, mayb
 - Movement is on springs: soft starts, a little overshoot, weight shifting from leg to leg, leaning into bends, hair and hems that trail behind, blinking. Four ways of walking and standing, one per person.
 - Close by they are drawn in full (about 18,000 triangles), further off as a simple figure (about 4,200); up to 64 are out at the busiest hour, 46 on medium.
 
+## Done: a larger city that bends
+- 73 lots on eight streets (was 40 on four). New: Willow Lane (11 homes, villas and moderns on a winding road), River Walk (8 lots of shops and brownstones along the river), Park Crescent (10 lots around a park) and Acorn Court (4 homes, a dead end with a circle). West and East Avenue bend. The four old streets and their 40 lots stayed where they were.
+- Between them: a promenade on the river with railing and cafe tables, a park with a pond, gravel paths, flowers and a bandstand, groves with clearings, brush along the water.
+- Roads, sidewalks, traffic, walkers and paths all follow one `Path` (`src/model/path.ts`), measured in meters. The plan is still `src/model/city.ts`; everything that is no street or lot is in `src/world/land.ts`.
+- A lot can stand at any angle: `Frame.yaw` replaces the half turn. Town yaw to lot yaw is minus `frame.yaw`.
+- Saved cities: version 2 of the town document, stored as `metro`. The older ones (`city`, `town`) are only read. Old lots keep place, home and name; the new ones are added.
+- Cars more than 42 m away are drawn as simple shapes and trees more than about 120 m away as two balls on a stick. That pays for the larger city.
+- `tools/play-town.cjs` visits five lots that stand askew; `tools/play-drive.cjs` drives all of Willow Lane.
+
+| Medium quality, busiest of 8 directions, all passes counted, the cottage open | draw calls | triangles | before: draw calls | triangles |
+| --- | --- | --- | --- | --- |
+| Maple Street | 105 | 416,000 | 104 | 768,000 |
+| Elm Street | 113 | 461,000 | 102 | 685,000 |
+| Main Street | 116 | 485,000 | 108 | 785,000 |
+| Grand Street | 116 | 488,000 | 118 | 832,000 |
+| Corner of West Avenue and Main Street | 115 | 465,000 | 118 | 871,000 |
+| Willow Lane | 122 | 532,000 | | |
+| River Walk | 119 | 569,000 | | |
+| Park Crescent | 115 | 588,000 | | |
+| The park | 115 | 509,000 | | |
+| Acorn Court | 125 | 628,000 | | |
+| Map of the whole city | 101 | 483,000 | 112 | 351,000 |
+
+The numbers move with the people and cars that happen to be about. Memory on the graphics side: 231 MB, before 236 MB.
+
 ## Next
 1. Traffic lights, a garage for more cars, driving over the bridge.
 2. People who live in particular homes; designing a face of your own (now you choose one of 24).
@@ -173,11 +198,12 @@ Asked for by the owner: "a bit more organic ... more people that look nice, mayb
 5. Buildings from a description (needs a decision about an AI service).
 
 ## Known problems
+- The larger city: the four old streets are still straight, only what joins them bends. The lots on the inside of a bend leave wedges of plain grass. The river ends in the hills at both ends of the map. Under a street tree the third person camera can end up inside the leaves. At the edge of the whole-city map the grass ends in gray.
 - Driving: no driver shows behind the dark windows. The bridge over the river is for walking only. Traffic waits behind a car that blocks the lane instead of going round it, and turned-over cars, damage and traffic lights do not exist. Moving cars cannot be taken, only parked ones. How the steering feels was judged from numbers and pictures, not with hands on a real keyboard at full speed.
 - Neighbors' homes are closed until you visit them: from the street you see plain glass, not their rooms. Visiting covers the picture for a moment.
 - If two tabs change the same lot at once, the edited building is kept but can end up on another free lot.
 - The city was looked at in software drawing only, mostly at low quality.
-- People on the street belong to no home, and shops have no staff: you help yourself and nothing costs money. The streets and the forty lots cannot be moved or added to.
+- People on the street belong to no home, and shops have no staff: you help yourself and nothing costs money. The streets and the 73 lots cannot be moved or added to.
 - The city appears lot by lot after the start, nearest first. On the slow build machine the last street took up to three and a half minutes with other work running.
 - The upper floors of tall buildings are plain outsides with dark windows until you ride there. Towers have elevators but no stairs.
 - In an elevator the third person camera sits close behind the head; on an upright phone the view changes to first person there.
@@ -209,6 +235,8 @@ Asked for by the owner: "a bit more organic ... more people that look nice, mayb
 - Clothes are fitted to one build per body. Hems can open slightly in extreme poses.
 
 ## Decisions
+- Roads meet squarely: every road leaves a crossing straight for some 9 m and bends after that. So one kind of corner, crosswalk and turn fits everywhere.
+- Lots are flat rectangles of 40 x 44 m on every street. On the outside of a bend they fan out, and the front walk is made longer to reach the sidewalk.
 - Light bouncing indoors keeps only part of its color (`STYLE.bounceColor`), as eyes do. With all of it, wood floors turned every white wall orange.
 - Rooms are exposed brighter than the outdoors: an average exposure turns a pale room gray.
 - Pages is published by the GitHub Action on every push to main.

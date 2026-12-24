@@ -1,4 +1,4 @@
-import { BufferAttribute, type BufferGeometry, Color, CylinderGeometry, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, MeshBasicNodeMaterial, MeshLambertNodeMaterial, Group, PlaneGeometry, Quaternion, SphereGeometry, Vector2, Vector3, AdditiveBlending, Euler, type Frustum, Sphere } from 'three/webgpu';
+import { BoxGeometry, BufferAttribute, type BufferGeometry, Color, CylinderGeometry, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, MeshBasicNodeMaterial, MeshLambertNodeMaterial, Group, PlaneGeometry, Quaternion, SphereGeometry, Vector2, Vector3, AdditiveBlending, Euler, type Frustum, Sphere } from 'three/webgpu';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PEOPLE_LAYER } from '../engine/engine';
@@ -15,9 +15,14 @@ const DARK = '#2b2f33';
 const CREAM = '#efe6d3';
 const CHROME = '#c9ccc8';
 
+/** Set while the simple shapes are made that stand in for cars far away. */
+let simple = false;
+/** Cars closer than this many meters have round edges and wheels that turn. */
+const CLOSE = 42;
+
 /** A soft-edged block standing on `y`, its top drawn in by `top` (across, along) and moved back by `lean`. */
 function block(w: number, h: number, d: number, r: number, x: number, y: number, z: number, top: [number, number] = [1, 1], lean = 0): BufferGeometry {
-  const g = new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.05, h / 2.05, d / 2.05));
+  const g: BufferGeometry = simple ? new BoxGeometry(w, h, d) : new RoundedBoxGeometry(w, h, d, 2, Math.min(r, w / 2.05, h / 2.05, d / 2.05));
   // Slopes tilt the light by little enough that the normals can stay.
   if (top[0] !== 1 || top[1] !== 1 || lean) {
     const p = g.getAttribute('position');
@@ -25,7 +30,7 @@ function block(w: number, h: number, d: number, r: number, x: number, y: number,
   }
   return g.translate(x, y + h / 2, z);
 }
-const ball = (r: number, x: number, y: number, z: number, flat = 1) => new SphereGeometry(r, 14, 9).scale(1, 1, flat).translate(x, y, z);
+const ball = (r: number, x: number, y: number, z: number, flat = 1) => new SphereGeometry(r, simple ? 5 : 14, simple ? 3 : 9).scale(1, 1, flat).translate(x, y, z);
 const pair = (f: (s: number) => Piece): Piece[] => [f(-1), f(1)];
 
 /** Lamps, bumpers, arches and plates: a friendly face for every car. */
@@ -33,7 +38,7 @@ function trim(kind: CarKind, eye: number, r = 0.15): Piece[] {
   const { length: L, width: W, wheel, axles } = SIZES[kind];
   const [f, b] = [-L / 2, L / 2];
   return [
-    ...axles.map((z): Piece => [new CylinderGeometry(wheel + 0.075, wheel + 0.075, W + 0.012, 18, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(0, wheel, z), DARK]),
+    ...axles.map((z): Piece => [new CylinderGeometry(wheel + 0.075, wheel + 0.075, W + 0.012, simple ? 5 : 18, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).translate(0, wheel, z), DARK]),
     [block(W * 0.96, 0.17, 0.2, 0.08, 0, 0.27, f + 0.07), CHROME], [block(W * 0.96, 0.17, 0.2, 0.08, 0, 0.27, b - 0.07), CHROME],
     ...pair((s) => [ball(r + 0.035, s * W * 0.33, eye, f + 0.1, 0.55), CREAM]), ...pair((s) => [ball(r, s * W * 0.33, eye, f + 0.055, 0.6), '#fff3d0', HEAD]),
     ...pair((s) => [block(0.2, 0.17, 0.08, 0.035, s * W * 0.36, eye - 0.06, b - 0.015), '#a8322c', TAIL]),
@@ -111,13 +116,22 @@ function wheel(): BufferGeometry {
   return shape([[tire, '#26282b'], [hub, '#e4e2da'], ...spokes, [new CylinderGeometry(0.2, 0.2, 0.98, 10).rotateZ(Math.PI / 2), CREAM]]);
 }
 
-/** Draws every car in town with one call per kind, one for all wheels and one for the shade beneath. */
+/** The same car for far away: straight edges, and wheels that belong to it. */
+function plain(kind: CarKind): BufferGeometry {
+  simple = true;
+  try {
+    const { axles, wheel: r, width } = SIZES[kind];
+    return shape([...SHAPES[kind](), ...axles.map((z): Piece => [new CylinderGeometry(r, r, width + 0.04, 9).rotateZ(Math.PI / 2).translate(0, r, z), '#3d3f41'])]);
+  } finally { simple = false; }
+}
+
+/** Draws every car in town with one call per kind and distance, one for all wheels and one for the shade beneath. */
 export class CarView {
   readonly group = new Group();
   private readonly glow = uniform(0);
   private readonly bright = uniform(1);
   private readonly shadeOf = uniform(0.4);
-  private readonly bodies = new Map<CarKind, { mesh: InstancedMesh; paint: InstancedBufferAttribute }>();
+  private readonly bodies = new Map<string, { mesh: InstancedMesh; paint: InstancedBufferAttribute }>();
   private readonly wheels: InstancedMesh;
   private readonly shade: InstancedMesh;
   private readonly beams: InstancedMesh;
@@ -132,10 +146,10 @@ export class CarView {
       .add(vec3(1, 0.09, 0.05).mul(is(TAIL)).mul(this.glow.mul(0.7).add(paint.a.mul(this.bright).mul(0.55))))
       .add(vec3(1, 0.7, 0.42).mul(is(PANE)).mul(this.glow).mul(0.035))
       .add(c.rgb.mul(is(SIGN)).mul(this.glow).mul(1.1)).mul(step(-0.5, paint.a));
-    for (const kind of Object.keys(SHAPES) as CarKind[]) {
+    for (const kind of Object.keys(SHAPES) as CarKind[]) for (const far of [false, true]) {
       const paints = new InstancedBufferAttribute(new Float32Array(most * 4), 4);
-      const mesh = this.many(shape(SHAPES[kind]()).setAttribute('paint', paints), m, most);
-      this.bodies.set(kind, { mesh, paint: paints });
+      const mesh = this.many((far ? plain(kind) : shape(SHAPES[kind]())).setAttribute('paint', paints), m, most);
+      this.bodies.set(kind + (far ? ' far' : ''), { mesh, paint: paints });
     }
     this.wheels = this.many(wheel(), new MeshLambertNodeMaterial({ vertexColors: true }), most * 4);
     const dark = new MeshBasicNodeMaterial({ color: 0x000000, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
@@ -189,7 +203,7 @@ export class CarView {
       if (!view.intersectsSphere(this.ball)) continue;
       const far = (c.x - eye.x) ** 2 + (c.z - eye.z) ** 2;
       if (far > 260 ** 2) continue;
-      const b = this.bodies.get(c.kind)!;
+      const b = this.bodies.get(c.kind + (far > CLOSE ** 2 ? ' far' : ''))!;
       // A little bounce when it brakes or pulls away.
       m.compose(v.set(c.x, 0.05 + (c.y ?? 0), c.z), q.setFromEuler(e.set(c.pitch, c.yaw, c.lean ?? 0)), s.set(1, 1, 1));
       const i = b.mesh.count++;
@@ -198,7 +212,7 @@ export class CarView {
       b.paint.setXYZW(i, this.color.r, this.color.g, this.color.b, c.id >= 1000 ? -1 : +c.braking);
       const own = c.y !== undefined;
       m.compose(v, q.setFromEuler(own ? e : e.set(0, c.yaw, 0)), s);
-      if (far < 110 ** 2) for (const z of size.axles) for (const x of [-1, 1]) {
+      if (far <= CLOSE ** 2) for (const z of size.axles) for (const x of [-1, 1]) {
         k.makeRotationX(-c.roll);
         // Front wheels turn with the steering.
         if (c.steer && z < 0) k.premultiply(this.w.makeRotationY(-c.steer));

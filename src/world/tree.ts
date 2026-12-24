@@ -13,10 +13,16 @@ const CLUMPS: Record<TreeShape, [number, number, number, number][]> = {
 const SPRAYS: Record<TreeShape, number> = { round: 26, tall: 22, bush: 10 };
 const up = new Vector3(0, 1, 0);
 
-/** `coarse` trees stand so far away that nobody can count their sides. */
-export function lightTree(shape: TreeShape, seed = 7, coarse = false): LightTree {
+/** Beyond some 120 m two balls on a stick look just the same. */
+const DISTANT: Record<TreeShape, [number, number, number, number][]> = {
+  round: [[-0.25, 4.6, 0.1, 2.05], [0.75, 5.7, -0.1, 1.5]],
+  tall: [[0, 4.5, 0, 1.6], [0, 6.4, 0, 1.45]],
+  bush: [[0, 0.4, 0, 0.8]],
+};
+/** `coarse` trees stand so far away that nobody can count their sides, and `distant` ones farther still. */
+export function lightTree(shape: TreeShape, seed = 7, coarse = false, distant = false): LightTree {
   const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
-  const clumps = CLUMPS[shape];
+  const clumps = distant ? DISTANT[shape] : CLUMPS[shape];
   const low = Math.min(...clumps.map((c) => c[1] - c[3]));
   const high = Math.max(...clumps.map((c) => c[1] + c[3]));
   /** Darker toward the underside, as if the crown shaded itself. */
@@ -45,7 +51,7 @@ export function lightTree(shape: TreeShape, seed = 7, coarse = false): LightTree
     }
     paint(g, (h) => green.clone().multiplyScalar(shade(h)));
   }
-  if (shape !== 'bush' && coarse) paint(new CylinderGeometry(0.15, 0.26, 3.6, 5, 1, true).translate(0, 1.8, 0), () => new Color('#6b5544'));
+  if (shape !== 'bush' && coarse) paint(new CylinderGeometry(0.15, 0.26, 3.6, distant ? 3 : 5, 1, true).translate(0, 1.8, 0), () => new Color('#6b5544'));
   else if (shape !== 'bush') {
     const wood = new Color('#6b5544');
     paint(new CylinderGeometry(0.15, 0.26, 3.6, 7, 1, true).translate(0, 1.8, 0), () => wood);

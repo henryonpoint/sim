@@ -33,6 +33,8 @@ interface Road { key: string; streets: Streets; mesh: Mesh }
 
 /** How far away, in meters, trees still have all their branches and leaves, and shade under them. */
 const FULL = { light: 70, rich: 95 };
+/** Trees are at their simplest beyond this many times as far. */
+const DISTANT = 1.3;
 /** From here on a group of lots is drawn as one, and from further out all else about them is forgotten until someone comes closer. */
 const APART = 125;
 const FORGET = 215;
@@ -340,17 +342,19 @@ export class TownView {
       m.opacityNode = smoothstep(1, 0.25, r).mul(this.shade);
       this.discMaterial = m;
     }
-    const set = (key: string, g: () => BufferGeometry, m: Material, list: Matrix4[], far = false) => {
+    const set = (key: string, g: () => BufferGeometry, m: Material, list: Matrix4[], from = 0, to = from ? Infinity : 1) => {
       let t = this.trees.get(key);
       // The same grove is planted again and again; a new one costs far more than new places for its trees.
-      if (!t || t.room < list.length) { t?.drop(); this.trees.set(key, (t = new Grove(this.group, g(), m, list.length, far))); }
+      if (!t || t.room < list.length) { t?.drop(); this.trees.set(key, (t = new Grove(this.group, g(), m, list.length, from, to))); }
       t.at = list;
       t.mesh.visible = !this.flat;
     };
     for (const kind of Object.keys(at) as TreeShape[]) {
       set(`${kind} trunks`, () => this.shape(kind, false).solid, this.bark, at[kind]);
       set(`${kind} leaves`, () => this.shape(kind, false).leaves, this.leaves, at[kind]);
-      set(`${kind} far`, () => this.shape(kind, true).solid, this.bark, at[kind], true);
+      set(`${kind} far`, () => this.shape(kind, true).solid, this.bark, at[kind], 1, DISTANT);
+      // Bushes that far away are smaller than a point on the screen.
+      if (kind !== 'bush') set(`${kind} distant`, () => lightTree(kind, 7, true, true).solid, this.bark, at[kind], DISTANT);
     }
     set('shade', () => this.disc, this.discMaterial, under);
     this.looked.x = 1e9;
@@ -522,7 +526,7 @@ class Grove {
   readonly mesh: InstancedMesh;
   readonly room: number;
   at: Matrix4[] = [];
-  constructor(group: Group, g: BufferGeometry, m: Material, count: number, private readonly far: boolean) {
+  constructor(group: Group, g: BufferGeometry, m: Material, count: number, private readonly from: number, private readonly to: number) {
     this.room = Math.ceil(count * 1.3) + 40;
     this.mesh = new InstancedMesh(g, m, this.room);
     // Which trees these are changes all the time, so there is no telling where they lie.
@@ -539,7 +543,8 @@ class Grove {
       const [dx, dz] = [e[12]! - eye.x, e[14]! - eye.z];
       const d = Math.hypot(dx, dz);
       if (d > 14 && dx * way.x + dz * way.z < d * least) continue;
-      if ((Math.hypot(e[12]! - eye.x, e[14]! - eye.z, eye.y) > reach) === this.far) this.mesh.setMatrixAt(n++, m);
+      const away = Math.hypot(dx, dz, eye.y) / reach;
+      if (away >= this.from && away < this.to) this.mesh.setMatrixAt(n++, m);
     }
     this.mesh.count = n;
     this.mesh.instanceMatrix.needsUpdate = true;
