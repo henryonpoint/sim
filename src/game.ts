@@ -641,7 +641,7 @@ export class Game {
     const s = STREETS.find((q) => q.id === street);
     // The card at the left covers part of a wide screen.
     const aside = (span: number) => (innerWidth > 720 ? (-span * 150) / innerHeight : 0);
-    if (!s) { const span = Math.max(610, 560 / wide); this.gliding = { at: [aside(span) - 4, wide > 1 ? 262 : 300], span }; return; }
+    if (!s) { const span = Math.max(690, 560 / wide); this.gliding = { at: [aside(span) - 4, wide > 1 ? 292 : 300], span }; return; }
     const here = this.hood.here;
     const lots = SITES.filter((q) => q.street === s.id).map((q) => q.at);
     if (!lots.length) return;

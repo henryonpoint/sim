@@ -223,8 +223,13 @@ function hills(): Paint {
   const low = rgb('#4e8228'); const high = rgb('#6f9f7c');
   for (let i = 0; i < N; i++) for (let j = 0; j < RINGS; j++) {
     const [a, b] = [(i / N) * 6.28319, ((i + 1) / N) * 6.28319];
-    const tone = low.map((v, k) => v + (high[k]! - v) * Math.min((j / (RINGS - 1)) ** 1.4 * 1.5, (RINGS - 1 - j) / 3, 1)) as V3;
-    p.quad(at(a, j), at(b, j), at(b, j + 1), at(a, j + 1), tone);
+    const tone = (q: number) => low.map((v, k) => v + (high[k]! - v) * Math.min((q / RINGS) ** 1.4 * 1.5, (RINGS - q) / 4, 1)) as V3;
+    const [near, far] = [tone(j), tone(j + 1)];
+    const from = p.color.length;
+    p.quad(at(a, j), at(b, j), at(b, j + 1), at(a, j + 1), near);
+    const wide = (p.color.length - from) / 6;
+    // One color flows into the next, corner by corner.
+    [near, near, far, near, far, far].forEach((c, k) => c.forEach((v, n) => { p.color[from + k * wide + n] = v; }));
   }
   return p;
 }
@@ -243,20 +248,20 @@ function woods(out: Land, wild: number, rnd: () => number): void {
     trees.push(t);
     return true;
   };
-  let [far, town] = [Math.round(wild * 0.62), Math.round(wild * 0.34)];
-  for (let i = 0; i < 40000 && (far > 0 || town > 0); i++) {
+  let [far, town, park] = [Math.round(wild * 0.6), Math.round(wild * 0.4), Math.round(wild * 0.16)];
+  for (let i = 0; i < 40000 && (far > 0 || town > 0 || park > 0); i++) {
     const [x, z] = [MID[0] + (rnd() * 2 - 1) * (OVAL[0] + 20), MID[1] + (rnd() * 2 - 1) * (OVAL[1] + 10)];
     if (((x - MID[0]) / (OVAL[0] + 26)) ** 2 + ((z - MID[1]) / (OVAL[1] + 26)) ** 2 > 1) continue;
     const home = inside(x, z);
-    if (home ? town <= 0 : far <= 0) continue;
-    const thick = patches(x, z, home ? 26 : 44);
     const green = home && inPark(x, z);
-    if (thick < (home ? (green ? 0.42 : 0.47) : 0.4) || rnd() > (thick - 0.25) * 2.2) continue;
+    if ((green ? park : home ? town : far) <= 0) continue;
+    const thick = patches(x, z, home ? 26 : 44);
+    if (thick < (home ? 0.44 : 0.4) || rnd() > (thick - 0.25) * 2.2) continue;
     // Small trees gather around large ones.
     const big = rnd() ** (home ? 1.8 : 1.2);
     const scale = home ? 0.55 + big * 0.85 : 0.75 + big * 1.05;
     if (!free(x, z, home ? 0.8 + scale : 2 + scale * 1.6)) continue;
-    if (grow(x, z, scale, rnd() < 0.28 ? 'tall' : 'round', 1.25)) { if (home) town--; else far--; }
+    if (grow(x, z, scale, rnd() < 0.28 ? 'tall' : 'round', 1.25)) { if (green) park--; else if (home) town--; else far--; }
   }
   // Brush along the water and at the edges of the groves.
   let bushes = Math.round(wild * 0.34);

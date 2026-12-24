@@ -18,7 +18,7 @@ const { chromium } = require('playwright');
     let drawn = 0; const { backend } = g.engine.renderer; const one = backend.draw.bind(backend); backend.draw = (...a) => { drawn++; return one(...a); };
     // The renderer draws the scene once per turn of the browser.
     window.draw = async (n = 1) => { for (let i = 0; i < n; i++) { await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); drawn = 0; g.engine.render = render; g.frame((t += 1000 / 60)); g.engine.render = () => {}; } return drawn; };
-    window.at = (x, z, yaw) => { const f = g.frameAt; const [a, b] = f.turn ? [f.x - x, f.z - z] : [x - f.x, z - f.z]; g.player.place(a, b, yaw + (f.turn ? Math.PI : 0), 1); };
+    window.at = (x, z, yaw) => { const f = g.frameAt; const [c, s, a, b] = [Math.cos(f.yaw), Math.sin(f.yaw), x - f.x, z - f.z]; g.player.place(a * c - b * s, a * s + b * c, yaw - f.yaw, 1); };
   });
   await page.locator('.welcome .primary').click({ timeout: 5000 }).catch(() => 0);
   await ev(() => { document.exitPointerLock?.(); at(0, 6.4, 1.57); run(1); });
@@ -34,7 +34,7 @@ const { chromium } = require('playwright');
   await ev(() => { game.player.place(0, 0, 0, 1); run(6); });
   say(await ev(() => who.hail <= 0 && !document.querySelector('.bubble-on')), 'and then go their way');
 
-  r = await ev(() => { const L = game.life; const c = L.traffic.cars.find((q) => !q.off); const lane = L.ways.lanes[0]; L.traffic.cars.forEach((q) => { if (q !== c && q.lane === lane) q.off = true; }); Object.assign(c, { lane, next: lane.turns[0], s: 90, goes: false, speed: 7 }); L.turns.done(c); const s = 112; at(lane.from[0] + lane.dir[0] * s, lane.from[1], 0); L.traffic.fill = () => {}; run(9); const me = game.standing; return [c.speed, Math.hypot(c.x - me[0], c.z - me[1]), me]; });
+  r = await ev(() => { const L = game.life; const c = L.traffic.cars.find((q) => !q.off); const lane = L.ways.lanes[0]; L.traffic.cars.forEach((q) => { if (q !== c && q.lane === lane) q.off = true; }); Object.assign(c, { lane, next: lane.turns[0], s: 90, goes: false, speed: 7 }); L.turns.done(c); const s = 112; const q = lane.path.at(s); at(q.x, q.z, 0); L.traffic.fill = () => {}; run(9); const me = game.standing; return [c.speed, Math.hypot(c.x - me[0], c.z - me[1]), me]; });
   say(r[0] < 0.05 && r[1] > 2 && r[1] < 9, `a car waits ${r[1].toFixed(1)} m away while you stand in the road`);
   r = await ev(() => { const L = game.life; const c = L.traffic.parked.find((q) => Math.abs(q.z) < 5); at(c.x, 0, c.z > 0 ? Math.PI : 0); game.controls.keys.add('KeyW'); run(2.5); game.controls.keys.clear(); return [game.standing[1], c.z]; });
   say(Math.abs(r[0]) < Math.abs(r[1]) - 0.6, `a parked car cannot be walked through: stopped at ${r[0].toFixed(2)}, car at ${r[1].toFixed(2)}`);

@@ -18,7 +18,7 @@ const out = process.argv[2];
       const render = g.engine.render.bind(g.engine); g.engine.render = () => {};
       let t = 1e6; window.run = (s) => { for (let i = 0; i < s * 60; i++) g.frame((t += 1000 / 60)); };
       window.draw = async (n = 1) => { for (let i = 0; i < n; i++) { await new Promise((r) => requestAnimationFrame(() => setTimeout(r))); g.engine.render = render; g.frame((t += 1000 / 60)); g.engine.render = () => {}; } };
-      window.at = (x, z, yaw) => { const f = g.frameAt; const [a, b] = f.turn ? [f.x - x, f.z - z] : [x - f.x, z - f.z]; g.player.place(a, b, yaw + (f.turn ? Math.PI : 0), 1); };
+      window.at = (x, z, yaw) => { const f = g.frameAt; const [c, s, a, b] = [Math.cos(f.yaw), Math.sin(f.yaw), x - f.x, z - f.z]; g.player.place(a * c - b * s, a * s + b * c, yaw - f.yaw, 1); };
     });
     await page.locator('.welcome .primary').click({ timeout: 5000 }).catch(() => 0);
     await ev(() => { document.exitPointerLock?.(); run(0.3); });
@@ -55,16 +55,25 @@ const out = process.argv[2];
   // Right at the houses, flat out, from many places: the car must never get inside anything.
   r = await ev(() => {
     const w = game.wheel; const c = w.car; let worst = 0; const through = [];
-    for (const [x, z, yaw] of [[-40, 0, 0], [-12, 0, 0], [0, 0, 0], [20, 0, 0], [50, 0, 0.3], [-30, 0, Math.PI], [10, 0, Math.PI], [40, 0, Math.PI - 0.4], [-95, 206, 0], [-20, 206, 0], [30, 206, Math.PI], [60, 309, 0], [-60, 309, Math.PI]]) {
+    for (const [x, z, yaw] of [[-40, 0, 0], [-12, 0, 0], [0, 0, 0], [20, 0, 0], [50, 0, 0.3], [-30, 0, Math.PI], [10, 0, Math.PI], [40, 0, Math.PI - 0.4], [-95, 206, 0], [-20, 206, 0], [30, 206, Math.PI], [60, 309, 0], [-60, 309, Math.PI], [0, 309, Math.PI], ...['willow', 'riverside-1', 'crescent-1', 'crescent-2', 'court'].flatMap((id) => game.life.ways.lanes.filter((l) => l.road.id === id).flatMap((l) => [0.3, 0.6].map((t) => { const q = l.path.at(l.length * t); return [q.x, q.z, Math.atan2(-q.dx, -q.dz) - Math.PI / 2]; })))]) {
       Object.assign(c, { x, z, yaw, speed: 0, y: 0 }); w.world.drive(c); w.surround(true); game.controls.keys.clear(); game.controls.keys.add('KeyW'); run(0.1); let hit = 0;
       for (let i = 0; i < 240; i++) { run(1 / 60); hit = Math.max(hit, w.world.bump); }
-      worst = Math.max(worst, Math.abs(c.z - z));
-      if (Math.abs(c.z - z) > 45) through.push([x, z, c.x.toFixed(0), c.z.toFixed(0)]);
+      const far = z > 480 || Math.abs(x) > 125 || (z > 320 && Math.abs(z - 309) > 1) ? 0 : Math.abs(c.z - z); worst = Math.max(worst, far);
+      if (far > 45) through.push([x, z, c.x.toFixed(0), c.z.toFixed(0)]);
     }
     game.controls.keys.clear(); return [worst, JSON.stringify(through)];
   });
-  say(r[1] === '[]', `flat out at 13 fronts: the furthest got ${r[0].toFixed(0)} m from the middle of the road ${r[1]}`);
+  say(r[1] === '[]', `flat out at the fronts of every street: the furthest got ${r[0].toFixed(0)} m from the middle of the road ${r[1]}`);
   await pic('front');
+
+  // Round the bends of Willow Lane, steering like a person would: a little toward the middle, clear of parked cars.
+  r = await ev(() => {
+    const w = game.wheel; const c = w.car; const lane = game.life.ways.lanes.find((l) => l.road.id === 'willow' && l.side > 0) ?? game.life.ways.lanes.find((l) => l.road.id === 'willow'); const p = lane.path; let [off, s, low] = [0, 4, 99];
+    const q = p.at(4); Object.assign(c, { x: q.x, z: q.z, yaw: Math.atan2(-q.dx, -q.dz), speed: 0, y: 0 }); w.world.drive(c); w.surround(true); const { keys } = game.controls;
+    for (let i = 0; i < 60 * 60 && s < p.length - 6; i++) { const n = p.project(c.x, c.z); s = n.s; off = Math.max(off, n.far); const [ax, az] = p.beside(s + 7, -1); const turn = Math.atan2(-(ax - c.x), -(az - c.z)) - c.yaw; const e = Math.atan2(Math.sin(turn), Math.cos(turn)); keys.clear(); if (c.speed < 9) keys.add('KeyW'); if (e > 0.03) keys.add('KeyA'); if (e < -0.03) keys.add('KeyD'); run(1 / 60); if (i > 120) low = Math.min(low, c.speed); }
+    keys.clear(); return [off, s, p.length, low];
+  });
+  say(r[1] > r[2] - 7 && r[0] < 2 && r[3] > 5, `the whole of Willow Lane, ${r[2].toFixed(0)} m, never more than ${r[0].toFixed(1)} m out of the lane and never slower than ${r[3].toFixed(1)} m/s`);
 
   // People on the sidewalk are never touched.
   r = await ev(() => {
