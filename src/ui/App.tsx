@@ -71,7 +71,7 @@ export function App({ game }: { game: Game }) {
           <nav className="corner">
             {!building && !s.map && <IconButton label={s.drive ? (s.settings.third ? 'Look over the hood' : 'See the car from behind') : s.settings.third ? 'Look through your own eyes' : 'See yourself from behind'} on={s.settings.third} onClick={() => game.toggleView()}><Icon d={PERSON} /></IconButton>}
             {!s.touch && <IconButton label="Controls" on={s.panel === 'keys'} onClick={() => s.set({ panel: s.panel === 'keys' ? 'none' : 'keys' })}><Icon d={KEYS} /></IconButton>}
-            {!building && !s.map && <IconButton label="Choose who you are" on={s.panel === 'you'} onClick={() => { s.set({ panel: s.panel === 'you' ? 'none' : 'you' }); if (!s.drive) s.setting({ third: true }); }}><Icon d={SHIRT} /></IconButton>}
+            {!building && !s.map && <IconButton label="Choose who you are" on={s.panel === 'you'} onClick={() => { s.set({ panel: s.panel === 'you' ? 'none' : 'you' }); if (!s.drive && s.panel !== 'you') s.setting({ third: true }); }}><Icon d={SHIRT} /></IconButton>}
             <IconButton label="Settings" on={s.panel === 'settings'} onClick={() => s.set({ panel: s.panel === 'settings' ? 'none' : 'settings' })}><Icon d={SLIDERS} /></IconButton>
           </nav>
           {s.panel === 'settings' && <SettingsPanel />}

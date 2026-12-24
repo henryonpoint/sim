@@ -66,7 +66,7 @@ function shape(kind: 'heads' | 'outfits', id: string): Shape {
   const key = `${kind}/${id}`;
   let s = a.shapes.get(key);
   if (s) return s;
-  const p = a.doc[kind][id] ?? Object.values(a.doc[kind])[0]!;
+  const p = (Object.hasOwn(a.doc[kind], id) ? a.doc[kind][id] : undefined) ?? Object.values(a.doc[kind])[0]!;
   const bytes = (at: number, n: number) => new Uint8Array(a.data, a.at + at, n);
   const data = new Uint8Array(p.n * STRIDE);
   MeshoptDecoder.decodeVertexBuffer(data, p.n, STRIDE, bytes(...p.v));

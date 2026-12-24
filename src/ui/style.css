@@ -176,7 +176,9 @@ select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid v
 
 @media (max-width: 860px) {
   .topbar { left: 10px; right: 112px; top: 10px; }
-  .corner { right: 10px; top: 10px; }
+  /* Two buttons in a row; the third goes below, clear of the choice of modes. */
+  .corner { right: 10px; top: 10px; width: 94px; flex-wrap: wrap; justify-content: flex-end; }
+  .corner [aria-label='Choose who you are'] { order: 1; }
   .home { max-width: 130px; min-width: 0; overflow: hidden; }
   .home strong, .home span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .modes button { padding: 0 12px; }

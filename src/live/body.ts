@@ -1,5 +1,5 @@
 import { Bone, type BufferGeometry, Group, Matrix4, MeshLambertNodeMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3 } from 'three/webgpu';
-import { PEOPLE_LAYER } from '../engine/engine';
+import { drop, PEOPLE_LAYER } from '../engine/engine';
 import t, { type N } from '../engine/tsl';
 import { cellOf, COLORS, doc, figureOf, lookUp, paintOf, table, writePalette, type Look } from './figure';
 import { MANNERS, mannerOf, stepAt, type Manner } from './manners';
@@ -139,7 +139,7 @@ export class Body {
   get visible(): boolean { return this.group.visible; }
   set visible(on: boolean) { this.group.visible = on; }
 
-  dispose(): void { this.group.removeFromParent(); this.mesh.geometry.dispose(); this.mesh.skeleton.dispose(); taken.delete(this.row); }
+  dispose(): void { this.group.removeFromParent(); drop(this.mesh); this.mesh.skeleton.dispose(); taken.delete(this.row); }
 
   /** Advances the pose. `speed` is how fast the feet travel over the ground. */
   update(dt: number, speed: number, airborne = false): void {

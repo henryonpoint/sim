@@ -1,6 +1,6 @@
 import {
   AgXToneMapping, Box3, DirectionalLight, Matrix4, GPUTimer, HalfFloatType, NearestFilter, PCFShadowMap, PerspectiveCamera, QuadMesh, NodeMaterial, RGFormat, RenderPipeline,
-  MeshLambertNodeMaterial, RenderTarget, Scene, UnsignedByteType, Vector3, DataUtils, WebGPURenderer, type Object3D,
+  MeshLambertNodeMaterial, RenderTarget, Scene, UnsignedByteType, Vector3, DataUtils, WebGPURenderer, type EventDispatcher, type Mesh, type Object3D,
 } from 'three/webgpu';
 import { ao } from 'three/addons/tsl/display/GTAONode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -24,6 +24,12 @@ export const PEOPLE_LAYER = 3;
 /** Plain solids that only hold back light. */
 const BLOCK_LAYER = 4;
 export const CAST_MASK = (1 << CAST_LAYER) | (1 << BLOCK_LAYER);
+/** Takes a mesh away for good. The renderer keeps what it knows about a mesh until the mesh itself says it is gone. */
+export function drop(m: Mesh): void {
+  m.removeFromParent();
+  (m as unknown as EventDispatcher<{ dispose: object }>).dispatchEvent({ type: 'dispose' });
+  m.geometry.dispose();
+}
 /** Marks something as part of the picture the player sees, and as something that casts if it does. */
 export function inView(o: Object3D): void {
   o.layers.set(VIEW_LAYER);

@@ -2,7 +2,7 @@ import { MeshBVH } from 'three-mesh-bvh';
 import {
   AdditiveBlending, CanvasTexture, BufferAttribute, BufferGeometry, CircleGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicNodeMaterial, MeshLambertNodeMaterial, Quaternion, SRGBColorSpace, Vector3, type Material, type PerspectiveCamera,
 } from 'three/webgpu';
-import { inView, type Engine } from '../engine/engine';
+import { drop, inView, type Engine } from '../engine/engine';
 import { isLight } from '../engine/quality';
 import t from '../engine/tsl';
 import { SITES, STREETS } from '../model/city';
@@ -106,7 +106,7 @@ export class TownView {
     // A newer home may have taken the plot meanwhile.
     if (this.fronts.get(plot.id) !== f) return false;
     f.waiting = false;
-    if (f.prior) { f.prior.removeFromParent(); f.prior.geometry.dispose(); f.prior = null; }
+    if (f.prior) { drop(f.prior); f.prior = null; }
     this.solids.delete(plot.id);
     if (made) { f.yard = made.yard; f.frame = frameOf(plot, made.yard); }
     this.build(plot.id, f, made);
@@ -133,17 +133,23 @@ export class TownView {
 
   private readonly clusters: Cluster[] = group();
   /** Joins far groups of lots into one, takes near ones apart again, and lets go of what nobody can see. */
-  private gather(eye: Vector3, zoom: number): void {
+  private gather(eye: Vector3, zoom: number, home: Vec2 | null): void {
     const up = Math.max(0, eye.y - 12);
+    const back: [number, Cluster][] = [];
     for (const c of this.clusters) {
       const far = Math.min(...c.at.map(([x, z]) => Math.hypot(x - eye.x, z - eye.z, up))) * Math.min(1.15, zoom);
       const mine = c.ids.flatMap((id) => { const f = this.fronts.get(id); return f && id !== this.here ? [f] : []; });
-      c.away = far > (c.away ? APART - 8 : APART) && mine.every((f) => !f.waiting);
-      if (c.away) {
+      // What to let go of depends on where the player is, not on how high above the map the camera hangs.
+      const off = Math.min(...c.at.map(([x, z]) => (home ? Math.hypot(x - home[0], z - home[1]) : Math.hypot(x - eye.x, z - eye.z, up)))) * (home ? 1 : Math.min(1.15, zoom));
+      const ready = mine.every((f) => !f.waiting);
+      // Homes that were let go of stay in the joined picture until every one of them is back.
+      const bare = !!c.mesh && mine.some((f) => f.far && !f.mesh && !f.prior);
+      c.away = bare || (far > (c.away ? APART - 8 : APART) && ready);
+      if (c.away && ready) {
         const key = mine.map((f) => f.key).join(' ');
         if (c.key !== key) {
           c.key = key;
-          if (c.mesh) { c.mesh.removeFromParent(); c.mesh.geometry.dispose(); c.mesh = null; }
+          if (c.mesh) { drop(c.mesh); c.mesh = null; }
           const parts = mine.flatMap((f) => (f.far ? [f.far] : []));
           if (parts.length) c.mesh = this.mesh(TownView.shape(join(parts)), this.plain);
         }
@@ -152,12 +158,13 @@ export class TownView {
       for (const f of mine) {
         const m = f.mesh ?? f.prior;
         if (m) m.visible = !c.away;
-        if (c.away && far > FORGET && f.mesh) { f.mesh.removeFromParent(); f.mesh.geometry.dispose(); f.mesh = null; }
+        if (c.away && off > FORGET && f.mesh) { drop(f.mesh); f.mesh = null; }
       }
-      if (c.away && far > FORGET) for (const id of c.ids) if (id !== this.here) this.solids.delete(id);
-      // Somebody is on the way back: have it ready before it is needed.
-      if (far < FORGET - 25) for (const id of c.ids) { const f = this.fronts.get(id); if (f && id !== this.here && !f.mesh && f.far && !f.waiting) this.recall(id, f); }
+      if (c.away && off > FORGET) for (const id of c.ids) if (id !== this.here) this.solids.delete(id);
+      if (off < FORGET - 25) back.push([off, c]);
     }
+    // Somebody is on the way back: have it ready before it is needed, the nearest first.
+    for (const [, c] of back.sort((a, b) => a[0] - b[0])) for (const id of c.ids) { const f = this.fronts.get(id); if (f && id !== this.here && !f.mesh && f.far && !f.waiting) this.recall(id, f); }
   }
   private recall(id: string, f: Front): void {
     f.waiting = true;
@@ -196,12 +203,12 @@ export class TownView {
       fresh = true;
     }
     if (!fresh) return;
-    if (this.pools) { this.pools.removeFromParent(); this.pools.geometry.dispose(); }
+    if (this.pools) { drop(this.pools); }
     this.pools = this.light([...this.land.lamps, ...[...this.roads.values()].flatMap((r) => r.streets.lamps)]);
   }
   private lay(id: string, key: string, streets: Streets): void {
     const old = this.roads.get(id)?.mesh;
-    if (old) { old.removeFromParent(); old.geometry.dispose(); }
+    if (old) { drop(old); }
     this.roads.set(id, { key, streets, mesh: this.painted(streets.paint) });
     this.wall(id, streets.paint.solid);
   }
@@ -377,7 +384,7 @@ export class TownView {
   private readonly looked = new Vector3(1e9, 0, 0);
   private readonly eye = new Vector3();
   /** Picks how much of everything to draw from where the camera is. */
-  look(camera: PerspectiveCamera): void {
+  look(camera: PerspectiveCamera, home: Vec2 | null = null): void {
     // A long lens brings things closer.
     const zoom = Math.tan((camera.fov * Math.PI) / 360) / 0.6;
     const eye = this.eye.copy(camera.position).applyMatrix4(this.back.copy(this.group.matrix).invert());
@@ -392,7 +399,7 @@ export class TownView {
     this.wide = wide;
     this.zoomed = zoom;
     const light = isLight(this.engine.quality);
-    this.gather(eye, zoom);
+    this.gather(eye, zoom, home);
     for (const f of this.fronts.values()) if (f.mesh?.visible) {
       // Nothing that is left out would be wider than a few points on the screen.
       const [dx, dz] = [Math.max(0, Math.abs(eye.x - f.frame.x) - 14), Math.max(0, Math.abs(eye.z - f.frame.z) - 14)];

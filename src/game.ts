@@ -1333,7 +1333,7 @@ export class Game {
       player.boom = ui.settings.third && ui.phase === 'playing' && !player.flying && !(this.cab && engine.camera.aspect < 1) ? this.back : 0;
       player.apply(engine.camera, dt);
     }
-    this.streets.look(engine.camera);
+    this.streets.look(engine.camera, this.mapping ? this.standing : null);
     if (!this.building && !this.away && !this.wheel.car) { const around = this.streets.around(player.feet); if (around) player.around = around; }
     this.wearBody(dt);
     this.deeds.tick(dt, this.me);
