@@ -1,7 +1,7 @@
-import { AVENUES, PLOT, SITES, STREET, STREETS, type Site, type Zone } from './city';
+import { CROSSINGS, fromPond, fromRiver, inPark, PLOT, RIVER, roadAt, ROADS, SITES, STREET, toLot, toTown, TRAILS, type Frame, type Site, type Zone } from './city';
 import type { Id, LotDoc, Vec2 } from './types';
 
-export { ALONG, PLOT, STREET } from './city';
+export { ALONG, PLOT, RIVER, riverAt, STREET, toLot, toTown, type Frame } from './city';
 
 /**
  * The city as data: which home stands on which plot. Every plot holds an ordinary
@@ -12,15 +12,15 @@ export interface Plot {
   id: Id;
   /** Middle of the plot. */
   at: Vec2;
-  /** Half turns: 0 looks south to the street, 1 looks north. */
-  turn: 0 | 1;
+  /** Which way it looks: 0 is south to the street, a half turn is north, and along a bend anything. */
+  yaw: number;
   /** A saved home, or one that is drawn from the numbers in its own id. See `drawnId`. */
   home: Id | null;
   /** What a home the game drew is called here, so that no two share a name. */
   name?: string;
 }
 export interface TownDoc {
-  version: 1;
+  version: 2;
   id: Id;
   name: string;
   plots: Plot[];
@@ -42,12 +42,22 @@ export function drawnFrom(id: Id | null): { zone: Zone; seed: number } | null {
 const sites = new Map(SITES.map((s) => [s.id, s]));
 export const siteOf = (p: Pick<Plot, 'id'>): Site => sites.get(p.id) ?? SITES[0]!;
 
-const plotOn = (s: Site): Plot => ({ id: s.id, at: [...s.at], turn: s.turn, home: null });
-export const emptyTown = (id: Id, name: string): TownDoc => ({ version: 1, id, name, plots: SITES.map(plotOn), here: 'n3' });
+const plotOn = (s: Site): Plot => ({ id: s.id, at: [...s.at], yaw: s.yaw, home: null });
+export const emptyTown = (id: Id, name: string): TownDoc => ({ version: 2, id, name, plots: SITES.map(plotOn), here: 'n3' });
 
-/** Gives a town saved when there was only Maple Street the rest of the city. Returns the plots that are new. */
+/** Lots as they were saved before the streets had bends: half turns only. */
+type OldPlot = Omit<Plot, 'yaw'> & { turn: 0 | 1 };
+/** Reads a town as any earlier version saved it. Homes and names stay on their plots. */
+export function readTown(t: Omit<TownDoc, 'version' | 'plots'> & { version: number; plots: (Plot | OldPlot)[] }): TownDoc {
+  return { ...t, version: 2, plots: t.plots.map((p): Plot => { const { turn, yaw, ...rest } = p as OldPlot & Plot; return { ...rest, yaw: yaw ?? (turn ?? 0) * Math.PI }; }) };
+}
+/**
+ * Gives a town saved when the city was smaller the rest of it, and returns the plots
+ * that are new. Where a plot lies is always taken from the plan.
+ */
 export function growTown(t: TownDoc): Plot[] {
   const had = new Set(t.plots.map((p) => p.id));
+  for (const p of t.plots) { const s = sites.get(p.id); if (s) { p.at = [...s.at]; p.yaw = s.yaw; } }
   const fresh = SITES.filter((s) => !had.has(s.id)).map(plotOn);
   t.plots.push(...fresh);
   return fresh;
@@ -71,29 +81,29 @@ export function mergeTown(theirs: TownDoc | null, ours: TownDoc, changed: Readon
   return { ...ours, name: changed.has('name') ? ours.name : theirs.name, plots };
 }
 
-/** Middle line of the river behind the north side. */
-export const riverAt = (x: number): number => -70 + 5.5 * Math.sin(x / 31 + 0.6) + 2.2 * Math.sin(x / 13);
-export const RIVER = 6.2;
-
 /** Where a lot's own middle comes to lie: its front edge always meets the sidewalk, whatever its depth. */
-export interface Frame { x: number; z: number; turn: 0 | 1 }
 export function frameOf(p: Plot, lot: Pick<LotDoc, 'size'> | null): Frame {
   const back = lot ? PLOT[1] / 2 - lot.size[1] / 2 : 0;
-  return { x: p.at[0], z: p.at[1] + (p.turn ? -back : back), turn: p.turn };
+  const [x, z] = toTown({ x: p.at[0], z: p.at[1], yaw: p.yaw }, [0, back]);
+  return { x, z, yaw: p.yaw };
 }
-/** From a lot to the town, and back. */
-export const toTown = (f: Frame, p: Vec2): Vec2 => (f.turn ? [f.x - p[0], f.z - p[1]] : [f.x + p[0], f.z + p[1]]);
-export const toLot = (f: Frame, p: Vec2): Vec2 => (f.turn ? [f.x - p[0], f.z - p[1]] : [p[0] - f.x, p[1] - f.z]);
 
-export const plotAt = (t: TownDoc, p: Vec2, reach = 0): Plot | null => t.plots.find((q) => Math.abs(p[0] - q.at[0]) < PLOT[0] / 2 + reach && Math.abs(p[1] - q.at[1]) < PLOT[1] / 2 + reach) ?? null;
+export const plotAt = (t: TownDoc, p: Vec2, reach = 0): Plot | null => t.plots.find((q) => { const [x, z] = toLot({ x: q.at[0], z: q.at[1], yaw: q.yaw }, p); return Math.abs(x) < PLOT[0] / 2 + reach && Math.abs(z) < PLOT[1] / 2 + reach; }) ?? null;
 
 /** A name for wherever someone stands outdoors. */
 export function placeName(p: Vec2): string {
-  const by = AVENUES.find((a) => Math.abs(p[0] - a.x) < STREET.plot);
-  const s = STREETS.find((q) => Math.abs(p[1] - q.z) < STREET.plot);
-  if (s && Math.abs(p[0]) < AVENUES[1]!.x + STREET.plot) return s.name;
-  if (by && p[1] > 0 && p[1] < STREETS[STREETS.length - 1]!.z) return by.name;
-  if (Math.abs(p[1] - riverAt(p[0])) < RIVER + 9) return 'By the river';
+  const [x, z] = p;
+  const r = roadAt(x, z, STREET.plot);
+  if (r) {
+    // At a crossing the street with the houses gives the name.
+    const c = CROSSINGS.find((q) => Math.hypot(q.at[0] - x, q.at[1] - z) < STREET.plot);
+    return (c && [r.road, ...ROADS.filter((q) => q.a === c.id || q.b === c.id)].find((q) => q.street.zone)?.street.name) ?? r.road.street.name;
+  }
+  const end = CROSSINGS.find((q) => q.round && Math.hypot(q.at[0] - x, q.at[1] - z) < 17);
+  if (end) return ROADS.find((q) => q.b === end.id)!.street.name;
+  if (inPark(x, z)) return fromPond(x, z) < 9 ? 'By the pond' : 'The park';
+  if (TRAILS.some((t) => t.paved && t.path.near(x, z, 4) && t.path.project(x, z).far < 4)) return 'By the river';
+  if (fromRiver(x, z) < RIVER + 9) return 'By the river';
   return 'Outside';
 }
 

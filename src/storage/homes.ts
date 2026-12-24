@@ -1,4 +1,4 @@
-import { mergeTown, validateTown, type TownDoc } from '../model/town';
+import { mergeTown, readTown, validateTown, type TownDoc } from '../model/town';
 import type { LotDoc } from '../model/types';
 
 export interface HomeEntry { id: string; name: string; changed: number; doc: LotDoc;
@@ -68,10 +68,10 @@ class BrowserHomes implements HomeStorage {
     });
   }
   async town(id: string): Promise<TownDoc | null> {
-    const read = async (k: string) => { const t = await this.run<TownDoc | undefined>('readonly', (s) => s.get(k), 'towns'); return t && !validateTown(t).length ? t : null; };
-    // The single street from before the city. It is only read: a tab that still runs that version may go on writing it.
-    const old = async () => { const t = await read('town'); return t && { ...t, id }; };
-    return (await read(id)) ?? (await old());
+    const read = async (k: string) => { const t = await this.run<TownDoc | undefined>('readonly', (s) => s.get(k), 'towns'); return t && !validateTown(t).length ? { ...readTown(t), id } : null; };
+    // The city from before it grew, and the single street from before that. They are only
+    // read: a tab that still runs one of those versions may go on writing its own.
+    return (await read(id)) ?? (await read('city')) ?? (await read('town'));
   }
   async keepTown(t: TownDoc, changed: ReadonlySet<string>): Promise<void> {
     const db = await this.open();

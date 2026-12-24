@@ -236,8 +236,8 @@ select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid v
   .plot { top: auto; bottom: 12px; max-height: 52dvh; }
   .town { top: auto; bottom: 12px; padding: 10px 12px; gap: 8px; }
   .town p { display: none; }
-  .jumps { flex-wrap: nowrap; }
-  .jumps button { flex: 1 1 auto; min-height: 40px; padding: 6px 4px; font-size: 0.8em; white-space: nowrap; }
+  .jumps { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 0 14px; }
+  .jumps button { flex: 1 0 auto; min-height: 40px; padding: 6px 10px; font-size: 0.8em; white-space: nowrap; }
 }
 @media (max-width: 480px) {
   .modes button { padding: 0 9px; }

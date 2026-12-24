@@ -1,7 +1,7 @@
 import type { PerspectiveCamera } from 'three/webgpu';
 import type { Life } from '../life/life';
 import { SIZES, type Car, type CarKind } from '../life/traffic';
-import { AVENUES, EDGE, STREETS } from '../model/city';
+import { EDGE, onRoadway, roadAt, STREET } from '../model/city';
 import { toLot, type Frame } from '../model/town';
 import type { Vec2 } from '../model/types';
 import { CarWorld, loadRapier, type Block, type Pedals, type Still } from './physics';
@@ -89,8 +89,7 @@ export class Wheel {
     let best: Vec2 = [c.x, c.z];
     let least = Infinity;
     for (const k of ways.walks) if (!k.zebra) {
-      const s = Math.max(1, Math.min(k.length - 1, (c.x - k.from[0]) * k.dir[0] + (c.z - k.from[1]) * k.dir[1]));
-      const p: Vec2 = [k.from[0] + k.dir[0] * s, k.from[1] + k.dir[1] * s];
+      const p = k.path.beside(Math.max(1, Math.min(k.length - 1, k.path.project(c.x, c.z).s)), 0);
       const d = Math.hypot(p[0] - c.x, p[1] - c.z);
       if (d < least) { least = d; best = p; }
     }
@@ -156,13 +155,13 @@ export class Wheel {
   }
 
   /** Which way the view points, in the open lot's terms. */
-  get view(): number { return this.follow + this.turn + this.at.frame().turn * Math.PI; }
+  get view(): number { return this.follow + this.turn - this.at.frame().yaw; }
   /** Puts the camera behind the car, or over its hood. */
   aim(camera: PerspectiveCamera, dt: number, third: boolean, steady: boolean, fov: number): void {
     const { car, world } = this;
     if (!car || !world) return;
     const frame = this.at.frame();
-    const about = frame.turn * Math.PI;
+    const about = -frame.yaw;
     const y0 = car.y ?? 0;
     const jolt = steady ? 0 : this.shake * 0.05;
     let [x, y, z] = [car.x, y0, car.z];
@@ -210,19 +209,19 @@ export class Wheel {
     const k = read();
     if (!k || typeof k !== 'object' || !Object.hasOwn(SIZES, String(k.kind)) || typeof k.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(k.color)) return;
     const [x, z, yaw, y] = [k.x, k.z, k.yaw, k.y ?? 0].map(Number) as [number, number, number, number];
-    if (![x, z, yaw, y].every(Number.isFinite) || Math.abs(x) > EDGE.x || z < EDGE.north || z > EDGE.south) return;
+    if (![x, z, yaw, y].every(Number.isFinite) || x < EDGE.west || x > EDGE.east || z < EDGE.north || z > EDGE.south) return;
     const lane = this.at.life.ways.lanes[0]!;
     const c: Car = { id: LEFT, kind: k.kind as CarKind, color: k.color, x, z, yaw, y: Math.max(0, Math.min(2, y)), speed: 0, roll: 0, pitch: 0, braking: false, off: false, lane, next: lane.turns[0]!, s: 0, hurry: 1, goes: false, still: 0 };
     this.at.life.take(c);
     // What was left in the way of others waits at the curb.
     if (this.onRoad(c) && !this.atCurb(c)) this.at.life.curb(c, c);
   }
-  private onRoad(c: Car): boolean { return STREETS.some((s) => Math.abs(s.z - c.z) < 4 && Math.abs(c.x) < AVENUES[1]!.x + 4) || AVENUES.some((a) => Math.abs(a.x - c.x) < 4 && c.z > -4 && c.z < STREETS.at(-1)!.z + 4); }
-  private atCurb(c: Car): boolean { const r = 4 - SIZES[c.kind].width / 2 - 0.55; return STREETS.some((s) => { const d = Math.abs(s.z - c.z); return d > r && d < 4; }) || AVENUES.some((a) => { const d = Math.abs(a.x - c.x); return d > r && d < 4; }); }
+  private onRoad(c: Car): boolean { return onRoadway(c.x, c.z); }
+  private atCurb(c: Car): boolean { const r = STREET.road - SIZES[c.kind].width / 2 - 0.55; return (roadAt(c.x, c.z, STREET.road)?.far ?? 0) > r; }
   /** Something was built where a car stood: it goes to the curb. `hits` tells whether a box, in lot terms, runs into the open home. */
   clear(hits: (x: number, z: number, yaw: number, y: number, size: { width: number; height: number; length: number }) => boolean): void {
     const f = this.at.frame();
-    for (const c of this.at.life.traffic.own) if (c !== this.car) { const [x, z] = toLot(f, [c.x, c.z]); if (hits(x, z, c.yaw + f.turn * Math.PI, c.y ?? 0, SIZES[c.kind])) { this.at.life.curb(c, c); if (c === this.last) this.keep(); } }
+    for (const c of this.at.life.traffic.own) if (c !== this.car) { const [x, z] = toLot(f, [c.x, c.z]); if (hits(x, z, c.yaw - f.yaw, c.y ?? 0, SIZES[c.kind])) { this.at.life.curb(c, c); if (c === this.last) this.keep(); } }
   }
   /** The car follows its owner when they travel by map. */
   fetch(near: Vec2): void {

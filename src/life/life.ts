@@ -5,13 +5,11 @@ import { PEOPLE_LAYER } from '../engine/engine';
 import type { QualityName } from '../engine/quality';
 import { Body } from '../live/body';
 import type { MovingBox } from '../live/player';
-import { STREETS } from '../model/city';
-import { STREET } from '../model/town';
 import type { Vec2 } from '../model/types';
 import { CarView } from './cars';
 import { Crowd, figure, type Figure } from './crowd';
 import { gapTo, SIZES, touching, Traffic, Turns, type Car } from './traffic';
-import { buildWays, layBays, seeded, zebraAt, type Drive } from './ways';
+import { buildWays, layBays, roadBy, seeded, zebraAt, type Drive } from './ways';
 import { BENCH, busy, layBenches, Walkers, type Person } from './walkers';
 
 /** How much is going on: people and cars at the busiest hour, full bodies and how near they are, and how far people are drawn. */
@@ -22,7 +20,7 @@ const LEVELS: Record<QualityName, { people: number; cars: number; bodies: number
   high: { people: 58, cars: 22, bodies: 7, close: 13, range: 100 },
   ultra: { people: 64, cars: 22, bodies: 9, close: 16, range: 110 },
 };
-const [MOST_PEOPLE, MOST_CARS, MOST_PARKED, MOST_BENCHES] = [40, 22, 64, 60];
+const [MOST_PEOPLE, MOST_CARS, MOST_PARKED, MOST_BENCHES] = [40, 22, 110, 110];
 /** Cars the player has driven that are kept about. */
 const MOST_OWN = 4;
 
@@ -172,7 +170,7 @@ export class Life {
     const hidden = (px: number, pz: number) => { const d = Math.hypot(px - this.eye.x, pz - this.eye.z); return d > level.range * 0.95 || (d > 14 && !this.view.containsPoint(this.v.set(px, 1, pz))); };
     if (jumped || Math.abs(hour - this.hour) > 1.5) {
       walkers.scatter(want, [x, z], level.range);
-      for (let i = 0; i < MOST_CARS; i++) traffic.fill(drivers, (cx, cz) => Math.hypot(cx - x, cz - z) > 14);
+      for (let i = 0; i < MOST_CARS; i++) traffic.fill(drivers, (cx, cz) => Math.hypot(cx - x, cz - z) > 14, { x, z });
       for (const f of this.figures) f.low = -1;
     }
     this.hour = hour;
@@ -181,7 +179,7 @@ export class Life {
     const left = [...traffic.own.filter((c) => Math.abs(c.speed) < 0.5), ...traffic.parked.filter((c) => c.shoved)];
     const env = { me: me ? at : null, hidden, range: level.range, car, left, jumped: (p: Person) => this.startle(p) };
     this.turn++;
-    if (this.turn % 6 === 0) { walkers.fill(want, { ...env, me: at }); traffic.fill(drivers, (cx, cz) => Math.hypot(cx - this.eye.x, cz - this.eye.z) > 120 || (hidden(cx, cz) && Math.hypot(cx - x, cz - z) > 45)); }
+    if (this.turn % 6 === 0) { walkers.fill(want, { ...env, me: at }); traffic.fill(drivers, (cx, cz) => Math.hypot(cx - this.eye.x, cz - this.eye.z) > 120 || (hidden(cx, cz) && Math.hypot(cx - x, cz - z) > 45), { x, z }); }
 
     const people = walkers.crossing();
     if (me) people.push(at);
@@ -332,7 +330,7 @@ export class Life {
   }
   private line(p: Person, again: boolean): string {
     const { hour, rnd } = this;
-    const street = STREETS.find((s) => Math.abs(p.z - s.z) < STREET.plot)?.id as keyof typeof lines | undefined;
+    const street = (p.walk.road === 0 ? (p.walk.y > 0.1 ? 'quay' : 'park') : roadBy(p.x, p.z)?.street.id) as keyof typeof lines | undefined;
     const time = hour < 5 || hour >= 22 ? 'night' : hour < 11 ? 'morning' : hour < 17 ? 'midday' : 'evening';
     const k = rnd();
     const pick = again && k < 0.8 ? lines.again : p.state === 'seated' && k < 0.4 ? lines.seated : k < 0.3 ? lines[time] : k < 0.58 && street && lines[street] ? lines[street] : lines.any;

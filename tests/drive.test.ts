@@ -10,6 +10,7 @@ let R: typeof RAPIER;
 beforeAll(async () => { R = await loadRapier(); });
 const ways = buildWays();
 const lane = ways.lanes[0]!;
+const first = lane.path.at(0);
 const car = (over: Partial<Car> = {}): Car => ({ id: 900, kind: 'wagon', color: '#ffffff', x: 0, z: 1.5, yaw: -Math.PI / 2, speed: 0, roll: 0, pitch: 0, braking: false, off: false, lane, next: lane.turns[0]!, s: 0, hurry: 1, goes: false, still: 0, y: 0, ...over });
 const DRIVE: Pedals = { gas: 1, steer: 0, hand: false };
 const REST: Pedals = { gas: 0, steer: 0, hand: false };
@@ -79,10 +80,10 @@ describe('the car', () => {
   });
   it('stays inside the world', () => {
     const w = new CarWorld(R, EDGE);
-    const c = car({ x: EDGE.x - 20 });
+    const c = car({ x: EDGE.east - 20 });
     w.drive(c);
     go(w, 5, DRIVE);
-    expect(c.x).toBeLessThan(EDGE.x);
+    expect(c.x).toBeLessThan(EDGE.east);
     w.dispose();
   });
   it('nudges a parked car but does not run through it', () => {
@@ -163,7 +164,7 @@ describe('the town around the car', () => {
     expect(parked.shoved).toBe(true);
     w.dispose();
     const t = new Traffic(ways, new Turns(), seeded(3), 1);
-    t.parked = [car({ shoved: true, x: lane.from[0] + lane.dir[0] * 60, z: lane.from[1] })];
+    t.parked = [car({ shoved: true, x: first.x + first.dx * 60, z: first.z })];
     const q = t.cars[0]!;
     Object.assign(q, { off: false, lane, next: lane.turns[0]!, s: 30, speed: 6 });
     for (let i = 0; i < 12 * 60; i++) { t.tick(1 / 60, []); expect(touching(q, t.parked[0]!)).toBe(false); }
@@ -171,7 +172,7 @@ describe('the town around the car', () => {
   });
   it('traffic waits behind a car left in the road, and never drives into it', () => {
     const t = new Traffic(ways, new Turns(), seeded(3), 6);
-    const own = car({ id: 2000, x: lane.from[0] + lane.dir[0] * 90, z: lane.from[1] + lane.dir[1] * 90, yaw: Math.atan2(-lane.dir[0], -lane.dir[1]) + 0.3 });
+    const own = car({ id: 2000, x: first.x + first.dx * 90, z: first.z + first.dz * 90, yaw: Math.atan2(-first.dx, -first.dz) + 0.3 });
     t.own = [own];
     const c = t.cars[0]!;
     Object.assign(c, { lane, next: lane.turns[0], s: 40, speed: 7, off: false });
@@ -185,13 +186,13 @@ describe('the town around the car', () => {
   });
   it('traffic passes a car that stands at the curb', () => {
     const t = new Traffic(ways, new Turns(), seeded(3), 6);
-    const at = t.curb('van', { x: lane.from[0] + lane.dir[0] * 90, z: lane.from[1] }, [])!;
+    const at = t.curb('van', { x: first.x + first.dx * 90, z: first.z }, [])!;
     t.own = [car({ id: 2000, kind: 'van', ...at })];
-    const l = ways.lanes.find((q) => Math.hypot(q.dir[0] * Math.sin(at.yaw) + q.dir[1] * Math.cos(at.yaw) + 1) < 0.1 && Math.abs((at.x - q.from[0]) * q.dir[1] - (at.z - q.from[1]) * q.dir[0]) < 2)!;
+    const l = ways.lanes.find((q) => { const p = q.path.project(at.x, at.z); const d = q.path.at(p.s); return Math.abs(d.dx * Math.sin(at.yaw) + d.dz * Math.cos(at.yaw) + 1) < 0.1 && p.far < 2; })!;
     const c = t.cars[0]!;
     Object.assign(c, { lane: l, next: l.turns[0], s: 20, speed: 7, off: false });
     for (let i = 0; i < 25 * 60; i++) { t.tick(1 / 60, []); expect(touching(c, t.own[0]!)).toBe(false); }
-    expect(c.lane !== l || c.s > (at.x - l.from[0]) * l.dir[0] + 15).toBe(true);
+    expect(c.lane !== l || c.s > l.path.project(at.x, at.z).s + 15).toBe(true);
   });
   it('finds room at the curb, clear of others and of crossings', () => {
     const t = new Traffic(ways, new Turns(), seeded(3), 6);

@@ -46,11 +46,11 @@ export class CarWorld {
   /** Sideways slip of the tires, meters per second. */
   slip = 0;
 
-  constructor(private readonly R: Rapier, edge: { x: number; north: number; south: number }) {
+  constructor(private readonly R: Rapier, edge: { west: number; east: number; north: number; south: number }) {
     this.world = new R.World({ x: 0, y: 0, z: 0 });
     // The edge of the world.
-    const [w, l, m] = [edge.x, (edge.south - edge.north) / 2, (edge.south + edge.north) / 2];
-    for (const [x, z, a, b] of [[-w - 1, m, 1, l], [w + 1, m, 1, l], [0, edge.north - 1, w, 1], [0, edge.south + 1, w, 1]] as const) this.world.createCollider(R.ColliderDesc.cuboid(a, 6, b).setTranslation(x, 5, z));
+    const [w, l, m, c] = [(edge.east - edge.west) / 2, (edge.south - edge.north) / 2, (edge.south + edge.north) / 2, (edge.east + edge.west) / 2];
+    for (const [x, z, a, b] of [[edge.west - 1, m, 1, l], [edge.east + 1, m, 1, l], [c, edge.north - 1, w, 1], [c, edge.south + 1, w, 1]] as const) this.world.createCollider(R.ColliderDesc.cuboid(a, 6, b).setTranslation(x, 5, z));
   }
 
   private shape(kind: CarKind): RAPIER.ColliderDesc {
