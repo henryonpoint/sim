@@ -109,9 +109,9 @@ export class Life {
   onHonk: (kind: Car['kind'], far: number) => void = () => {};
   private honked = 3;
   /** A car somebody standing here could get into. */
-  carNear(at: Vec2, reach = 1.15): Car | null {
+  carNear(at: Vec2, reach = 1.15, y = 0): Car | null {
     let best: Car | null = null;
-    if (this.visible) for (const c of [...this.traffic.own, ...this.traffic.parked]) { const d = gapTo(c, SIZES[c.kind], at[0], at[1]); if (d < reach) { reach = d; best = c; } }
+    if (this.visible) for (const c of [...this.traffic.own, ...this.traffic.parked]) { if (Math.abs((c.y ?? 0) - y) > 1.2) continue; const d = gapTo(c, SIZES[c.kind], at[0], at[1]); if (d < reach) { reach = d; best = c; } }
     return best;
   }
   /** From here on the car is the player's. The latest is last. */
@@ -120,12 +120,13 @@ export class Life {
     // The curbs may have been laid out afresh since somebody walked up to it.
     traffic.parked = traffic.parked.filter((q) => q !== c && Math.hypot(q.x - c.x, q.z - c.z) > 0.6);
     traffic.own = [...traffic.own.filter((q) => q !== c), c];
-    while (traffic.own.length > MOST_OWN) traffic.own.shift();
+    // The oldest goes back to being just a parked car.
+    while (traffic.own.length > MOST_OWN) traffic.parked.push(Object.assign(traffic.own.shift()!, { shoved: true }));
   }
   /** Moves one of the player's cars to a free curb near a spot. */
   curb(c: Car, near: { x: number; z: number }): boolean {
     const at = this.traffic.curb(c.kind, near, this.drives, c);
-    if (at) Object.assign(c, at, { y: 0, lean: 0, pitch: 0, steer: 0, speed: 0 });
+    if (at) Object.assign(c, at, { y: 0, lean: 0, pitch: 0, steer: 0, speed: 0, shoved: false });
     return !!at;
   }
 
@@ -177,7 +178,7 @@ export class Life {
     this.hour = hour;
     const driven = wheel?.car ?? null;
     const car = wheel && { x: wheel.car.x, z: wheel.car.z, yaw: wheel.car.yaw, speed: wheel.car.speed, length: SIZES[wheel.car.kind].length, width: SIZES[wheel.car.kind].width, horn: wheel.horn };
-    const left = traffic.own.filter((c) => Math.abs(c.speed) < 0.5);
+    const left = [...traffic.own.filter((c) => Math.abs(c.speed) < 0.5), ...traffic.parked.filter((c) => c.shoved)];
     const env = { me: me ? at : null, hidden, range: level.range, car, left, jumped: (p: Person) => this.startle(p) };
     this.turn++;
     if (this.turn % 6 === 0) { walkers.fill(want, { ...env, me: at }); traffic.fill(drivers, (cx, cz) => Math.hypot(cx - this.eye.x, cz - this.eye.z) > 120 || (hidden(cx, cz) && Math.hypot(cx - x, cz - z) > 45)); }
@@ -211,7 +212,7 @@ export class Life {
     if (!c) return;
     this.honked = 5 + this.rnd() * 6;
     this.onHonk(c.kind, Math.hypot(c.x - x, c.z - z));
-    const o = this.traffic.own.find((q) => q !== driven && Math.hypot(q.x - c.x, q.z - c.z) < 11);
+    const o = [...this.traffic.own, ...this.traffic.parked.filter((q) => q.shoved)].find((q) => q !== driven && Math.hypot(q.x - c.x, q.z - c.z) < 11);
     if (o && Math.hypot(o.x - x, o.z - z) > 40 && hidden(o.x, o.z)) this.curb(o, o);
     // Nobody waits forever where nobody sees them.
     else if (c.still > 20 && !c.goes && hidden(c.x, c.z)) { c.off = true; this.turns.done(c); }

@@ -501,7 +501,7 @@ export class Game {
     if (plot.id === this.hood.town.here) {
       if (this.mapping) this.closeMap();
       if (then === 'build') this.build();
-      else { this.walk(); this.arrive(); }
+      else { this.walk(); this.arrive(); this.wheel.fetch(this.standing); }
       return;
     }
     if (!plot.home) return this.put(plot, { template: 'empty' }, 'build');
@@ -1059,9 +1059,9 @@ export class Game {
     this.starting = true;
     const { player } = this;
     try {
-      await this.wheel.enter(c, player.yaw - this.frameAt.turn * Math.PI);
-      // The player may have opened the map or the plan while it was still loading.
-      if (this.building || this.mapping || this.away) this.getOut();
+      // Whoever has walked off by the time it is loaded stays where they are.
+      const still = () => { if (this.building || this.mapping || this.away || this.busy || player.rest || player.flying) return null; const q = this.life.carNear(this.standing, 1.4, player.feet.y); return q && Math.hypot(q.x - c.x, q.z - c.z) < 1 ? q : null; };
+      await this.wheel.enter(() => player.yaw - this.frameAt.turn * Math.PI, still);
     } catch (e) { console.warn('Driving could not be loaded', e); this.editor.say('The car would not start: part of the game could not be downloaded. Check your connection and try again'); } finally { this.starting = false; }
     if (!this.wheel.car) return;
     this.deeds.clear();
@@ -1069,7 +1069,7 @@ export class Game {
     player.flying = false;
     player.velocity.set(0, 0, 0);
     this.aimed = this.next = this.ride = null;
-    useUi.getState().set({ prompt: '', panel: 'none' });
+    useUi.getState().set({ prompt: '', panel: 'none', hidden: false });
   }
   /** Out of the car and onto the feet beside it. */
   private getOut(): void {
@@ -1101,7 +1101,11 @@ export class Game {
     if (!d || d.speed !== speed || d.back !== back || d.kind !== car.kind || d.color !== car.color) ui.set({ drive: { kind: car.kind, color: car.color, speed, back } });
   }
   paintCar(color: string): void { this.wheel.paint(color); }
-  swapCar(kind: CarKind): void { if (!this.wheel.swap(kind)) this.editor.say('Stop the car first'); }
+  swapCar(kind: CarKind): void {
+    if (kind === this.wheel.car?.kind) return;
+    const done = this.wheel.swap(kind);
+    if (done !== 'done') this.editor.say(done === 'tight' ? `No room for ${kind === 'cab' ? 'a cab' : `a ${CARS[kind].toLowerCase()}`} here` : 'Stop the car first');
+  }
 
   /** How far the camera hangs back in third person. */
   private back = 2.7;
@@ -1162,7 +1166,7 @@ export class Game {
     if (this.wheel.car) return;
     const { feet } = this.player;
     const at = plotAt(this.hood.town, toTown(this.frameAt, [feet.x, feet.z]), -0.8);
-    this.ride = this.player.rest || this.player.flying || this.busy ? null : this.life.carNear(this.standing);
+    this.ride = this.player.rest || this.player.flying || this.busy ? null : this.life.carNear(this.standing, 1.15, this.player.feet.y);
     if (this.ride) this.wheel.warm();
     this.next = at && at.id !== this.hood.town.here && !this.busy ? at : null;
     const { camera } = this.engine;

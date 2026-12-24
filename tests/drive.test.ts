@@ -119,6 +119,56 @@ describe('the car', () => {
 });
 
 describe('the town around the car', () => {
+  it('leaves no invisible car behind when one is gone or put elsewhere', () => {
+    const w = new CarWorld(R, EDGE);
+    const c = car({ x: -20 });
+    const other = car({ x: 0 });
+    w.drive(c);
+    w.step(1 / 60, REST, [], [other]);
+    const full = w.count;
+    w.step(1 / 60, REST, [], []);
+    expect(w.count).toBe(full - 1);
+    w.step(1 / 60, REST, [], [other]);
+    Object.assign(other, { x: -5, z: 20 });
+    go(w, 3, DRIVE, [], [other]);
+    expect(c.x).toBeGreaterThan(0);
+    expect(other).toMatchObject({ x: -5, z: 20 });
+    w.dispose();
+  });
+  it('turns into a bigger car only where one fits', () => {
+    const w = new CarWorld(R, EDGE);
+    const c = car({ kind: 'pip' });
+    w.drive(c);
+    expect(w.room('bus')).toEqual([0, 1.5]);
+    const near = [car({ x: -4.4 }), car({ x: 4.4 })];
+    w.step(1 / 60, REST, [], near);
+    expect(w.room('pip')).toEqual([c.x, c.z]);
+    expect(w.room('bus')).toBeNull();
+    w.step(1 / 60, REST, [], [near[0]!]);
+    const at = w.room('bus')!;
+    expect(at[0]).toBeGreaterThan(0.4);
+    [c.x, c.z] = at;
+    c.kind = 'bus';
+    w.drive(c);
+    go(w, 1, REST, [], [near[0]!]);
+    expect(Math.hypot(c.x - at[0], c.z - at[1])).toBeLessThan(0.05);
+    w.dispose();
+  });
+  it('a parked car pushed into the road holds up traffic', () => {
+    const w = new CarWorld(R, EDGE);
+    const c = car({ kind: 'bus', x: -9 });
+    const parked = car({ kind: 'pip', x: 0 });
+    w.drive(c);
+    go(w, 1.5, DRIVE, [], [parked]);
+    expect(parked.shoved).toBe(true);
+    w.dispose();
+    const t = new Traffic(ways, new Turns(), seeded(3), 1);
+    t.parked = [car({ shoved: true, x: lane.from[0] + lane.dir[0] * 60, z: lane.from[1] })];
+    const q = t.cars[0]!;
+    Object.assign(q, { off: false, lane, next: lane.turns[0]!, s: 30, speed: 6 });
+    for (let i = 0; i < 12 * 60; i++) { t.tick(1 / 60, []); expect(touching(q, t.parked[0]!)).toBe(false); }
+    expect(q.speed).toBeLessThan(0.1);
+  });
   it('traffic waits behind a car left in the road, and never drives into it', () => {
     const t = new Traffic(ways, new Turns(), seeded(3), 6);
     const own = car({ id: 2000, x: lane.from[0] + lane.dir[0] * 90, z: lane.from[1] + lane.dir[1] * 90, yaw: Math.atan2(-lane.dir[0], -lane.dir[1]) + 0.3 });
