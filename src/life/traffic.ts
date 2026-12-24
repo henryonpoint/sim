@@ -172,7 +172,12 @@ export class Traffic {
     }
     return false;
   }
-  private choose(lane: Lane): Turn { return lane.turns[Math.floor(this.rnd() * lane.turns.length)]!; }
+  /** Where to at the next crossing: anywhere, but rather where few others are. */
+  private choose(lane: Lane): Turn {
+    const odds = lane.turns.map((t) => 1 / (1 + 1.5 * this.cars.filter((c) => !c.off && (c.lane === t.to || (c.next?.to === t.to && c.lane === lane))).length));
+    let r = this.rnd() * odds.reduce((a, b) => a + b, 0);
+    return lane.turns.find((_, i) => (r -= odds[i]!) < 0) ?? lane.turns[0]!;
+  }
 
   /** Brings the number on the road closer to `want`, out of sight if `hidden` says where that is. */
   fill(want: number, hidden: (x: number, z: number) => boolean, around = { x: 0, z: 0 }): void {

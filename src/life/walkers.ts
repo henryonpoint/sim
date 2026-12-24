@@ -491,7 +491,10 @@ export class Walkers {
       const k = Math.min(1, max / moved);
       p.x += (x - p.x) * k; p.z += (z - p.z) * k;
     }
+    // On the inside of a sharp bend the nearest point of the way can lie behind the last one; whoever walks still gets on.
+    const least = p.s + p.speed * dt * 0.4;
     this.back(p);
+    p.s = Math.max(p.s, least);
     const y = footing(p.walk, p.ahead ? p.s : length - p.s);
     p.y += (y - p.y) * (1 - Math.exp(-dt * 14));
     if (p.speed > 0.12) turnTo(p, yawOf(d[0] * p.speed + r[0] * (shift / dt) * 0.6, d[1] * p.speed + r[1] * (shift / dt) * 0.6), dt, 5.5);
