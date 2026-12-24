@@ -4,7 +4,7 @@ import palettes from '../content/palettes.json';
 import surfaces from '../content/surfaces.json';
 import options from '../content/options.json';
 import { ITEMS } from '../catalog/items';
-import { DOORS, WINDOWS } from '../edit/editor';
+import { DOORS, WINDOWS } from '../edit/kinds';
 import { fitOpening, findOpening } from '../edit/plan';
 import { STYLES, type Style } from '../edit/style';
 import { PRESETS, SHELVES as ROOM_SHELVES } from '../edit/whole';
@@ -95,15 +95,16 @@ function Hint() {
 
 export function TopBar({ game }: { game: Game }) {
   const { on, canUndo, canRedo, saved } = useEdit();
-  const { home, panel, set } = useUi();
+  const { home, panel, map, set } = useUi();
   return (
     <div className="topbar">
       <button className="card home" aria-expanded={panel === 'homes'} onClick={() => set({ panel: panel === 'homes' ? 'none' : 'homes' })}>
         <strong>{home}</strong><span>{saved === 'saving' ? 'Saving' : saved === 'failed' ? 'Could not save' : 'My homes'}</span>
       </button>
       <div className="card modes" role="group" aria-label="Mode">
-        <button aria-pressed={!on} onClick={() => game.walk()}>Live</button>
+        <button aria-pressed={!on && !map} onClick={() => game.walk()}>Live</button>
         <button aria-pressed={on} onClick={() => game.build()}>Build</button>
+        <button aria-pressed={map} onClick={() => game.openMap()}>Map</button>
       </div>
       {on && <div className="card steps">
         <button className="icon" aria-label="Undo" title="Undo" disabled={!canUndo} onClick={() => game.editor.undo()}><G d={UNDO} /></button>
@@ -449,15 +450,17 @@ export function Homes({ game }: { game: Game }) {
   const { home, set } = useUi();
   const [list, setList] = useState<Omit<HomeEntry, 'doc'>[] | null>(null);
   const [sure, setSure] = useState('');
+  useUi((u) => u.town);
   const load = () => void homes.list().then(setList, () => setList([]));
   useEffect(load, []);
   return (
     <aside className="card side homes" aria-label="My homes">
       <header><h3>My homes</h3><button className="text" onClick={() => set({ panel: 'none' })}>Done</button></header>
       <label className="size"><span>This home</span><input defaultValue={home} maxLength={40} onBlur={(e) => { const n = e.target.value.trim(); if (n && n !== home) game.rename(n); }} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} /></label>
-      {list?.filter((h) => h.id !== game.homeId).map((h) => (
-        <div key={h.id} className="saved"><button onClick={() => void game.visit(h.id)}><strong>{h.name}</strong><small>{new Date(h.changed).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small></button>
-          <button className="text danger" onClick={() => { if (sure !== h.id) return setSure(h.id); void homes.remove(h.id).then(load); }}>{sure === h.id ? 'Delete for good?' : 'Delete'}</button></div>
+      <button className="quiet start" onClick={() => game.openMap()}><strong>{game.hood.town.name}</strong><small>See the whole neighborhood from above</small></button>
+      {list?.filter((h) => h.id !== game.homeId && !h.made).map((h) => (
+        <div key={h.id} className="saved"><button onClick={() => void game.visit(h.id)}><strong>{h.name}</strong><small>{game.hood.plotOf(h.id) ? 'On your street · ' : ''}{new Date(h.changed).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</small></button>
+          <button className="text danger" onClick={() => { if (sure !== h.id) return setSure(h.id); void game.forget(h.id).then(load); }}>{sure === h.id ? 'Delete for good?' : 'Delete'}</button></div>
       ))}
       <h3>Start something new</h3>
       {Object.entries(TEMPLATES).map(([id, t]) => <button key={id} className="quiet start" onClick={() => void game.startNew(id)}><strong>{t.name}</strong><small>{t.note}</small></button>)}

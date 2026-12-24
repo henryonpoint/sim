@@ -109,15 +109,35 @@ Asked for by the owner: faster and more fun, less fuss about light.
 - A new room built against a long wall no longer makes furniture on that wall slide away.
 - `node tools/play-whole.cjs` plays all of it. `node tools/rooms.cjs` photographs the rooms for the panel.
 
+## Done: the neighborhood
+- Maple Street: ten lots, sidewalks, street lamps that light at dusk, trees, hills, a river and a park. Walk to any home and press E; it opens where it stands, without a page reload.
+- A map (button or M): visit a lot, build on it, put another home there, or let the game draw one. "Surprise me with new neighbors" redraws only homes the player never changed.
+- Homes drawn from a number (`src/town/architect.ts`): furnished, 8 looks, one or two floors. They are ordinary documents, so every one can be edited; the first edit makes it the player's own.
+- The open home is always at the origin in full detail. The others are light pictures of the real homes, made in a worker (`src/world/facade.ts`). `src/world/townview.ts` moves the street around the open home.
+- The street is stored next to the homes (`src/town/neighborhood.ts`, IndexedDB version 2; older saves move over by themselves).
+- An independent review found eight defects, among them homes lost with two tabs open. All eight are fixed; the lost-home cases have tests in `tests/town.test.ts`.
+- `node tools/play-town.cjs` plays all of it.
+
+| Low quality | draw calls | triangles |
+| --- | --- | --- |
+| The street and everything on it, without the open home | 27 | 268,000 |
+| The same on medium and high | 31 | 440,000 |
+
+Memory stays level over repeated visits. Moving between homes takes about 1.5 s of the game's own work, before drawing.
+
 ## Next
-0. The world, from the owner's pictures: a map with a river, streets and lots, homes that can each be opened and edited, a small main street, and people who live there.
-1. Choosing and changing your own person.
-2. Curved walls, turning stairs, taller buildings.
-3. Streets, driveways, street lamps, landscaping, generated neighborhoods.
-4. Buildings from a description, elevators.
-5. People living in the world, first and third person.
+1. A small main street with shops to walk into.
+2. People who live in the neighborhood.
+3. Choosing and changing your own person.
+4. Driveways, paths and planting by hand.
+5. Curved walls, turning stairs, taller buildings, elevators.
+6. Buildings from a description.
 
 ## Known problems
+- Neighbors' homes are closed until you visit them: from the street you see plain glass, not their rooms. Visiting covers the picture for a moment.
+- Nobody lives on the street yet, and no cars drive there. The street itself (its shape and its ten lots) cannot be changed.
+- Drawn homes share a few floor plans; the looks differ more than the layouts.
+- Only some of the 8 looks were judged from inside.
 - A room with stairs in it, or one that wraps around another, cannot be dragged as a whole; it says why.
 - Where kitchen counters or bathroom fixtures fill the shared wall, a dropped room gets a door to the garden instead of to its neighbor.
 - Nobody undresses: people bathe and shower in their clothes. There is no sound anywhere yet.

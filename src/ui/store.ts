@@ -33,6 +33,12 @@ interface UiState {
   speed: number;
   room: string;
   home: string;
+  /** The neighborhood from above. */
+  map: boolean;
+  /** On the way to another home. */
+  moving: string;
+  /** Goes up whenever a home on the street changes. */
+  town: number;
   touch: boolean;
   stats: Stats | null;
   settings: Settings;
@@ -42,7 +48,7 @@ interface UiState {
 
 export const useUi = create<UiState>((set, get) => ({
   phase: 'loading', progress: 0, step: 'Getting ready', error: '', offline: false, prompt: '', locked: false, hidden: false, overlay: false,
-  panel: 'none', hour: 9, speed: 0, room: '', home: '', touch: matchMedia('(pointer: coarse)').matches, stats: null, settings: loadSettings(),
+  panel: 'none', hour: 9, speed: 0, room: '', home: '', map: false, moving: '', town: 0, touch: matchMedia('(pointer: coarse)').matches, stats: null, settings: loadSettings(),
   set: (p) => set(p),
   setting: (p) => {
     const settings = { ...get().settings, ...p };

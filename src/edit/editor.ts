@@ -1,5 +1,5 @@
 import type { Group } from 'three/webgpu';
-import openings from '../content/openings.json';
+import { DOORS, WINDOWS } from './kinds';
 import { blocked, carry, follow, nameAfter, restOn, riders, stairsHit } from './furnish';
 import { runFor, tidyStairs } from './stairs';
 import { dressFront } from './front';
@@ -18,8 +18,6 @@ import { useEdit, type OpeningKind, type Pick, type Tool } from './state';
 import { gridStep, length, readLength } from './units';
 import { PlanCamera } from './view';
 
-export const DOORS = openings.doors as OpeningKind[];
-export const WINDOWS = openings.windows as OpeningKind[];
 /** Pixels within which the pointer catches a corner or a wall. */
 const CATCH = 11;
 
@@ -130,6 +128,13 @@ export class Editor {
   screen(p: Vec2, height = this.top): Vec2 { const r = this.canvas; return this.cam.screen(this.engine.camera, r.clientWidth, r.clientHeight, this.toWorld(p), height); }
   get meterPx(): number { return this.canvas.clientHeight / this.cam.span; }
 
+  /** Turns to another home. */
+  open(doc: LotDoc): void {
+    this.setTool('select');
+    this.history.open(doc);
+    this.hover = null;
+    this.state.set({ level: 0, picked: null, version: this.state.version + 1, canUndo: false, canRedo: false });
+  }
   setTool(tool: Tool): void {
     this.cancel();
     this.dropGhost();

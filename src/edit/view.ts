@@ -17,6 +17,7 @@ export class PlanCamera {
   wantLean = 0;
   wantYaw = 0;
   private readonly forward = new Vector3();
+  constructor(private readonly widest = 90, private readonly beyond = 260) {}
 
   get tilted(): boolean { return this.wantLean > 0.02; }
 
@@ -41,7 +42,7 @@ export class PlanCamera {
     camera.up.copy(UP);
     camera.fov = fov;
     camera.near = Math.max(0.3, dist * 0.35);
-    camera.far = dist + 260;
+    camera.far = dist + this.beyond;
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     return dist;
@@ -60,7 +61,7 @@ export class PlanCamera {
   }
 
   zoom(f: number, at: Vec2 | null): void {
-    const next = Math.max(2.5, Math.min(90, this.span * f));
+    const next = Math.max(2.5, Math.min(this.widest, this.span * f));
     const k = next / this.span;
     if (at) { this.target.x = at[0] + (this.target.x - at[0]) * k; this.target.z = at[1] + (this.target.z - at[1]) * k; }
     this.span = next;

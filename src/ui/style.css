@@ -194,3 +194,30 @@ select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid v
   .dock { left: 10px; right: 10px; bottom: 10px; transform: none; padding: 5px; gap: 0; }
   .tool { flex: 1 1 0; width: auto; min-width: 0; padding-left: 0; padding-right: 0; font-size: 0.68em; }
 }
+
+/* The neighborhood from above */
+@media (max-width: 860px) { .map ~ .time { display: none; } }
+.map { position: fixed; inset: 0; touch-action: none; cursor: grab; }
+.map:active { cursor: grabbing; }
+.signs { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.sign { position: absolute; left: 0; top: 0; pointer-events: auto; background: var(--paper); border-radius: 10px; padding: 6px 12px; font-weight: 580; font-size: 0.9em; line-height: 1.2; white-space: nowrap; box-shadow: 0 1px 2px #0002, 0 6px 16px #0003; will-change: transform; }
+.sign small { display: block; font-size: 0.8em; font-weight: 500; opacity: 0.8; }
+.sign:hover, .sign[aria-pressed='true'] { background: var(--paper-solid); box-shadow: 0 0 0 2px var(--accent), 0 6px 16px #0003; }
+.sign-here { background: var(--accent); color: var(--on-accent); }
+.sign-here:hover, .sign-here[aria-pressed='true'] { background: var(--accent); box-shadow: 0 0 0 2px var(--paper-solid), 0 6px 16px #0003; }
+.sign-free { font-weight: 500; opacity: 0.85; }
+.town { left: 20px; top: 74px; width: 272px; padding: 14px 16px; display: grid; gap: 10px; }
+.town input { font-weight: 600; font-size: 1.05em; padding: 4px 8px; margin: 0 -8px; border-radius: 8px; border: 1px solid transparent; background: none; }
+.town input:hover, .town input:focus { border-color: var(--line); background: var(--paper-solid); }
+.plot { z-index: 3; }
+.travel { background: #1b2420; color: #ece8df; transition: opacity 0.24s ease; z-index: 6; font-size: 1.1em; }
+@media (max-width: 720px) {
+  .sign { font-size: 0.74em; padding: 4px 8px; }
+  .town, .plot { left: 12px; right: 12px; width: auto; }
+  .plot { top: auto; bottom: 12px; max-height: 52dvh; }
+}
+@media (max-width: 480px) {
+  .modes button { padding: 0 9px; }
+  .home { padding: 3px 10px; }
+  .prompt.low { top: auto; bottom: 238px; white-space: nowrap; font-size: 0.94em; }
+}

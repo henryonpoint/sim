@@ -51,6 +51,8 @@ export class History<T> {
   private undone: Command[] = [];
   private listeners = new Set<(doc: T, command: Command) => void>();
   private count = 0;
+  /** Set while the document is being put away; edits that arrive then are left out. */
+  frozen = false;
 
   constructor(public doc: T, readonly author: Id = 'player') {}
 
@@ -61,6 +63,7 @@ export class History<T> {
 
   /** Runs an edit on a copy. Nothing is recorded when nothing changed or the edit refuses by returning false. */
   edit(label: string, fn: (draft: T) => void | false, run?: string): boolean {
+    if (this.frozen) return false;
     const draft = structuredClone(this.doc);
     if (fn(draft) === false) return false;
     const patches = diff(this.doc, draft);
@@ -83,11 +86,14 @@ export class History<T> {
     return true;
   }
 
+  /** Opens another document. Its past starts now. */
+  open(doc: T): void { this.doc = doc; this.done = []; this.undone = []; }
+
   undo(): string | null { return this.step(this.done, this.undone, true); }
   redo(): string | null { return this.step(this.undone, this.done, false); }
 
   private step(from: Command[], to: Command[], reverse: boolean): string | null {
-    const c = from.pop();
+    const c = this.frozen ? undefined : from.pop();
     if (!c) return null;
     this.doc = apply(this.doc, c.patches, reverse);
     to.push(c);

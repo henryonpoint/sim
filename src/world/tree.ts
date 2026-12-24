@@ -13,7 +13,8 @@ const CLUMPS: Record<TreeShape, [number, number, number, number][]> = {
 const SPRAYS: Record<TreeShape, number> = { round: 26, tall: 22, bush: 10 };
 const up = new Vector3(0, 1, 0);
 
-export function lightTree(shape: TreeShape, seed = 7): LightTree {
+/** `coarse` trees stand so far away that nobody can count their sides. */
+export function lightTree(shape: TreeShape, seed = 7, coarse = false): LightTree {
   const rnd = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
   const clumps = CLUMPS[shape];
   const low = Math.min(...clumps.map((c) => c[1] - c[3]));
@@ -29,20 +30,23 @@ export function lightTree(shape: TreeShape, seed = 7): LightTree {
     g.setAttribute('color', new BufferAttribute(c, 3));
     solid.push(g.index ? g.toNonIndexed() : g);
   };
+  // Fewer corners cut into a ball, so it is drawn a little larger.
+  const full = coarse ? 0.98 : 0.86;
   const green = new Color('#48752a');
   for (const [x, y, z, r] of clumps) {
-    const g = new IcosahedronGeometry(r * 0.86, 1);
+    const g = new IcosahedronGeometry(r * 0.86, coarse ? 0 : 1);
     const [p, n] = [g.attributes.position!, g.attributes.normal!];
     for (let i = 0; i < p.count; i++) {
       const v = new Vector3().fromBufferAttribute(p, i);
       const lump = 1 + 0.09 * Math.sin(v.x * 5 / r + x * 3) * Math.cos(v.z * 5 / r + y);
       v.normalize();
       n.setXYZ(i, v.x, v.y, v.z);
-      p.setXYZ(i, v.x * r * 0.86 * lump + x, v.y * r * 0.78 * lump + y, v.z * r * 0.86 * lump + z);
+      p.setXYZ(i, v.x * r * full * lump + x, v.y * r * full * 0.907 * lump + y, v.z * r * full * lump + z);
     }
     paint(g, (h) => green.clone().multiplyScalar(shade(h)));
   }
-  if (shape !== 'bush') {
+  if (shape !== 'bush' && coarse) paint(new CylinderGeometry(0.15, 0.26, 3.6, 5, 1, true).translate(0, 1.8, 0), () => new Color('#6b5544'));
+  else if (shape !== 'bush') {
     const wood = new Color('#6b5544');
     paint(new CylinderGeometry(0.15, 0.26, 3.6, 7, 1, true).translate(0, 1.8, 0), () => wood);
     for (const [x, y, z] of clumps.slice(1, 4)) {

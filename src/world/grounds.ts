@@ -8,6 +8,7 @@ import species from '../content/plants.json';
 import { inView, type Engine } from '../engine/engine';
 import t from '../engine/tsl';
 import { contains, segmentDistance } from '../model/rooms';
+import { PLOT } from '../model/town';
 import type { LotDoc, Vec2 } from '../model/types';
 import { Lawn, lawnGround } from './lawn';
 import { buildSite, dug } from './site';
@@ -20,7 +21,7 @@ const SPECIES = species as Record<string, Species>;
 
 /** The lot around the buildings: ground, lawn, planting, walks and fences. */
 export class Grounds {
-  private readonly far = new PlaneGeometry(240, 240).rotateX(-Math.PI / 2);
+  private readonly far = new PlaneGeometry(420, 300).rotateX(-Math.PI / 2);
   private siteKey = '';
   private readonly siteGroup = new Group();
   private siteSolid: BufferGeometry[] = [];
@@ -31,7 +32,7 @@ export class Grounds {
   private readonly loader: GLTFLoader;
   private readonly forward = new Vector3();
 
-  constructor(readonly engine: Engine, public lot: LotDoc) {
+  constructor(readonly engine: Engine, public lot: LotDoc, private readonly alone = false) {
     this.loader = new GLTFLoader().setKTX2Loader(engine.materials.textures.ktx2).setMeshoptDecoder(MeshoptDecoder);
   }
 
@@ -63,19 +64,22 @@ export class Grounds {
     engine.scene.add(ground);
 
     const q = engine.quality.name;
-    this.lawn = new Lawn(tex.noise, { x: lot.size[0] / 2 + 14, z0: -lot.size[1] / 2 - 8, z1: lot.size[1] / 2 + 6 },
+    this.lawn = new Lawn(tex.noise, this.green(),
       q === 'low' || q === 'lite' ? 0 : q === 'medium' ? 0.22 : 0.6, q === 'medium' ? 9 : 16);
     for (const m of this.lawn.meshes) engine.scene.add(m);
-    this.surround();
+    if (this.alone) this.surround();
     await this.plant();
     this.sync(lot);
   }
+
+  /** Where blades of grass may stand: the whole plot, up to the sidewalk. */
+  private green(): { x: number; z0: number; z1: number } { const front = this.lot.size[1] / 2; return { x: PLOT[0] / 2 + 1, z0: front - PLOT[1] - 1, z1: front + 0.2 }; }
 
   /** Rebuilds steps, walks and fences after an edit, and clears the lawn and shrubs from under the house. */
   sync(lot: LotDoc): void {
     this.lot = lot;
     if (this.plantKey && JSON.stringify(lot.plants) !== this.plantKey) void this.plant();
-    const key = JSON.stringify([lot.paths, lot.fences, lot.buildings.map((b) => [b.origin, b.rotation, b.steps, b.levels[0]?.elevation, b.levels[0]?.nodes, b.levels[0]?.walls, dug(b).map((o) => [o.item, o.position, o.rotation])])]);
+    const key = JSON.stringify([lot.size, lot.paths, lot.fences, lot.buildings.map((b) => [b.origin, b.rotation, b.steps, b.levels[0]?.elevation, b.levels[0]?.nodes, b.levels[0]?.walls, dug(b).map((o) => [o.item, o.position, o.rotation])])]);
     if (key === this.siteKey) return;
     this.siteKey = key;
     for (const m of this.siteGroup.children) (m as Mesh).geometry.dispose();
@@ -92,7 +96,7 @@ export class Grounds {
     this.siteSolid = site.collider.build().map((g) => g.geometry);
     this.houses = site.houses;
     this.bare = site.bare;
-    this.lawn.setBare(site.bare);
+    this.lawn.setBare(site.bare, this.green());
     this.clear();
   }
 
@@ -126,6 +130,10 @@ export class Grounds {
     m.colorNode = lawnGround(textures.noise, p).mul(c.mul(0.4).add(0.6));
     return m;
   }
+
+  /** The leaves of light trees, shared with the woods around the neighborhood. */
+  get oakLeaves(): Material { return (this.oak ??= this.leafMaterial('oak')); }
+  private oak: Material | null = null;
 
   private leafMaterial(kind: string): Material {
     const { textures } = this.engine.materials;
@@ -169,7 +177,7 @@ export class Grounds {
       put('bush', Math.sin(a) * d, Math.cos(a) * d, 4 + rnd() * 3.5);
     }
     const solid = new MeshLambertNodeMaterial({ vertexColors: true });
-    const leaves = this.leafMaterial('oak');
+    const leaves = this.oakLeaves;
     for (const kind of Object.keys(at) as TreeShape[]) {
       const tree = lightTree(kind);
       for (const [g, m] of [[tree.solid, solid], [tree.leaves, leaves]] as const) {

@@ -1,33 +1,48 @@
+import { validateTown, type TownDoc } from '../model/town';
 import type { LotDoc } from '../model/types';
 
-export interface HomeEntry { id: string; name: string; changed: number; doc: LotDoc }
+export interface HomeEntry { id: string; name: string; changed: number; doc: LotDoc;
+  /** Drawn by the game and never changed by the player. */
+  made?: boolean }
 
 /** Where homes are kept. Today in the browser; a server could stand behind the same four calls. */
 export interface HomeStorage {
+  /** Called when another tab is in the way, and again when it no longer is. */
+  onWait?: (waiting: boolean) => void;
   list(): Promise<Omit<HomeEntry, 'doc'>[]>;
   load(id: string): Promise<HomeEntry | null>;
   save(entry: HomeEntry): Promise<void>;
   remove(id: string): Promise<void>;
+  /** Deletes a home only if the game drew it and nobody, in any tab, has changed it since. */
+  removeMade(id: string): Promise<void>;
+  /** Which home stands where. */
+  town(id: string): Promise<TownDoc | null>;
+  keepTown(t: TownDoc): Promise<void>;
 }
 
 class BrowserHomes implements HomeStorage {
   private db: Promise<IDBDatabase> | null = null;
+  onWait: (waiting: boolean) => void = () => {};
 
   private open(): Promise<IDBDatabase> {
     this.db ??= new Promise((yes, no) => {
-      const r = indexedDB.open('homes', 1);
-      r.onupgradeneeded = () => r.result.createObjectStore('homes', { keyPath: 'id' });
-      r.onsuccess = () => yes(r.result);
+      const r = indexedDB.open('homes', 2);
+      r.onupgradeneeded = () => { for (const s of ['homes', 'towns']) if (!r.result.objectStoreNames.contains(s)) r.result.createObjectStore(s, { keyPath: 'id' }); };
+      // A tab with an older version still holds the shelf; this goes on by itself once that one closes.
+      r.onblocked = () => this.onWait(true);
+      r.onsuccess = () => { this.onWait(false); r.result.onversionchange = () => { r.result.close(); this.db = null; }; yes(r.result); };
       r.onerror = () => no(r.error);
     });
+    // The next call tries again.
+    this.db.catch(() => { this.db = null; });
     return this.db;
   }
 
-  private async run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  private async run<T>(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBRequest<T>, shelf = 'homes'): Promise<T> {
     const db = await this.open();
     return new Promise((yes, no) => {
-      const t = db.transaction('homes', mode);
-      const r = fn(t.objectStore('homes'));
+      const t = db.transaction(shelf, mode);
+      const r = fn(t.objectStore(shelf));
       t.oncomplete = () => yes(r.result);
       t.onerror = t.onabort = () => no(t.error);
     });
@@ -35,11 +50,24 @@ class BrowserHomes implements HomeStorage {
 
   async list(): Promise<Omit<HomeEntry, 'doc'>[]> {
     const all = await this.run<HomeEntry[]>('readonly', (s) => s.getAll());
-    return all.map(({ id, name, changed }) => ({ id, name, changed })).sort((a, b) => b.changed - a.changed);
+    return all.map(({ id, name, changed, made }) => ({ id, name, changed, made })).sort((a, b) => b.changed - a.changed);
   }
   async load(id: string): Promise<HomeEntry | null> { return (await this.run<HomeEntry | undefined>('readonly', (s) => s.get(id))) ?? null; }
   async save(e: HomeEntry): Promise<void> { await this.run('readwrite', (s) => s.put(e)); }
   async remove(id: string): Promise<void> { await this.run('readwrite', (s) => s.delete(id)); }
+  async removeMade(id: string): Promise<void> {
+    const db = await this.open();
+    await new Promise<void>((yes, no) => {
+      const t = db.transaction('homes', 'readwrite');
+      const shelf = t.objectStore('homes');
+      const r = shelf.get(id) as IDBRequest<HomeEntry | undefined>;
+      r.onsuccess = () => { if (r.result?.made) shelf.delete(id); };
+      t.oncomplete = () => yes();
+      t.onerror = t.onabort = () => no(t.error);
+    });
+  }
+  async town(id: string): Promise<TownDoc | null> { const t = await this.run<TownDoc | undefined>('readonly', (s) => s.get(id), 'towns'); return t && !validateTown(t).length ? t : null; }
+  async keepTown(t: TownDoc): Promise<void> { await this.run('readwrite', (s) => s.put(t), 'towns'); }
 }
 
 export const homes: HomeStorage = new BrowserHomes();

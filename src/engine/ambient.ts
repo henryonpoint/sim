@@ -161,6 +161,7 @@ export class AmbientField extends Light {
     return m;
   }
 
+  private readonly worn: DataArrayTexture[] = [];
   /** Takes a new floor plan. Rooms that did not change keep their light. */
   setRooms(storeys: Storey[], spacing: number): void {
     // The tops of moldings look just past the ceiling; that still counts as the room.
@@ -186,8 +187,9 @@ export class AmbientField extends Light {
       const old = this.map;
       this.map = this.emptyMap(map.width, map.height, map.layers, map.data);
       this.mapNode.value = this.map;
-      // A frame already on its way may still read the old one.
-      setTimeout(() => old.dispose(), 2000);
+      // Frames already on their way may still read the old one, so it goes a few changes later.
+      this.worn.push(old);
+      if (this.worn.length > 3) this.worn.shift()!.dispose();
     }
     this.place.value.set(map.origin[0], map.origin[1], 1 / map.cell, 0);
     this.dims.value.set(map.width, map.height, map.layers);

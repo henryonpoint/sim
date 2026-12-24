@@ -4,6 +4,7 @@ import type { Game } from '../game';
 import { DEFAULTS } from '../storage/settings';
 import { useEdit } from '../edit/state';
 import { BuildMode, Homes, TopBar } from './Build';
+import { MapView } from './Map';
 import { useUi } from './store';
 
 const clock = (h: number) => {
@@ -29,6 +30,7 @@ export function App({ game }: { game: Game }) {
   const s = useUi();
   const { theme, textScale } = s.settings;
   const building = useEdit((e) => e.on);
+  const note = useEdit((e) => e.note);
   useEffect(() => {
     const dark = theme === 'dark' || (theme === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -49,25 +51,28 @@ export function App({ game }: { game: Game }) {
       {s.phase === 'playing' && !s.hidden && (
         <>
           {building && <BuildMode game={game} />}
+          {!building && note && <div className="note" role="status">{note}</div>}
+          {s.map && <MapView game={game} />}
           <TopBar game={game} />
           {s.panel === 'homes' && <Homes game={game} />}
-          {!building && !s.settings.third && <div className={`dot ${s.prompt ? 'dot-on' : ''}`} />}
-          {!building && s.prompt && (
+          {!building && !s.map && !s.settings.third && <div className={`dot ${s.prompt ? 'dot-on' : ''}`} />}
+          {!building && !s.map && s.prompt && (
             <button className={`prompt ${s.settings.third ? "low" : ""}`} onPointerDown={(e) => { e.stopPropagation(); game.use(); }}>
               {!s.touch && <kbd>E</kbd>}{s.prompt}
             </button>
           )}
           {!building && <Time game={game} />}
           <nav className="corner">
-            {!building && <IconButton label={s.settings.third ? 'Look through your own eyes' : 'See yourself from behind'} on={s.settings.third} onClick={() => game.toggleView()}><Icon d={PERSON} /></IconButton>}
+            {!building && !s.map && <IconButton label={s.settings.third ? 'Look through your own eyes' : 'See yourself from behind'} on={s.settings.third} onClick={() => game.toggleView()}><Icon d={PERSON} /></IconButton>}
             {!s.touch && <IconButton label="Controls" on={s.panel === 'keys'} onClick={() => s.set({ panel: s.panel === 'keys' ? 'none' : 'keys' })}><Icon d={KEYS} /></IconButton>}
             <IconButton label="Settings" on={s.panel === 'settings'} onClick={() => s.set({ panel: s.panel === 'settings' ? 'none' : 'settings' })}><Icon d={SLIDERS} /></IconButton>
           </nav>
           {s.panel === 'settings' && <SettingsPanel />}
           {s.panel === 'keys' && (building ? <BuildKeys /> : <KeysPanel />)}
-          {!building && s.touch && <Stick game={game} />}
+          {!building && !s.map && s.touch && <Stick game={game} />}
         </>
       )}
+      <div className={`veil travel ${s.moving ? '' : 'veil-gone'}`} aria-hidden={!s.moving}><p>{s.moving && `Walking over to ${s.moving}`}</p></div>
       {s.overlay && s.stats && <Overlay />}
     </>
   );
@@ -90,7 +95,7 @@ function Welcome({ game }: { game: Game }) {
   return (
     <div className="card welcome">
       <h2>{GAME_NAME}</h2>
-      <p>Draw your own house from above, then step inside and walk through it. Start here, or open My homes for a villa, a modern home or an empty lot.</p>
+      <p>Draw your own house from above, then step inside and walk through it. Start here, or stroll down the street: you can visit every home and change it too.</p>
       <div className="pair"><button className="primary" autoFocus onClick={() => game.play()}>Step inside</button>
         <button className="quiet" onClick={() => { useUi.getState().set({ phase: 'playing' }); game.build(); }}>Start building</button></div>
       <p className="faint">{touch ? 'Left thumb to walk, right thumb to look' : 'W A S D to walk, Shift to run, mouse to look, V to change the view, E to use things'}</p>
@@ -152,7 +157,7 @@ function SettingsPanel() {
 const BUILD_KEYS: [string, string][] = [['V', 'Select and move'], ['B', 'Rooms'], ['W', 'Draw walls'], ['D', 'Doors'], ['N', 'Windows'], ['T', 'Stairs'], ['F', 'Furniture'], ['P', 'Finishes'], ['R', 'Turn or flip'], ['Ctrl D', 'Copy'], ['Alt', 'Hold to place freely'], ['Delete', 'Remove'], ['Ctrl Z', 'Undo'], ['Page Up', 'Floor above'], ['Page Down', 'Floor below'], ['Wheel', 'Zoom'], ['Right drag', 'Move the view'], ['Esc', 'Stop or let go']];
 const BuildKeys = () => <Keys keys={BUILD_KEYS} />;
 const KeysPanel = () => <Keys keys={LIVE_KEYS} />;
-const LIVE_KEYS: [string, string][] = [['W A S D', 'Walk'], ['Mouse', 'Look around'], ['E or click', 'Use what you are looking at'], ['Shift', 'Run'], ['V', 'Switch between first and third person'], ['Wheel', 'Move the camera closer or back'], ['C', 'Crouch, or go down when flying'], ['Space', 'Jump, or go up when flying'], ['F', 'Fly or walk'], ['B', 'Build'], ['H', 'Hide everything but the world'], ['`', 'Performance readout'], ['Esc', 'Free the mouse']];
+const LIVE_KEYS: [string, string][] = [['W A S D', 'Walk'], ['Mouse', 'Look around'], ['E or click', 'Use what you are looking at'], ['Shift', 'Run'], ['V', 'Switch between first and third person'], ['M', 'See the neighborhood'], ['Wheel', 'Move the camera closer or back'], ['C', 'Crouch, or go down when flying'], ['Space', 'Jump, or go up when flying'], ['F', 'Fly or walk'], ['B', 'Build'], ['H', 'Hide everything but the world'], ['`', 'Performance readout'], ['Esc', 'Free the mouse']];
 
 function Keys({ keys }: { keys: [string, string][] }) {
   const { set } = useUi();

@@ -48,6 +48,28 @@ const STEP = Math.cos((0.3 * Math.PI) / 180);
 const STEP_LIGHT = Math.cos((0.6 * Math.PI) / 180);
 const _dir = new Vector3();
 
+/**
+ * Compiling a shader takes far longer than using it. The renderer throws one away
+ * the moment nothing on screen needs it, which made every visit to another home,
+ * and every undo, compile the same ones again. Here the latest few hundred stay.
+ */
+function keepShaders(renderer: WebGPURenderer, most = 400): void {
+  const p = (renderer as unknown as { _pipelines?: Record<string, (x: { usedTimes: number }) => void> })._pipelines;
+  if (!p?._releasePipeline || !p._releaseProgram) return;
+  for (const name of ['_releasePipeline', '_releaseProgram']) {
+    const release = p[name]!.bind(p);
+    const idle = new Set<{ usedTimes: number }>();
+    p[name] = (x) => {
+      idle.delete(x);
+      idle.add(x);
+      if (idle.size <= most) return;
+      const [oldest] = idle;
+      idle.delete(oldest!);
+      if (!oldest!.usedTimes) release(oldest!);
+    };
+  }
+}
+
 export class Engine {
   readonly scene = new Scene();
   /**
@@ -99,6 +121,7 @@ export class Engine {
   async init(): Promise<void> {
     const r = this.renderer;
     await r.init();
+    keepShaders(r);
     r.shadowMap.enabled = true;
     r.shadowMap.type = PCFShadowMap;
     r.toneMapping = AgXToneMapping;
@@ -236,7 +259,7 @@ export class Engine {
     this.sunFrom.copy(d);
     if (moon) {
       this.sun.color.setRGB(0.62, 0.75, 1);
-      this.sun.intensity = 0.0035 * (this.sky as N).night.value;
+      this.sun.intensity = 0.012 * (this.sky as N).night.value;
     } else {
       // Low sun is softened toward white, so evenings glow without turning grass to straw.
       const soft = (v: number) => v / peak + (1 - v / peak) * STYLE.softSun;

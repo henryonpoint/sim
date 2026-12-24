@@ -1,7 +1,7 @@
 import type { Input } from './player';
 
 export const DEFAULT_KEYS: Record<string, string> = {
-  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', crouch: 'KeyC', jump: 'Space', use: 'KeyE', fly: 'KeyF', build: 'KeyB', view: 'KeyV',
+  forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', run: 'ShiftLeft', crouch: 'KeyC', jump: 'Space', use: 'KeyE', fly: 'KeyF', build: 'KeyB', view: 'KeyV', map: 'KeyM',
 };
 
 /** Keyboard, mouse and touch, turned into what the player wants to do. */

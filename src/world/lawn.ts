@@ -1,12 +1,12 @@
 import {
-  BufferAttribute, DataTexture, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshLambertNodeMaterial, RedFormat, UnsignedByteType, Vector3, type Texture,
+  BufferAttribute, DataTexture, DoubleSide, InstancedBufferAttribute, InstancedBufferGeometry, LinearFilter, Mesh, MeshLambertNodeMaterial, RedFormat, UnsignedByteType, Vector3, Vector4, type Texture,
 } from 'three/webgpu';
 import t, { type N } from '../engine/tsl';
 import { inView } from '../engine/engine';
 import type { Vec2 } from '../model/types';
 
 const {
-  Fn, attribute, cameraPosition, cos, distance, fract, mix, sin, smoothstep, texture, time, transformNormalToView, varying, vec2, vec3,
+  Fn, attribute, cameraPosition, cos, distance, fract, mix, sin, smoothstep, texture, time, transformNormalToView, uniform, varying, vec2, vec3,
 } = t;
 
 const TILE = 1;
@@ -76,7 +76,8 @@ export class Lawn {
   /** Square meters where at least one blade can stand. */
   private green = new Uint8Array(0);
 
-  constructor(noise: Texture, private readonly limit: { x: number; z0: number; z1: number }, density: number, radius: number) {
+  private readonly area = uniform(new Vector4());
+  constructor(noise: Texture, private limit: { x: number; z0: number; z1: number }, density: number, radius: number) {
     const m = new DataTexture(new Uint8Array(MASK * MASK), MASK, MASK, RedFormat, UnsignedByteType);
     m.minFilter = m.magFilter = LinearFilter;
     m.unpackAlignment = 1;
@@ -102,8 +103,7 @@ export class Lawn {
     const tile = attribute('tile', 'vec2');
     const root = tile.add(info.zw).toVar();
     // Keep off walks, steps and the house, blade by blade.
-    const { x, z0, z1 } = this.limit;
-    const spot = root.sub(vec2(-x, z0)).div(vec2(x * 2, z1 - z0));
+    const spot = root.sub(this.area.xy).div(this.area.zw);
     const clear = smoothstep(0.55, 0.9, texture(this.mask, spot).level(0).x);
     const range = distance(root, cameraPosition.xz);
     // Blades drop out one at a time with distance, so there is no visible ring.
@@ -167,8 +167,10 @@ export class Lawn {
   private wide = 0;
 
   /** Marks where the house, steps and walks stand, so nothing grows there. */
-  setBare(bare: Vec2[][]): void {
-    const { x, z0, z1 } = this.limit;
+  setBare(bare: Vec2[][], limit = this.limit): void {
+    this.limit = limit;
+    const { x, z0, z1 } = limit;
+    this.area.value.set(-x, z0, 2 * x, z1 - z0);
     const c = this.picture;
     c.fillStyle = '#fff';
     c.fillRect(0, 0, MASK, MASK);
