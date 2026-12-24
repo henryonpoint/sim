@@ -21,6 +21,7 @@ The city (streets, river, hills, trees, lamps), its cars, the buildings the game
 
 ## Other
 - Figtree typeface, SIL Open Font License 1.1 (license file read in the package).
+- Rapier physics, `@dimforge/rapier3d-compat` 0.21.0, Apache-2.0 (license read in the package on 2026-12-24).
 - Basis Universal transcoder, shipped with three.js.
 
 Some of the models above were given fewer triangles with `tools/models/slim.mjs`; nothing else about them changed.

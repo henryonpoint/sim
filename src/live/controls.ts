@@ -39,7 +39,7 @@ export class Controls {
     el.addEventListener('pointerdown', (e) => {
       if (!this.active) return;
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: 0, touch: e.pointerType !== 'mouse' };
-      if (e.pointerType === 'mouse' && this.locked) this.onPress('use');
+      if (e.pointerType === 'mouse' && this.locked) this.onPress('click');
     });
     addEventListener('pointermove', (e) => {
       const k = 0.0021 * this.sensitivity;

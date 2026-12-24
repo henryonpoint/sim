@@ -18,7 +18,7 @@ export function Dash({ game }: { game: Game }) {
     <>
       <section className="card dash" aria-label="Dashboard">
         <div className="dash-speed"><strong>{pace}</strong><span>{settings.metric ? 'km/h' : 'mph'}{drive.back && ' R'}</span></div>
-        <button className="quiet" aria-pressed={open} onClick={() => set({ panel: open ? 'none' : 'car' })}><i style={{ background: drive.color }} />Your car</button>
+        <button className="quiet" aria-pressed={open} onClick={() => set({ panel: open ? 'none' : 'car' })}>{!touch && <kbd>C</kbd>}<i style={{ background: drive.color }} />Your car</button>
         <button className="quiet" onPointerDown={(e) => { e.preventDefault(); game.use(); }} onKeyDown={(e) => { if (e.key === 'Enter') game.use(); }}>{!touch && <kbd>E</kbd>}Get out</button>
       </section>
       {touch && <div className="pedals">

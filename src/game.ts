@@ -984,7 +984,9 @@ export class Game {
       if (this.building || this.mapping || this.away) { if (a === 'overlay') ui.set({ overlay: !useUi.getState().overlay }); return; }
       // After this key press is over, or the editor would take it as its own shortcut too.
       if (a === 'build') setTimeout(() => this.build());
-      if (a === 'use') this.use();
+      if (a === 'use' || (a === 'click' && !this.wheel.car)) this.use();
+      // At the wheel nobody crouches; the pointer has to be free to pick a color.
+      if (a === 'crouch' && this.wheel.car) { const open = useUi.getState().panel === 'car'; ui.set({ panel: open ? 'none' : 'car' }); if (!useUi.getState().touch) { if (open) controls.lock(); else document.exitPointerLock?.(); } }
       if (a === 'view') this.toggleView();
       if (a === 'fly' && !this.wheel.car) player.flying = !player.flying;
       if (a === 'overlay') ui.set({ overlay: !useUi.getState().overlay });

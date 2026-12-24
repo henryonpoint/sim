@@ -148,14 +148,24 @@ Memory stays level over repeated visits. Moving between homes takes about 1.5 s 
 
 With a brownstone open: up to 386 draw calls from the street. Shops: up to 351. Towers: up to 239, and up to 568 in single frames that draw the sun's shadows again (budget 500).
 
+## Done: driving
+- Walk up to any parked car and press E. W A S D to drive, Space for the handbrake (the tail slides), H for the horn, V for the view over the hood, C to paint the car or swap it for one of six kinds, E to stop and get out. On a phone: the stick, two buttons and the dashboard.
+- Rapier finds the contacts (`src/drive/physics.ts`); it is downloaded (1.7 MB) only when somebody first comes near a car. Engine and tires are a simple model made to be fun. The car always stands upright on the ground under its wheels, so it cannot end up on its roof.
+- Houses, fences, trees, lamps and benches stop the car. Parked cars can be nudged. Traffic keeps its distance, waits and honks. People jump aside and say something about it; nobody is ever run over (tested on every step of 90 seconds up and down a busy sidewalk).
+- The car stays where it is left, also after a reload. When its owner travels by map it waits at the nearest free curb. One left in the way of traffic goes to the curb once nobody sees it. The map shows it.
+- Engine, tires, horn and bumps are made in code (`src/drive/sound.ts`) and can be turned off in the settings.
+- Driving takes about 0.3 ms per frame on the build machine for traffic, people and physics together (99% of frames under 1.5 ms).
+- `node tools/play-drive.cjs` plays all of this.
+
 ## Next
-1. Driving, and cars of your own.
+1. Traffic lights, a garage for more cars, driving over the bridge.
 2. Choosing and changing your own person; people who live in particular homes.
 3. Driveways, paths and planting by hand.
 4. Curved walls, turning stairs.
 5. Buildings from a description (needs a decision about an AI service).
 
 ## Known problems
+- Driving: no driver shows behind the dark windows. The bridge over the river is for walking only. Traffic waits behind a car that blocks the lane instead of going round it, and turned-over cars, damage and traffic lights do not exist. Moving cars cannot be taken, only parked ones. How the steering feels was judged from numbers and pictures, not with hands on a real keyboard at full speed.
 - Neighbors' homes are closed until you visit them: from the street you see plain glass, not their rooms. Visiting covers the picture for a moment.
 - If two tabs change the same lot at once, the edited building is kept but can end up on another free lot.
 - The city was looked at in software drawing only, mostly at low quality.
@@ -168,7 +178,7 @@ With a brownstone open: up to 386 draw calls from the street. Shops: up to 351. 
 - Only some of the 8 looks were judged from inside.
 - A room with stairs in it, or one that wraps around another, cannot be dragged as a whole; it says why.
 - Where kitchen counters or bathroom fixtures fill the shared wall, a dropped room gets a door to the garden instead of to its neighbor.
-- Nobody undresses: people bathe and shower in their clothes. There is no sound anywhere yet.
+- Nobody undresses: people bathe and shower in their clothes. Only cars make a sound.
 - Older pieces without recolorable parts (armchair, coffee table, bookcase) keep their color when a style is applied.
 - The cottage front is still flat; the new porches and roofs are used only in the villa and the modern home. There are no bays or curved walls.
 - A courtyard with rooms all around it cannot be opened to the sky: a roof covers the whole outline. The choice is not offered there.
