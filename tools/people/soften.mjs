@@ -45,10 +45,17 @@ export function soften(m, { center: C, scale: Z }, kid = 0) {
   // Hair, hats and glasses follow the same bend, so nothing comes loose.
   for (let i = 0; i < n; i++) {
     const [x, y, z] = P.subarray(i * 3, i * 3 + 3);
-    const low = ss(-0.03, -0.15, y) * ss(-0.3, -0.19, y), front = ss(-0.08, 0.06, z);
-    P[i * 3] = x * (1 - (0.115 - 0.03 * kid) * low * front);
-    // A chin that is there, but only just.
-    P[i * 3 + 2] = z - 0.006 * front * hill(y + 0.17, 0.035) * hill(x, 0.06);
+    const front = ss(-0.08, 0.06, z), above = ss(-0.235, -0.2, y);
+    // Full cheeks, then a short way round to a small chin.
+    P[i * 3] = x * (1 + front * above * (0.022 * hill(y + 0.075, 0.045) - (0.13 - 0.03 * kid) * hill(y + 0.18, 0.045)));
+    // The widest jaws come in a little, so nobody looks puffed up.
+    const out = Math.abs(P[i * 3]) - 0.132;
+    if (out > 0) P[i * 3] -= Math.sign(x) * out * 0.42 * front * above * ss(-0.03, -0.09, y);
+    P[i * 3 + 1] = y + 0.007 * front * above * ss(-0.1, -0.18, y);
+    // A tiny nose, turned up a little.
+    const nose = hill(x, 0.03) * hill(y + 0.066, 0.026) * ss(0.1, 0.15, z);
+    P[i * 3 + 2] = z - 0.013 * nose + 0.005 * front * above * hill(y + 0.09, 0.045) * hill(Math.abs(x) - 0.095, 0.045);
+    P[i * 3 + 1] += 0.004 * nose;
   }
   for (let i = 0; i < n; i++) { m.v[i * 3] = C[0] - P[i * 3] * Z; m.v[i * 3 + 1] = C[1] + P[i * 3 + 1] * Z; m.v[i * 3 + 2] = -(C[2] + P[i * 3 + 2] * Z); }
 
@@ -71,8 +78,9 @@ export function soften(m, { center: C, scale: Z }, kid = 0) {
     if (own[0] * was[0] + own[1] * was[1] + own[2] * was[2] < 0) own = own.map((q) => -q);
     // Lit mostly as if it were an egg. Only the nose keeps a shape of its own.
     const nose = hill(x, 0.024) * hill(y + 0.064, 0.024);
-    const egg = unit([x / 0.17 ** 2, (y + 0.01) / 0.215 ** 2, (z + 0.01) / 0.175 ** 2]);
-    const k = 0.84 - 0.3 * nose;
+    // Tipped up a little too, as in drawn films: no dark mask under the brow, nose and cheeks.
+    const egg = unit([x / 0.19 ** 2, (y + 0.01) / 0.26 ** 2 + 0.9, (z + 0.03) / 0.175 ** 2]);
+    const k = 0.92 - 0.22 * nose;
     const now = unit(own.map((q, j) => (q * (1 - k) + egg[j] * k) * w + was[j] * (1 - w)));
     m.n[i * 3] = -now[0]; m.n[i * 3 + 1] = now[1]; m.n[i * 3 + 2] = -now[2];
     // Shade in creases that are no longer there.
