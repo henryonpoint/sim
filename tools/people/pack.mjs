@@ -2,16 +2,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { MeshoptEncoder as E, MeshoptSimplifier as S } from 'meshoptimizer';
+import { dress } from './hair.mjs';
 import { sculpt } from './sculpt.mjs';
 
 const TO = path.resolve(import.meta.dirname, '../../public/assets');
 const src = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 // The painted square covers only the features, so they are drawn sharper.
-const FACE = { ...src.face, x: -0.15, y: 0.09, span: 0.3 };
+const FACE = { ...src.face, x: -0.15, y: 0.09, span: 0.3, wide: 0.92 };
 const looks = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('fashion/cast.json', import.meta.url), 'utf8')).map((p) => [p.id, p.look]));
 await S.ready; await E.ready;
 /** Triangles kept up close and far away. */
-const KEEP = { heads: [8600, 2100], outfits: [9800, 1800] };
+const KEEP = { heads: [9400, 2300], outfits: [9800, 1800] };
 const curly = new Set(JSON.parse(fs.readFileSync(new URL('fashion/cast.json', import.meta.url), 'utf8')).filter((p) => p.look.tex >= 3).map((p) => p.id));
 const STRIDE = 28;
 const chunks = [];
@@ -19,7 +20,12 @@ let size = 0;
 const put = (b) => { const at = size; chunks.push(Buffer.from(b)); const pad = (4 - (b.length % 4)) % 4; if (pad) chunks.push(Buffer.alloc(pad)); size += b.length + pad; return [at, b.length]; };
 const doc = { joints: src.joints, at: src.at, cols: src.cols, cell: 320, face: FACE, legs: src.legs, body: src.body, people: src.people, heads: {}, outfits: {} };
 for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(src[kind])) {
-  if (kind === 'heads') sculpt(m, src.face, id, looks[id]);
+  if (kind === 'heads') {
+    sculpt(m, src.face, id, looks[id]);
+    dress(m, src.face, id);
+    // The whole head is a little narrower than it was made, hair, ears, hats and all. What hangs below the chin is not.
+    for (let i = 0; i < m.v.length; i += 3) m.v[i] *= 1 + (FACE.wide - 1) * Math.max(0, Math.min(1, (m.v[i + 1] - 1.26) / 0.08));
+  }
   const n = m.v.length / 3;
   const pos = new Float32Array(m.v);
   const attr = new Float32Array(n * 8);

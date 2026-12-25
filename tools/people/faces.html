@@ -24,7 +24,7 @@ function paint(c, who, mood) {
   const shade = mix(skin, light > 0.35 ? '#8a2f1c' : '#1c0806', 0.42), rosy = mix(skin, light > 0.5 ? '#ff6f62' : '#b5503c', light > 0.5 ? 0.62 : 0.5);
   const ink = mix(mix(hair, '#2c1815', 0.8), '#1a0e0c', 0.4), girl = f.girl, my = f.mouthY, ny = -0.071 + f.noseY;
   // Warm where the blood is near: cheeks and the ball of the nose. The nose itself is sculpted, not painted.
-  for (const s of [-1, 1]) glow(c, s * 0.089, -0.077, 0.06, 0.05, rosy, (girl ? 0.78 : 0.58) * (0.55 + 0.45 * light));
+  for (const s of [-1, 1]) glow(c, s * 0.089, -0.077, 0.06, 0.05, rosy, (girl ? 0.56 : 0.4) * (0.55 + 0.45 * light));
   glow(c, 0, ny, 0.026, 0.022, rosy, 0.36 * (0.6 + 0.4 * light));
   for (const s of [-1, 1]) glow(c, s * 0.0074 * f.nose * f.wide, ny - 0.0125 * f.nose, 0.0046, 0.0028, shade, 0.7, s * 0.35);
   if (look.freckles) for (let i = 0; i < 26; i++) { const h = (k) => { const v = Math.sin((i + 1) * k) * 4375.85; return v - Math.floor(v); }; const s = i % 2 ? 1 : -1; glow(c, s * (0.02 + 0.07 * h(12.99)), -0.056 - 0.03 * h(78.2), 0.0026 + 0.001 * h(3.1), 0.0025, mix(skin, '#a4522c', 0.65), 0.5); }
@@ -72,7 +72,7 @@ function paint(c, who, mood) {
     }
     // Brows: full, drawn hair by hair over a soft shape.
     const [arch, thick] = [[0.0105, 0.012], [0.0075, 0.0112], [0.013, 0.0106], [0.014, 0.0106], [0.0095, 0.0146], [0.012, 0.0092], [0.01, 0.012], [0.01, 0.014], [0.0105, 0.0146]][look.brow] ?? [0.01, 0.0098];
-    const pale = rgb(hair).reduce((p, q) => p + q) > 420, col = mix(hair, pale ? '#7d5a45' : '#1a0f0c', pale ? 0.5 : 0.3), T = thick * (girl ? 0.8 : 1);
+    const pale = rgb(hair).reduce((p, q) => p + q) > 420, col = mix(hair, pale ? '#7d5a45' : '#1a0f0c', pale ? 0.5 : 0.3), T = thick * (girl ? 0.88 : 1.22);
     const lift = (mood === 2 ? 0.003 : 0) + f.side * s * 0.0012;
     const brow = (t) => { const v = t * 2 - 1; return [0.001 + v * 0.031, up + 0.0165 + lift + arch * (1 - v * v) - (t - 0.45) * 0.0065]; };
     const thickAt = (t) => T * (0.45 + 0.55 * Math.sin(Math.PI * Math.min(1, 0.2 + t * 0.8))) * Math.min(1, 0.45 + t * 5) * Math.min(1, (1 - t) * 4 + 0.12);
