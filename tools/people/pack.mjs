@@ -2,10 +2,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { MeshoptEncoder as E, MeshoptSimplifier as S } from 'meshoptimizer';
-import { soften } from './soften.mjs';
+import { sculpt } from './sculpt.mjs';
 
 const TO = path.resolve(import.meta.dirname, '../../public/assets');
 const src = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+// The painted square covers only the features, so they are drawn sharper.
+const FACE = { ...src.face, x: -0.15, y: 0.09, span: 0.3 };
+const looks = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('fashion/cast.json', import.meta.url), 'utf8')).map((p) => [p.id, p.look]));
 await S.ready; await E.ready;
 /** Triangles kept up close and far away. */
 const KEEP = { heads: [8600, 2100], outfits: [9800, 1800] };
@@ -14,9 +17,9 @@ const STRIDE = 28;
 const chunks = [];
 let size = 0;
 const put = (b) => { const at = size; chunks.push(Buffer.from(b)); const pad = (4 - (b.length % 4)) % 4; if (pad) chunks.push(Buffer.alloc(pad)); size += b.length + pad; return [at, b.length]; };
-const doc = { joints: src.joints, at: src.at, cols: src.cols, cell: src.cell, face: src.face, legs: src.legs, body: src.body, people: src.people, heads: {}, outfits: {} };
+const doc = { joints: src.joints, at: src.at, cols: src.cols, cell: 320, face: FACE, legs: src.legs, body: src.body, people: src.people, heads: {}, outfits: {} };
 for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(src[kind])) {
-  if (kind === 'heads') soften(m, src.face);
+  if (kind === 'heads') sculpt(m, src.face, id, looks[id]);
   const n = m.v.length / 3;
   const pos = new Float32Array(m.v);
   const attr = new Float32Array(n * 8);
@@ -36,7 +39,7 @@ for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(sr
     const kept = all.flatMap((t, i) => {
       // The face is what everybody looks at: it keeps nearly every triangle.
       const face = near && kind === 'heads' && (m.c[t[0] * 4 + 2] === 20 || m.c[t[0] * 4 + 2] === 21);
-      const n = face ? 3800 * 3 : Math.max(near ? (kind === 'outfits' ? 90 : 12) : kind === 'outfits' ? 24 : 6, Math.round((want * share[i]) / sum)) * 3;
+      const n = face ? 5600 * 3 : Math.max(near ? (kind === 'outfits' ? 90 : 12) : kind === 'outfits' ? 24 : 6, Math.round((want * share[i]) / sum)) * 3;
       if (t.length <= n) return t;
       if (!near && curly.has(id) && kind === 'heads' && m.c[t[0] * 4 + 2] === 22 && n <= 24 * 3) { loose.push(...t); room += n; return []; }
       return [...S.simplifyWithAttributes(new Uint32Array(t), pos, 3, attr, 8, [0.3, 0.3, 0.3, 3, 3, 3, 0.35, 0.2], null, n, near ? 0.02 : 0.15, [])[0]];

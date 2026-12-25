@@ -191,6 +191,9 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
       c.mulAssign(rim.mul(0.16).add(1));
       const pale = smoothstep(0.35, 0.8, vA.dot(vec3(0.3, 0.59, 0.11)));
       c.mulAssign(mix(vec3(1), mix(vec3(0.93, 0.875, 0.84), vec3(1.12, 1, 0.95), under), pale));
+      // A soft sheen high on brow, cheeks and the ball of the nose, as on real skin; more of it on deep skin, which would go flat without.
+      const lit = normalWorld.dot(view.add(vec3(0, 0.75, 0)).normalize()).max(0);
+      c.mulAssign(lit.pow(26).mul(mix(0.55, 0.2, pale)).add(mix(1.16, 1, pale)));
       // Deep skin is brown, not red.
       c.assign(mix(c, c.dot(vec3(0.3, 0.59, 0.11)).mul(vec3(1.36, 0.92, 0.7)), pale.oneMinus().mul(0.4)));
     }).ElseIf(kind.equal(LOCKS), () => {
@@ -199,7 +202,7 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
       const s = strand(x0).sub(0.5).mul(k1).add(strand(x0.mul(2.7).add(7)).sub(0.5).mul(0.6).mul(k2));
       // Two soft bands of shine around the head, broken up by the strands.
       const up = normalWorld.y;
-      const shine = bell(up.sub(0.62).sub(s.mul(0.12)).mul(5)).mul(0.42).add(bell(up.sub(0.2).mul(4)).mul(0.1));
+      const shine = bell(up.sub(0.62).sub(s.mul(0.12)).mul(5)).mul(0.62).add(bell(up.sub(0.2).mul(4)).mul(0.16));
       c.assign(mix(vA, vB, vMore.y).mul(s.mul(0.3).add(1)).mul(shine.add(rim.mul(0.25)).add(0.98)));
     }).ElseIf(kind.greaterThan(0.5).and(kind.lessThan(14)), () => {
       // Where on the cloth: round (u) and along (v), for sleeves and body apart. The body is measured before it was made longer.
