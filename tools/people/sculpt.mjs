@@ -12,13 +12,13 @@ const rod = (x, y, z, a, b, r0, r1) => { const d = [b[0] - a[0], b[1] - a[1], b[
 
 /** How far a spot is from the skin; the head is the same left and right. */
 export function skinOf(f) {
-  const ny = -0.081 + f.noseY, n = f.nose;
+  const ny = -0.0695 + f.noseY, n = f.nose;
   return (X, y, z) => {
     const x = Math.abs(X);
     let d = egg(x, y, z, [0, 0.035, 0], [0.167, 0.187, 0.17]);
-    d = join(d, egg(x, y, z, [0.056, -0.076, 0.06], [0.096 * f.cheek, 0.069, 0.092]), 0.07);
-    d = join(d, egg(x, y, z, [0, -0.106 + f.chin, 0.068], [0.077 * f.jaw, 0.053, 0.072]), 0.055);
-    d = join(d, egg(x, y, z, [0, -0.141 + f.chin, 0.1], [0.032, 0.018, 0.026]), 0.04);
+    d = join(d, egg(x, y, z, [0.058, -0.082, 0.058], [(f.girl ? 0.096 : 0.099) * f.cheek, 0.074, 0.093]), 0.07);
+    d = join(d, egg(x, y, z, [0, -0.114 + f.chin, 0.064], [(f.girl ? 0.082 : 0.087) * f.jaw, 0.053, 0.076]), 0.06);
+    d = join(d, egg(x, y, z, [0, -0.143 + f.chin, 0.096], [0.036, 0.018, 0.028]), 0.045);
     // Sockets: a shallow dip on both sides of the bridge.
     const s = -egg(x, y, z, [f.eyeX, f.eyeY - 0.002, 0.192], [0.056, 0.05, 0.047]);
     d = -join(-d, -s, 0.03);
@@ -26,10 +26,9 @@ export function skinOf(f) {
     d = join(d, egg(x, y, z, [f.eyeX, f.eyeY, 0.104], [0.05, 0.05, 0.05]), 0.012);
     // Around the mouth, and the lips.
     d = join(d, egg(x, y, z, [0, f.mouthY + 0.002, 0.125], [0.044, 0.024, 0.03]), 0.045);
-    // Bridge, ball and wings of the nose.
-    d = join(d, rod(x, y, z, [0, -0.03, 0.146], [0, ny + 0.006, 0.155], 0.003, 0.006), 0.04);
-    d = join(d, egg(x, y, z, [0, ny + f.tip, 0.169], [0.0182 * n * f.wide, 0.0162 * n, 0.0178 * n]), 0.013);
-    d = join(d, egg(x, y, z, [0.0148 * n * f.wide, ny - 0.0025, 0.161], [0.0092 * n, 0.0085 * n, 0.0105 * n]), 0.008);
+    // The faintest bridge, and a button of a nose.
+    d = join(d, rod(x, y, z, [0, -0.035, 0.143], [0, ny + 0.006, 0.15], 0.002, 0.004), 0.04);
+    d = join(d, egg(x, y, z, [0, ny + f.tip, 0.168], [0.0168 * n * f.wide, 0.0152 * n, 0.0185 * n]), 0.009);
     return d;
   };
 }
@@ -88,6 +87,7 @@ export function sculpt(m, { center: C, scale: Z }, id, look) {
     }
     m.t = out;
   };
+  split(([, y]) => y < 0.12);
   split(([x, y, z]) => z > 0.03 && y > -0.2 && y < 0.1);
   split(([x, y, z]) => z > 0.08 && Math.abs(x) < 0.108 && y > -0.145 && y < 0.03);
   split(([x, y, z]) => z > 0.1 && Math.abs(x) < 0.034 && y > -0.1 && y < -0.045);
@@ -121,6 +121,17 @@ export function sculpt(m, { center: C, scale: Z }, id, look) {
       }
     }
   }
+  // Ears, jaw and the underside of the chin are drawn smooth too, without shrinking; the front has its shape already.
+  const spots = new Map(), name = P.map(key), by = new Map(), rest = new Map();
+  for (let i = 0; i < n; i++) if (isFace(i)) { if (!spots.has(name[i])) spots.set(name[i], []); spots.get(name[i]).push(i); }
+  for (let t = 0; t < m.t.length; t += 3) if (isFace(m.t[t])) for (let q = 0; q < 3; q++) { const [a, b] = [name[m.t[t + q]], name[m.t[t + (q + 1) % 3]]]; if (a === b) continue; for (const [u, v] of [[a, b], [b, a]]) { if (!by.has(u)) by.set(u, new Set()); by.get(u).add(v); } }
+  const now = new Map([...spots].map(([k, l]) => [k, [...P[l[0]]]]));
+  for (const [k, l] of spots) { const w = Math.max(...l.map((i) => m.soft?.[i] ?? 0)), y = P[l[0]][1]; const free = (1 - ss(0.75, 1, w)) * ss(0.14, 0.1, y); if (free > 0 && by.has(k) && by.get(k).size > 2) rest.set(k, free); }
+  for (let turn = 0; turn < 24; turn++) {
+    const next = []; for (const [k, w] of rest) { const all = [...by.get(k)], p = now.get(k); next.push([k, p.map((v, q) => v + (all.reduce((s, j) => s + now.get(j)[q], 0) / all.length - v) * (turn % 2 ? -0.52 : 0.5) * w)]); }
+    for (const [k, p] of next) now.set(k, p);
+  }
+  for (const [k, l] of spots) for (const i of l) P[i] = [...now.get(k)];
   for (let i = 0; i < n; i++) { const p = P[i]; m.v[i * 3] = C[0] - p[0] * Z; m.v[i * 3 + 1] = C[1] + p[1] * Z; m.v[i * 3 + 2] = -(C[2] + p[2] * Z); }
 
   // Light: mostly the true shape, a little rounder than it is.
@@ -132,15 +143,18 @@ export function sculpt(m, { center: C, scale: Z }, id, look) {
     for (let q = 0; q < 3; q++) { const k = spot[m.t[t + q]]; if (!sum.has(k)) sum.set(k, [0, 0, 0]); const s = sum.get(k); for (let j = 0; j < 3; j++) s[j] += x[j]; }
   }
   for (let i = 0; i < n; i++) {
-    const w = m.soft?.[i]; if (!w) continue;
+    if (!isFace(i)) continue;
+    const w = m.soft?.[i] ?? 0;
     const was = [-m.n[i * 3], m.n[i * 3 + 1], -m.n[i * 3 + 2]], p = P[i];
     // The true shape comes from the forms themselves, with only a hint of the triangles: lids and lips.
     let own = unit(sum.get(spot[i]));
     if (own[0] * (p[0] - O[0]) + own[1] * (p[1] - O[1]) + own[2] * (p[2] - O[2]) < 0) own = own.map((q) => -q);
-    own = unit(own.map((q, j) => q * 0.12 + m.true[i][j] * 0.88));
+    const flat = own; if (m.true?.[i]) own = unit(own.map((q, j) => q * 0.12 + m.true[i][j] * 0.88));
     const round = unit([p[0] / 0.17 ** 2, (p[1] + 0.02) / 0.24 ** 2 + 0.7, p[2] / 0.175 ** 2]);
-    const now = unit(own.map((q, j) => (q * 0.36 + round[j] * 0.64) * w + was[j] * (1 - w)));
-    m.n[i * 3] = -now[0]; m.n[i * 3 + 1] = now[1]; m.n[i * 3 + 2] = -now[2];
+    // The button of the nose is lit by its own shape.
+    const k = 0.42 + 0.45 * hill(Math.hypot(p[0], p[1] + 0.0695 - f.noseY), 0.027);
+    const lit = unit(own.map((q, j) => (q * k + round[j] * (1 - k)) * w + (rest.has(name[i]) ? flat : was)[j] * (1 - w)));
+    m.n[i * 3] = -lit[0]; m.n[i * 3 + 1] = lit[1]; m.n[i * 3 + 2] = -lit[2];
   }
   delete m.soft; delete m.true;
 }

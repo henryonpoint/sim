@@ -199,7 +199,7 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
     }).ElseIf(kind.equal(LOCKS), () => {
       const x0 = vMore.x;
       const [k1, k2] = [smoothstep(0.35, 1.1, thin).oneMinus(), smoothstep(0.15, 0.5, thin).oneMinus()];
-      const s = strand(x0).sub(0.5).mul(k1).add(strand(x0.mul(2.7).add(7)).sub(0.5).mul(0.6).mul(k2));
+      const s = strand(x0).sub(0.5).mul(0.5).mul(k1).add(strand(x0.mul(3.1).add(7)).sub(0.5).mul(0.7).mul(k2));
       // Two soft bands of shine around the head, broken up by the strands.
       const up = normalWorld.y;
       const shine = bell(up.sub(0.62).sub(s.mul(0.12)).mul(5)).mul(0.62).add(bell(up.sub(0.2).mul(4)).mul(0.16));

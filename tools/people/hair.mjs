@@ -3,7 +3,7 @@
  * it and comes to a point, the way hair is modelled for animated films. Braids, buns and tails stay as baked.
  * Head units, y up, z to the front, x to the head's left and right.
  */
-const D = Math.PI / 180, LOCKS = 22, TIE = 35, SIDES = 8;
+const D = Math.PI / 180, LOCKS = 22, TIE = 35, SIDES = 12;
 const SKULL = { c: [0, 0.035, 0], r: [0.169, 0.189, 0.172] };
 const add = (a, b, k = 1) => a.map((v, i) => v + b[i] * k), dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((q) => q / l); };
@@ -110,11 +110,6 @@ const STYLES = {
       if (wave) { const l = steps[n - 1].at, t = steps[n - 2].at, o = Math.sign(l[0] - t[0]) || s; steps.push({ at: [l[0] + o * 0.022, l[1] - 0.012, l[2]] }, { at: [l[0] + o * 0.036, l[1] + 0.012, l[2] + 0.006] }); }
       lock([...top, ...steps], 0.124 - row * 0.03, row ? 0.02 : 0.028, { steps: 22 + n * 2 + (wave ? 5 : 0), root: 0.6, taper: 0.82, tip: 0.2 });
     }
-    // A shorter piece at each temple that flicks out beside the eye.
-    if (!bangs && !hat) for (const s of [-side]) for (let i = 0; i < 1; i++) {
-      const from = unit([side * 0.25, 0.7, 0.68]), to = toward(s * 66, 2), way = (t, l) => onSkull(unit(from.map((v, n) => mix(v, to[n], t) - (n === 1 ? (s !== side ? 0.12 : 0.04) * Math.sin(Math.PI * t) : 0))), l);
-      const e = way(1, 0.052); lock([...[[0, 0.018], [0.2, 0.044], [0.5, 0.058], [0.8, 0.056]].map(([t, l]) => ({ at: way(t, l * full) })), { at: e }, { at: add(e, [s * 0.02, -0.022, -0.012]) }, { at: add(e, [s * 0.048, -0.022, -0.026]) }], 0.092, 0.022, { steps: 28, root: 0.6, taper: 0.4, tip: 0.095 });
-    }
     if (bangs) STYLES.fringe({ r, lock }, { low });
   },
   /** A cloud of fat curls. `balls`: where, how big. */
@@ -148,10 +143,10 @@ const cast = {
   cole: (h) => STYLES.cloud(h, { size: 0.05, cut: brow, balls: [{ c: [0, 0.075, -0.02], R: [0.21, 0.22, 0.2], n: 84 }] }),
   nia: (h, e) => { STYLES.gathered(h, { ends: e }); STYLES.cloud(h, { size: 0.042, balls: e.map((c) => ({ c: add(c, unit(add(c, SKULL.c, -1)), 0.07), R: [0.088, 0.084, 0.084], n: 30 })) }); },
   mei: (h) => STYLES.long(h, { end: -0.15, bangs: 1, low: 11 }),
-  sofia: (h) => STYLES.long(h, { end: -0.52, side: 1, wave: 0.036 }),
+  sofia: (h) => STYLES.long(h, { end: -0.52, side: 1, wave: 0.04, front: 82 }),
   kai: (h) => STYLES.long(h, { end: -0.17, side: -1, full: 0.85 }),
   lila: (h) => STYLES.long(h, { end: -0.42, side: 1, wave: 0.026, full: 0.8, hat: true }),
-  noa: (h) => STYLES.long(h, { end: -0.68, side: -1, wave: 0.044, full: 1.1 }),
+  noa: (h) => STYLES.long(h, { end: -0.62, side: -1, wave: 0.044, full: 1.1, front: 82 }),
   june: (h, e) => STYLES.gathered(h, { ends: e, part: true }),
   pip: (h, e) => STYLES.gathered(h, { ends: e, bangs: 1 }),
   ivy: (h, e) => STYLES.gathered(h, { ends: e, bangs: 1 }),
@@ -214,13 +209,13 @@ export function dress(m, { center: C, scale: Z }, id) {
       for (let s = 0; s < sides; s++) {
         const a = (s / sides) * 2 * Math.PI, [ca, sa] = [Math.cos(a), Math.sin(a)];
         // Round above with two soft grooves, nearly flat below.
-        const groove = sa > 0 ? 1 - 0.2 * Math.cos(ca * 7.5) ** 2 * sa : 0.35;
+        const groove = sa > 0 ? 1 - 0.1 * Math.cos(ca * 7.5) ** 2 * sa : 0.35;
         const q = add(add(p, X, ca * l.wide * 0.5 * end + sway), N, sa * l.thick * groove * Math.pow(end, 0.7));
         const own = unit(add(X.map((v) => (v * ca) / (l.wide * 0.5)), N, sa / (l.thick * (sa > 0 ? 1 : 0.35))));
         // The light falls on the hair as one round mass, with only a hint of the single lock: that is what makes it look combed.
         const all = l.about ? unit(add(q, l.about, -1)) : unit(outOf(q).map((v, j) => mix(v, unit([q[0], 0, q[2] + 0.04])[j], ss(0.02, -0.1, q[1]))));
-        const nr = unit(own.map((v, j) => v * (l.about ? 0.6 : 0.3) + all[j] * (l.about ? 0.4 : 0.7)));
-        row.push([q, nr, mix(0.7, 1.02, ss(-0.4, 0.7, sa)) * mix(0.9, 1, ss(0, 0.3, t)), u0 + ((ca + 1) / 2) * strands, Math.max(0, t - 0.35) * 0.7]);
+        const nr = unit(own.map((v, j) => v * (l.about ? 0.6 : 0.2) + all[j] * (l.about ? 0.4 : 0.8)));
+        row.push([q, nr, mix(l.about ? 0.7 : 0.84, 1.02, ss(-0.4, 0.7, sa)) * mix(0.93, 1, ss(0, 0.3, t)), u0 + ((ca + 1) / 2) * strands, Math.max(0, t - 0.35) * 0.7]);
       }
       rows.push(row.map((v) => put(...v)));
     }

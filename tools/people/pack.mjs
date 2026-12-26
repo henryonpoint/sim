@@ -15,7 +15,7 @@ const FACE = { ...src.face, x: -0.15, y: 0.09, span: 0.3, wide: 0.92 };
 const looks = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('fashion/cast.json', import.meta.url), 'utf8')).map((p) => [p.id, p.look]));
 await S.ready; await E.ready;
 /** Triangles kept up close and far away. */
-const KEEP = { heads: [15000, 2300], outfits: [13000, 1700] };
+const KEEP = { heads: [16000, 2300], outfits: [13000, 1700] };
 const curly = new Set(JSON.parse(fs.readFileSync(new URL('fashion/cast.json', import.meta.url), 'utf8')).filter((p) => p.look.tex >= 3).map((p) => p.id));
 const STRIDE = 28;
 const chunks = [];
@@ -37,6 +37,17 @@ for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(sr
     for (let i = 0; i < m.k.length; i++) if (skirt(i) && top.get(m.k[i]) > 0.7) { const t = Math.max(0, Math.min(1, (m.v[i * 3 + 1] - 0.62) / 0.108)), k = 1 - 0.3 * t * t; m.v[i * 3] *= k; m.v[i * 3 + 2] *= k; m.v[i * 3 + 1] += 0.05 * t * t; }
   }
   if (kind === 'outfits') drape(m, src.joints);
+  if (kind === 'heads' && id === 'zadie') {
+    // Reading glasses, not sunglasses: no dark panes over the eyes, and a full, rounded frame.
+    const pane = (i) => m.c[i * 4] === 22 && m.c[i * 4 + 2] === 13, mid = new Map();
+    m.t = m.t.filter((_, q) => !pane(m.t[q - (q % 3)]));
+    m.k.forEach((k, i) => { if (m.c[i * 4] !== 21) return; const p = [0, 1, 2].map((q) => m.v[i * 3 + q]), o = mid.get(k) ?? { lo: [...p], hi: [...p] }; p.forEach((v, q) => { o.lo[q] = Math.min(o.lo[q], v); o.hi[q] = Math.max(o.hi[q], v); }); mid.set(k, o); });
+    m.k.forEach((k, i) => {
+      const o = mid.get(k); if (!o || m.c[i * 4] !== 21) return; const w = o.hi[0] - o.lo[0], h = o.hi[1] - o.lo[1]; if (w < 0.1 || h < 0.1) return;
+      const c = [0, 1, 2].map((q) => (o.lo[q] + o.hi[q]) / 2), d = [m.v[i * 3] - c[0], m.v[i * 3 + 1] - c[1]], l = Math.hypot(...d), R = w / 2 - (o.hi[2] - o.lo[2]) * 0.2, k2 = (R + (l - R) * 1.9) / l;
+      m.v[i * 3] = c[0] + d[0] * k2; m.v[i * 3 + 1] = c[1] + d[1] * k2; m.v[i * 3 + 2] = c[2] + (m.v[i * 3 + 2] - c[2]) * 1.25;
+    });
+  }
   recast(m, src.joints, kind);
   const n = m.v.length / 3;
   const pos = new Float32Array(m.v);
@@ -58,10 +69,10 @@ for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(sr
       // The face is what everybody looks at: it keeps nearly every triangle.
       const face = near && kind === 'heads' && (m.c[t[0] * 4 + 2] === 20 || m.c[t[0] * 4 + 2] === 21);
       const small = near && m.small?.has(m.k[t[0]]);
-      const n = face ? 5600 * 3 : small ? Math.max(90, Math.round(t.length / 3 * 0.8)) * 3 : Math.max(near ? (kind === 'outfits' ? 90 : 12) : kind === 'outfits' ? (m.c[t[0] * 4 + 2] === 23 && t.length > 450 ? Math.min(230, Math.round(60 + t.length / 18)) : m.small?.has(m.k[t[0]]) ? 40 : 24) : 6, Math.round((want * share[i]) / sum)) * 3;
-      if (t.length <= n) return t;
+      const n = face ? 7600 * 3 : small ? Math.max(90, Math.round(t.length / 3 * 0.8)) * 3 : Math.max(near ? (kind === 'outfits' ? 90 : 12) : kind === 'outfits' ? (m.c[t[0] * 4 + 2] === 23 && t.length > 450 ? Math.min(230, Math.round(60 + t.length / 18)) : m.small?.has(m.k[t[0]]) ? 40 : 24) : 6, Math.round((want * share[i]) / sum)) * 3;
+      if (t.length <= n || (near && kind === 'heads' && id === 'zadie' && m.c[t[0] * 4] === 21)) return t;
       if (!near && curly.has(id) && kind === 'heads' && m.c[t[0] * 4 + 2] === 22 && n <= 24 * 3) { loose.push(...t); room += n; return []; }
-      return [...S.simplifyWithAttributes(new Uint32Array(t), pos, 3, attr, 8, [0.3, 0.3, 0.3, 3, 3, 3, 0.35, 0.2], null, n, near ? (kind === 'outfits' ? 0.006 : 0.003) : kind === 'outfits' ? 0.03 : 0.15, [])[0]];
+      return [...S.simplifyWithAttributes(new Uint32Array(t), pos, 3, attr, 8, [0.3, 0.3, 0.3, 3, 3, 3, 0.35, 0.2], null, n, near ? (kind === 'outfits' ? 0.006 : 0.0034) : kind === 'outfits' ? 0.03 : 0.15, [])[0]];
     });
     if (loose.length) kept.push(...S.simplifySloppy(new Uint32Array(loose), pos, 3, null, Math.max(300, Math.round(room / 3)) * 3, 0.5)[0]);
     return kept;
