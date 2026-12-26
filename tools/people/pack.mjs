@@ -4,6 +4,8 @@ import path from 'node:path';
 import { MeshoptEncoder as E, MeshoptSimplifier as S } from 'meshoptimizer';
 import { drape } from './drape.mjs';
 import { dress } from './hair.mjs';
+import { calm, toneOf } from './shape.mjs';
+import { recast, recastDoc } from './recast.mjs';
 import { sculpt } from './sculpt.mjs';
 
 const TO = path.resolve(import.meta.dirname, '../../public/assets');
@@ -13,13 +15,13 @@ const FACE = { ...src.face, x: -0.15, y: 0.09, span: 0.3, wide: 0.92 };
 const looks = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('fashion/cast.json', import.meta.url), 'utf8')).map((p) => [p.id, p.look]));
 await S.ready; await E.ready;
 /** Triangles kept up close and far away. */
-const KEEP = { heads: [9400, 2300], outfits: [13000, 1700] };
+const KEEP = { heads: [15000, 2300], outfits: [13000, 1700] };
 const curly = new Set(JSON.parse(fs.readFileSync(new URL('fashion/cast.json', import.meta.url), 'utf8')).filter((p) => p.look.tex >= 3).map((p) => p.id));
 const STRIDE = 28;
 const chunks = [];
 let size = 0;
 const put = (b) => { const at = size; chunks.push(Buffer.from(b)); const pad = (4 - (b.length % 4)) % 4; if (pad) chunks.push(Buffer.alloc(pad)); size += b.length + pad; return [at, b.length]; };
-const doc = { joints: src.joints, at: src.at, cols: src.cols, cell: 320, face: FACE, legs: src.legs, body: src.body, people: src.people, heads: {}, outfits: {} };
+const doc = { joints: src.joints, cols: src.cols, cell: 320, ...recastDoc(src, FACE), people: src.people.map((p) => ({ ...p, colors: { ...p.colors, 27: toneOf(p.colors[27]), 33: calm(p.colors[33]), 34: calm(p.colors[34]) } })), heads: {}, outfits: {} };
 for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(src[kind])) {
   if (kind === 'heads') {
     sculpt(m, src.face, id, looks[id]);
@@ -28,6 +30,7 @@ for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(sr
     for (let i = 0; i < m.v.length; i += 3) m.v[i] *= 1 + (FACE.wide - 1) * Math.max(0, Math.min(1, (m.v[i + 1] - 1.26) / 0.08));
   }
   if (kind === 'outfits') drape(m, src.joints);
+  recast(m, src.joints, kind);
   const n = m.v.length / 3;
   const pos = new Float32Array(m.v);
   const attr = new Float32Array(n * 8);
@@ -51,7 +54,7 @@ for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(sr
       const n = face ? 5600 * 3 : small ? Math.max(90, Math.round(t.length / 3 * 0.8)) * 3 : Math.max(near ? (kind === 'outfits' ? 90 : 12) : kind === 'outfits' ? (m.c[t[0] * 4 + 2] === 23 && t.length > 450 ? Math.min(230, Math.round(60 + t.length / 18)) : m.small?.has(m.k[t[0]]) ? 40 : 24) : 6, Math.round((want * share[i]) / sum)) * 3;
       if (t.length <= n) return t;
       if (!near && curly.has(id) && kind === 'heads' && m.c[t[0] * 4 + 2] === 22 && n <= 24 * 3) { loose.push(...t); room += n; return []; }
-      return [...S.simplifyWithAttributes(new Uint32Array(t), pos, 3, attr, 8, [0.3, 0.3, 0.3, 3, 3, 3, 0.35, 0.2], null, n, near ? (kind === 'outfits' ? 0.006 : 0.02) : kind === 'outfits' ? 0.03 : 0.15, [])[0]];
+      return [...S.simplifyWithAttributes(new Uint32Array(t), pos, 3, attr, 8, [0.3, 0.3, 0.3, 3, 3, 3, 0.35, 0.2], null, n, near ? (kind === 'outfits' ? 0.006 : 0.003) : kind === 'outfits' ? 0.03 : 0.15, [])[0]];
     });
     if (loose.length) kept.push(...S.simplifySloppy(new Uint32Array(loose), pos, 3, null, Math.max(300, Math.round(room / 3)) * 3, 0.5)[0]);
     return kept;
@@ -62,7 +65,7 @@ for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(sr
   for (let i = 0; i < n; i++) {
     if (!(map[i] < c)) continue;
     const o = map[i] * STRIDE;
-    for (let q = 0; q < 3; q++) { b.writeInt16LE(Math.round(m.v[i * 3 + q] * 15000), o + q * 2); b.writeInt8(Math.round(Math.max(-1, Math.min(1, m.n[i * 3 + q])) * 127), o + 8 + q); }
+    for (let q = 0; q < 3; q++) { b.writeInt16LE(Math.round(m.v[i * 3 + q] * 13000), o + q * 2); b.writeInt8(Math.round(Math.max(-1, Math.min(1, m.n[i * 3 + q])) * 127), o + 8 + q); }
     let left = 255;
     for (let q = 3; q >= 0; q--) { b[o + 12 + q] = m.j[i * 4 + q]; const w = q ? Math.round(m.w[i * 4 + q] * 255) : left; b[o + 16 + q] = w; left -= w; }
     for (let q = 0; q < 3; q++) b[o + 20 + q] = m.c[i * 4 + q];

@@ -212,7 +212,7 @@ export class Body {
     if (act === 'lie') Object.assign(want, { x: 0, roll: 0, torso: 0, chest: 0, look: 0, nod: 0.1, arm0: 0.12, arm1: 0.12, fore0: 0.75, fore1: 0.75, roll0: 0.8, roll1: 0.8, thigh0: 0.05, thigh1: 0.05, shin0: -0.08, shin1: -0.08, foot0: -0.4, foot1: -0.4 });
     if (act === 'reach') Object.assign(want, { arm1: 1.15, fore1: 0.4, torso: -0.12, hand1: 0 });
     if (act === 'wash') Object.assign(want, { arm0: 0.75 + sin(time * 9) * 0.08, arm1: 0.75 - sin(time * 9) * 0.08, fore0: 1, fore1: 1, roll0: 0.7, roll1: 0.7, torso: -0.2, nod: -0.25 });
-    if (act === 'eat') { const e = max(0, sin(time * 2.6)); Object.assign(want, { arm1: 0.65 + e * 0.35, fore1: 1.25 + e * 0.95, roll1: 0.6, nod: -0.08 }); }
+    if (act === 'eat') { const e = max(0, sin(time * 2.6)); Object.assign(want, { arm1: 0.65 + e * 0.6, fore1: 1.25 + e * 0.4, roll1: 0.6, nod: -0.08 }); }
     if (act === 'wave') Object.assign(want, { arm1: 0.25, out1: 1.75, fore1: 1.25 + sin(time * 9) * 0.3, roll1: -1.45, hand1: 0 });
     if (act === 'talk') { const [a, b] = [sin(time * 2.1), sin(time * 1.43 + 1)]; Object.assign(want, { arm1: 0.4 + a * 0.16, fore1: 1.2 + b * 0.3, roll1: -0.15 + a * 0.3, hand1: -0.25, arm0: 0.2 + b * 0.12, fore0: 0.8 + a * 0.25, roll0: -0.05, hand0: -0.2, nod: sin(time * 2.9) * 0.06, chest: a * 0.03 }); }
     if (act === 'dance') { const b = sin(time * 5.2); Object.assign(want, { sink: 0.04 + abs(b) * 0.03, x: b * 0.05, roll: b * 0.09, twist: -b * 0.22, tilt: -b * 0.08, arm0: 0.7 + b * 0.35, arm1: 0.7 - b * 0.35, fore0: 1.5, fore1: 1.5, thigh0: 0.2 + b * 0.1, thigh1: 0.2 - b * 0.1, shin0: -0.42 - b * 0.1, shin1: -0.42 + b * 0.1, nod: abs(b) * -0.08 }); }
@@ -225,7 +225,7 @@ export class Body {
     if (act === 'hug') Object.assign(want, { torso: -0.4, sink: 0.12, thigh0: 0.4, thigh1: 0.4, shin0: -0.7, shin1: -0.7, arm0: 1.25, arm1: 1.25, fore0: 0.55, fore1: 0.55, out0: 0.3, out1: 0.3, roll0: 0.9, roll1: 0.9, look: 0.5, roll: sin(time * 2.6) * 0.05 });
     if (act === 'swing') Object.assign(want, { x: 0, roll: 0, torso: 0.06, chest: -0.04, look: 0, thigh0: 1.45, thigh1: 1.45, shin0: -0.95 + this.sway * 0.45, shin1: -0.95 + this.sway * 0.45, foot0: 0, foot1: 0, arm0: 0.5, arm1: 0.5, out0: 0.16, out1: 0.16, roll0: -0.2, roll1: -0.2, fore0: 1.75, fore1: 1.75 });
     if (this.holding && !this.eating && act !== 'cook') Object.assign(want, this.grip ? { arm1: 0.3, fore1: 1.35, roll1: 0.35, out1: 0.08 } : { arm0: 0.3, fore0: 1.35, roll0: 0.35, out0: 0.08 });
-    if (this.eating) { const e = max(0, sin(time * 3)); Object.assign(want, { ...(this.grip ? {} : { arm0: 0.5, fore0: 1.4, roll0: 0.5, out0: 0.05 }), arm1: 0.6 + e * 0.42, fore1: 1.3 + e * 0.95, roll1: 0.6, nod: -0.12 }); }
+    if (this.eating) { const e = max(0, sin(time * 3)); Object.assign(want, { ...(this.grip ? {} : { arm0: 0.5, fore0: 1.4, roll0: 0.5, out0: 0.05 }), arm1: 0.6 + e * 0.65, fore1: 1.3 + e * 0.35, roll1: 0.6, nod: -0.12 }); }
 
     if (this.waving) Object.assign(want, { arm1: 0.25, out1: 1.75, fore1: 1.25 + sin(time * 9) * 0.3, roll1: -1.45, hand1: 0 });
     if (this.gaze !== null) want.look = this.gaze;

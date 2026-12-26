@@ -12,13 +12,13 @@ const rod = (x, y, z, a, b, r0, r1) => { const d = [b[0] - a[0], b[1] - a[1], b[
 
 /** How far a spot is from the skin; the head is the same left and right. */
 export function skinOf(f) {
-  const ny = -0.071 + f.noseY, n = f.nose;
+  const ny = -0.081 + f.noseY, n = f.nose;
   return (X, y, z) => {
     const x = Math.abs(X);
     let d = egg(x, y, z, [0, 0.035, 0], [0.167, 0.187, 0.17]);
-    d = join(d, egg(x, y, z, [0.056, -0.074, 0.062], [0.093 * f.cheek, 0.07, 0.089]), 0.07);
-    d = join(d, egg(x, y, z, [0, -0.122 + f.chin, 0.066], [0.074 * f.jaw, 0.06, 0.074]), 0.055);
-    d = join(d, egg(x, y, z, [0, -0.157 + f.chin, 0.108], [0.027, 0.02, 0.024]), 0.04);
+    d = join(d, egg(x, y, z, [0.056, -0.076, 0.06], [0.096 * f.cheek, 0.069, 0.092]), 0.07);
+    d = join(d, egg(x, y, z, [0, -0.106 + f.chin, 0.068], [0.077 * f.jaw, 0.053, 0.072]), 0.055);
+    d = join(d, egg(x, y, z, [0, -0.141 + f.chin, 0.1], [0.032, 0.018, 0.026]), 0.04);
     // Sockets: a shallow dip on both sides of the bridge.
     const s = -egg(x, y, z, [f.eyeX, f.eyeY - 0.002, 0.192], [0.056, 0.05, 0.047]);
     d = -join(-d, -s, 0.03);
@@ -27,9 +27,9 @@ export function skinOf(f) {
     // Around the mouth, and the lips.
     d = join(d, egg(x, y, z, [0, f.mouthY + 0.002, 0.125], [0.044, 0.024, 0.03]), 0.045);
     // Bridge, ball and wings of the nose.
-    d = join(d, rod(x, y, z, [0, -0.03, 0.146], [0, ny + 0.006, 0.161], 0.004, 0.008), 0.034);
-    d = join(d, egg(x, y, z, [0, ny + f.tip, 0.1755], [0.0182 * n * f.wide, 0.0162 * n, 0.0178 * n]), 0.013);
-    d = join(d, egg(x, y, z, [0.0148 * n * f.wide, ny - 0.0025, 0.1665], [0.0092 * n, 0.0085 * n, 0.0105 * n]), 0.008);
+    d = join(d, rod(x, y, z, [0, -0.03, 0.146], [0, ny + 0.006, 0.155], 0.003, 0.006), 0.04);
+    d = join(d, egg(x, y, z, [0, ny + f.tip, 0.169], [0.0182 * n * f.wide, 0.0162 * n, 0.0178 * n]), 0.013);
+    d = join(d, egg(x, y, z, [0.0148 * n * f.wide, ny - 0.0025, 0.161], [0.0092 * n, 0.0085 * n, 0.0105 * n]), 0.008);
     return d;
   };
 }

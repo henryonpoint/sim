@@ -27,7 +27,7 @@ function comb(seed, hat = false) {
   let s = seed; const r = (a = 0, b = 1) => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return a + ((b - a) * (s >>> 8)) / 16777216; };
   const out = [];
   /** `pts`: [around, up, lift] on the head, or {at: [x, y, z]} hanging free. */
-  const lock = (pts, wide, thick, more = {}) => out.push({ pts: pts.map((p) => (!Array.isArray(p) ? p.at ?? onSkull(unit(p.dir), hat ? p.lift * 0.12 : p.lift) : onSkull(toward(p[0], p[1]), hat && p[1] > 20 ? p[2] * 0.12 : p[2]))), wide, thick, steps: 11, root: 0.55, ...more });
+  const lock = (pts, wide, thick, more = {}) => out.push({ pts: pts.map((p) => (!Array.isArray(p) ? p.at ?? onSkull(unit(p.dir), hat && !p.free ? p.lift * 0.12 : p.lift) : onSkull(toward(p[0], p[1]), hat && p[1] > 20 ? p[2] * 0.12 : p[2]))), wide, thick, steps: 15, root: 0.55, ...more });
   return { r, lock, out };
 }
 
@@ -39,11 +39,11 @@ const STYLES = {
     // The top rises from the part and rolls over to the other side in fat waves, back to front.
     for (let row = 0; row < 2; row++) for (let i = 0; i < 6; i++) {
       const z = mix(-0.75, 0.62, (i + row * 0.5) / 5.5), k = high * (1 + row * 0.22) + r(-0.004, 0.004), e = r(-0.08, 0.08);
-      lock([{ dir: [side * 0.5, 0.78, z * 0.9], lift: 0.012 }, { dir: [side * 0.2, 0.93, z * 0.85 + 0.04], lift: k * 0.95 }, { dir: [-side * 0.32, 0.84, z * 0.8 + 0.1], lift: k }, { dir: [-side * 0.78, 0.55, z * 0.7 + 0.2 + e], lift: k * 0.72 }, { dir: [-side * 0.95, 0.2 + row * 0.16 + r(-0.05, 0.05), z * 0.6 + 0.3 + e], lift: 0.02 + 0.016 * mess * r() }], 0.075, 0.03, { steps: 13 });
+      lock([{ dir: [side * 0.5, 0.78, z * 0.9], lift: 0.012 }, { dir: [side * 0.2, 0.93, z * 0.85 + 0.04], lift: k * 0.95 }, { dir: [-side * 0.32, 0.84, z * 0.8 + 0.1], lift: k }, { dir: [-side * 0.78, 0.55, z * 0.7 + 0.2 + e], lift: k * 0.72 }, { dir: [-side * 0.95, 0.2 + row * 0.16 + r(-0.05, 0.05), z * 0.6 + 0.3 + e], lift: 0.02 + 0.016 * mess * r() }], 0.088, 0.03, { steps: 18 });
     }
     // The front of it falls over the brow.
     const lo = Math.sin(low * D);
-    for (let i = 0; i < 6; i++) { const f = i / 5, x = mix(0.42, -0.5, f), n = r(-0.05, 0.05); lock([{ dir: [side * 0.45, 0.74, 0.5], lift: 0.012 }, { dir: [side * mix(0.42, 0.05, f), 0.78, 0.66], lift: high }, { dir: [side * mix(0.4, -0.25, f), 0.58, 0.85], lift: high * 0.9 }, { dir: [side * (x + 0.04), 0.36, 0.95], lift: 0.036 }, { dir: [side * (x - 0.24) + n, lo + (f < 0.3 ? 0.2 : 0.02) + (i % 2 ? 0.13 : -0.05) * mess + r(-0.03, 0.03), 0.95 - Math.abs(x) * 0.25], lift: 0.022 + 0.014 * r() }], 0.07, 0.027, { steps: 14, taper: 0.3 }); }
+    for (let i = 0; i < 6; i++) { const f = i / 5, x = mix(0.42, -0.5, f), n = r(-0.05, 0.05); lock([{ dir: [side * 0.45, 0.74, 0.5], lift: 0.012 }, { dir: [side * mix(0.42, 0.05, f), 0.78, 0.66], lift: high }, { dir: [side * mix(0.4, -0.25, f), 0.58, 0.85], lift: high * 0.9 }, { dir: [side * (x + 0.04), 0.36, 0.95], lift: 0.036 }, { dir: [side * (x - 0.24) + n, lo + (f < 0.3 ? 0.2 : 0.02) + (i % 2 ? 0.13 : -0.05) * mess + r(-0.03, 0.03), 0.95 - Math.abs(x) * 0.25], lift: 0.022 + 0.014 * r() }], 0.086, 0.029, { steps: 18, taper: 0.55, tip: 0.1 }); }
     // Loose ones on top of it all: over the crown, off the far side, at the temples and the nape.
     if (mess > 0.6) {
       for (let i = 0; i < 6; i++) { const z = mix(-0.7, 0.55, i / 5), n = r(-0.12, 0.12); lock([{ dir: [side * 0.3, 0.9, z], lift: high }, { dir: [-side * 0.1, 0.95, z + n], lift: high * 1.35 }, { dir: [-side * 0.55, 0.72, z + 0.1 + n * 2], lift: high * 1.3 }, { dir: [-side * (0.8 + r(0, 0.1)), 0.5, z + 0.16 + n * 3], lift: high * r(1, 1.5) }], 0.05, 0.022); }
@@ -61,8 +61,8 @@ const STYLES = {
   },
   /** Combed straight back off the brow. */
   slick({ r, lock }) {
-    for (let i = 0; i < 11; i++) { const x = (i - 5) / 5, a = x * 62; lock([[a, 35 - Math.abs(x) * 10, 0.0], [a * 1.02, 48 - Math.abs(x) * 14, 0.03], [a * 1.1, 68 - Math.abs(x) * 24, 0.042], [x * 100, 76 - Math.abs(x) * 34, 0.034], [180 - x * 55, 44 - Math.abs(x) * 6, 0.024], [180 - x * 50 + r(-4, 4), 4 + r(-6, 6), 0.012]], 0.062, 0.022, { steps: 15 }); }
-    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) lock([[s * (66 + i * 5), 34 - i * 7, 0.008], [s * (98 + i * 7), 26 - i * 5, 0.02], [s * (138 + i * 6), 4 - i * 4, 0.016], [s * (160 + i * 4), -16 - i * 4, 0.01]], 0.05, 0.018);
+    for (let i = 0; i < 11; i++) { const x = (i - 5) / 5, a = x * 62; lock([[a, 33 - Math.abs(x) * 10, 0.004], [a * 1.02, 48 - Math.abs(x) * 14, 0.03], [a * 1.1, 68 - Math.abs(x) * 24, 0.042], [x * 100, 76 - Math.abs(x) * 34, 0.034], [180 - x * 55, 44 - Math.abs(x) * 6, 0.024], [180 - x * 50 + r(-4, 4), 4 + r(-6, 6), 0.012]], 0.078, 0.024, { steps: 20, root: 0.92 }); }
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) lock([[s * (66 + i * 5), 34 - i * 7, 0.008], [s * (98 + i * 7), 26 - i * 5, 0.02], [s * (138 + i * 6), 4 - i * 4, 0.016], [s * (160 + i * 4), -16 - i * 4, 0.01]], 0.066, 0.02, { root: 0.85 });
     for (let i = 0; i < 6; i++) lock([[180 + (i - 2.5) * 22, 26, 0.012], [180 + (i - 2.5) * 21, 0, 0.022], [180 + (i - 2.5) * 17, -36, 0.01]], 0.064, 0.02);
   },
   /** Drawn back tight to a bun, puffs or tails; `ends` are where the hair is gathered. */
@@ -70,9 +70,9 @@ const STYLES = {
     const n = 26;
     // From a part: down both sides of it to where the hair is tied.
     if (part) for (const s of [-1, 1]) for (let i = 0; i < 10; i++) {
-      const q = mix(47, 150, i / 9) * D, start = unit([s * 0.05, Math.sin(q), Math.cos(q)]), end = [...ends].sort((p, o) => s * o[0] - s * p[0])[0], to = unit(add(end, SKULL.c, -1));
+      const q = mix(33, 150, i / 9) * D, start = unit([s * -0.02, Math.sin(q), Math.cos(q)]), end = [...ends].sort((p, o) => s * o[0] - s * p[0])[0], to = unit(add(end, SKULL.c, -1));
       const side = unit([s * 0.95, 0.18 - 0.1 * i / 9, mix(0.42, -0.5, i / 9)]), way = (a, b, t, lift) => ({ at: onSkull(unit(a.map((v, k) => mix(v, b[k], t))), lift) });
-      lock([way(start, side, 0, 0.012), way(start, side, 0.4, 0.034), way(start, side, 0.85, 0.028), way(side, to, 0.55, 0.02), way(side, to, 0.98, 0.012)], 0.066, 0.022, { root: 0.8, tip: 0.45, steps: 14 });
+      lock([way(start, side, 0, 0.012), way(start, side, 0.4, 0.034), way(start, side, 0.85, 0.028), way(side, to, 0.55, 0.02), way(side, to, 0.98, 0.012)], 0.084, 0.024, { root: 0.8, tip: 0.45, steps: 18 });
     }
     for (let i = 0; i < n; i++) {
       if (part && Math.abs((i / n) * 360 - 175) < 115 === false && Math.cos(((i / n) * 360 - 180) * D) > -0.2) continue;
@@ -81,28 +81,31 @@ const STYLES = {
       const root = onSkull(toward(a, e), 0.004);
       const end = [...ends].sort((p, q) => Math.hypot(...add(p, root, -1)) - Math.hypot(...add(q, root, -1)))[0], to = unit(add(end, SKULL.c, -1));
       const start = toward(a, e), way = (t, lift) => ({ at: onSkull(unit(start.map((v, q) => mix(v, to[q], t))), lift) });
-      lock([way(0, -0.004), way(0.3, 0.018), way(0.65, 0.022), way(0.97, 0.014)], 0.062, 0.02, { root: 0.8, tip: 0.5 });
+      lock([way(0, -0.004), way(0.3, 0.018), way(0.65, 0.022), way(0.97, 0.014)], 0.076, 0.022, { root: 0.9, tip: 0.5, steps: 14 });
     }
     if (bangs) STYLES.fringe({ r, lock }, { low });
   },
   /** A full fringe down to the brows. */
   fringe({ r, lock }, { low = 12, from = 78 }) {
-    for (let row = 0; row < 2; row++) for (let i = 0; i < 7 - row; i++) { const x = (i - (6 - row) / 2) / 3, a = x * 58; lock([[a * 0.7, from, 0.012], [a * 0.95, 58, 0.036 + row * 0.008], [a + r(-3, 3), 40, 0.034 + row * 0.006], [a + r(-6, 6), low - Math.abs(x) * 6 + row * 7 + r(-3, 3), 0.017]], 0.062, 0.022, { tip: 0.16 }); }
+    for (let row = 0; row < 2; row++) for (let i = 0; i < 6 - row; i++) { const x = (i - (5 - row) / 2) / 2.5, a = x * 60; lock([[a * 0.7, from, 0.012], [a * 0.95, 58, 0.036 + row * 0.008], [a + r(-3, 3), 40, 0.034 + row * 0.006], [a + r(-6, 6), low - Math.abs(x) * 7 + row * 6 + r(-1.5, 1.5), 0.02]], 0.098 - row * 0.012, 0.026, { tip: 0.34, taper: 0.72, steps: 15 }); }
   },
-  /** Loose hair hanging from a part, to `end` (height), straight or in waves. */
-  long({ r, lock }, { end = -0.2, side = 0, wave = 0, bangs = 0, low = 12, flip = 0, wide = 0.066, hat = false }) {
-    for (let layer = 0; layer < 2; layer++) for (let i = 0; i < 14; i++) {
-      const f = (i + layer * 0.5) / 13.5, a = mix(48, 312, f), s = a < 180 ? 1 : -1, back = Math.abs(180 - a) < 66;
-      if (bangs && Math.abs(180 - a) > 126) continue;
-      const near = Math.abs(180 - a) > 100, k = r(0, 6), y = end + r(-0.018, 0.018) + (near ? 0.03 : 0) - layer * 0.012;
-      const p = toward(a, 0), R = 0.176 + 0.022 * layer + 0.006 * r();
-      const hang = (h, o) => { const turn = wave * Math.sin(h * 34 + k); return { at: [p[0] * (R + o + turn * 0.6) + p[2] * turn * 0.5, h, p[2] * (back ? R + o * 0.4 : R * 0.96) - (near ? 0.012 : 0) - p[0] * turn * 0.5 * s] }; };
-      const steps = []; for (let h = -0.06; h > y + 0.03; h -= 0.055) steps.push(hang(h, 0.004 + flip * ss(-0.06, end, h) * 0.02));
-      lock([[side * 14 + s * (hat ? 10 : 4), 82, 0.012 + layer * 0.008], [mix(side * 14, a > 180 ? a - 360 : a, 0.75), 52, 0.034 + layer * 0.012], [a > 180 ? a - 360 : a, 22, 0.03 + layer * 0.012], ...steps, hang(y, flip * 0.04 - (1 - flip) * 0.006)], wide, 0.026, { steps: 11 + steps.length * (wave ? 3 : 2), root: 0.7 });
+  /** Loose hair, fanned out from a part on one side: a big sweep over the brow, full at the sides, ending at `end` in fat curls. */
+  long({ r, lock }, { end = -0.3, side = 1, wave = 0, bangs = 0, low = 12, full = 1, front = 60 }) {
+    for (let row = 0; row < 2; row++) for (const s of [-1, 1]) for (let i = 0; i < 7 - row; i++) {
+      const q = (i + row * 0.5) / 6, F = full * (1 + row * 0.1) + r(-0.03, 0.05), y = end + r(-0.035, 0.03) + (q < 0.2 ? 0.03 : 0), k = q * 5 + row * 1.2 + (s > 0 ? 0 : 2), turn = s;
+      if (bangs && q < 0.2) continue;
+      const f = mix(47, 128, q) * D, from = unit([side * 0.26, Math.sin(f), Math.cos(f)]), to = toward(s * mix(front, 172, Math.pow(q, 0.9)), 2);
+      const way = (t, lift) => ({ dir: from.map((v, n) => mix(v, to[n], t)), lift: lift * F, free: t > 0.55 });
+      const top = [way(0, 0.008), way(0.16, 0.034), way(0.42, 0.054), way(0.72, 0.05), way(1, 0.036)];
+      const p = onSkull(unit(to), 0.036 * F), out = unit([p[0], 0, p[2]]), along = [out[2], 0, -out[0]], steps = [];
+      const n = Math.max(3, Math.round((-0.02 - y) / 0.028));
+      for (let h = 1; h <= n; h++) {
+        const d = h / n, Y = mix(p[1] - 0.02, y, d), A = wave * ss(0.12, 0.6, d) * (1 - 0.35 * ss(0.8, 1, d)), w = Y * 34 * turn + k, away = 0.016 * full * Math.sin(Math.PI * Math.min(1, d * 1.2)) - (wave ? 0 : 0.03) * ss(0.5, 1, d) + (wave ? 0.02 : 0) * d;
+        const c = add(add([p[0], Y, p[2]], out, away + A * Math.cos(w) * 0.8), along, A * Math.sin(w)); steps.push({ at: c });
+      }
+      lock([...top, ...steps], 0.112 - row * 0.03, 0.03, { flat: wave ? 0.3 : 0, steps: 20 + n * (wave ? 3 : 2), root: 0.55, taper: 0.7, tip: 0.12 });
     }
-    for (let i = 0; i < 5; i++) { const x = (i - 2) * 0.17; lock([{ dir: [x * 0.6 + side * 0.1, 0.92, 0.42], lift: 0.014 }, { dir: [x, 1, 0], lift: 0.034 }, { dir: [x * 1.3, 0.8, -0.6], lift: 0.044 }, { dir: [x * 1.5, 0.3, -0.95], lift: 0.044 }, { dir: [x * 1.5, -0.1, -1], lift: 0.034 }], wide, 0.026, { steps: 13 }); }
     if (bangs) STYLES.fringe({ r, lock }, { low });
-    else for (const s of [-1, 1]) for (let i = 0; i < 3; i++) lock([[side * 14 + s * 3, 80, 0.016], [side * 14 + s * (24 + i * 6), 62, 0.046], [s * (36 + i * 10), 38, 0.04], [s * (62 + i * 9), 12, 0.026], { at: [s * (0.168 + 0.004 * i), -0.1 - i * 0.03, 0.062 - i * 0.02] }], 0.062, 0.024, { steps: 14 });
   },
   /** A cloud of fat curls. `balls`: where, how big. */
   cloud({ r, out }, { balls, cut = () => true, size = 0.03 }) {
@@ -135,10 +138,10 @@ const cast = {
   cole: (h) => STYLES.cloud(h, { size: 0.05, cut: brow, balls: [{ c: [0, 0.075, -0.02], R: [0.21, 0.22, 0.2], n: 84 }] }),
   nia: (h, e) => { STYLES.gathered(h, { ends: e }); STYLES.cloud(h, { size: 0.042, balls: e.map((c) => ({ c: add(c, unit(add(c, SKULL.c, -1)), 0.07), R: [0.088, 0.084, 0.084], n: 30 })) }); },
   mei: (h) => STYLES.long(h, { end: -0.15, bangs: 1, low: 11 }),
-  sofia: (h) => STYLES.long(h, { end: -0.42, side: 1, wave: 0.014 }),
-  kai: (h) => STYLES.long(h, { end: -0.2, side: -1, flip: 1, wave: 0.006 }),
-  lila: (h) => STYLES.long(h, { end: -0.4, side: 1, wave: 0.016, hat: true }),
-  noa: (h) => STYLES.long(h, { end: -0.4, side: -1, wave: 0.03, wide: 0.06 }),
+  sofia: (h) => STYLES.long(h, { end: -0.34, side: 1, wave: 0.024 }),
+  kai: (h) => STYLES.long(h, { end: -0.17, side: -1, full: 0.85 }),
+  lila: (h) => STYLES.long(h, { end: -0.36, side: 1, wave: 0.022, full: 0.8 }),
+  noa: (h) => STYLES.long(h, { end: -0.36, side: -1, wave: 0.028, full: 1.15 }),
   june: (h, e) => STYLES.gathered(h, { ends: e, part: true }),
   pip: (h, e) => STYLES.gathered(h, { ends: e, bangs: 1 }),
   ivy: (h, e) => STYLES.gathered(h, { ends: e, bangs: 1 }),
@@ -161,7 +164,7 @@ export function dress(m, { center: C, scale: Z }, id) {
   // Ties next to each other hold one tail.
   const ends = []; for (const l of ties.values()) { const p = mid(l); if (!ends.some((q) => Math.hypot(...add(p, q, -1)) < 0.09)) ends.push(p); }
   const off = (p) => Math.hypot(...p.map((v, i) => (v - SKULL.c[i]) / SKULL.r[i]));
-  const stay = new Set(keeps.has(id) ? [...shapes].filter(([, l]) => l.reduce((s, i) => s + off(read(i)), 0) / l.length > 1.32).map(([k]) => k) : []);
+  const stay = new Set(keeps.has(id) ? [...shapes].filter(([, l]) => l.reduce((s, i) => s + off(read(i)), 0) / l.length > 1.32 && (id !== 'wren' || mid(l)[1] > 0.1)).map(([k]) => k) : []);
   m.t = m.t.filter((_, q) => { const i = m.t[q - (q % 3)]; return m.c[i * 4 + 2] !== LOCKS || stay.has(m.k[i]); });
   // A braid is tied off at its far end as well: hair is gathered where the tail leaves the head.
   if (id === 'june') ends.splice(0, ends.length, [-0.165, -0.1, -0.03], [0.165, -0.1, -0.03]);
@@ -190,17 +193,19 @@ export function dress(m, { center: C, scale: Z }, id) {
     }
     const sides = l.sides ?? SIDES, rows = [], strands = Math.max(3, l.wide * 130), u0 = 2 + h.r(0, 90);
     for (let k = 0; k <= l.steps; k++) {
-      const t = k / l.steps, p = spline(l.pts, t), along = unit(add(spline(l.pts, Math.min(1, t + 0.02)), spline(l.pts, Math.max(0, t - 0.02)), -1));
+      // Closer together at the end, where the tip rounds off.
+      const t = 1 - (1 - k / l.steps) ** 1.25, p = spline(l.pts, t), along = unit(add(spline(l.pts, Math.min(1, t + 0.02)), spline(l.pts, Math.max(0, t - 0.02)), -1));
       let N = l.about ? unit(add(p, l.about, -1)) : p[1] < -0.02 ? unit([p[0], 0.0, p[2]]) : outOf(p);
       N = unit(add(N, along, -dot(N, along))); const X = cross(along, N);
-      const taper = (l.root + (1 - l.root) * ss(0, 0.3, t)) * mix(1, l.tip ?? 0.04, Math.pow(ss(l.taper ?? 0.5, 1, t), 1.35));
+      const taper = (1 - (l.flat ?? 0) * ss(0.45, 0.7, t)) * (l.root + (1 - l.root) * ss(0, 0.3, t)) * mix(1, l.tip ?? 0.04, Math.pow(ss(l.taper ?? 0.5, 1, t), 1.35));
+      const end = taper * ((l.tip ?? 0) > 0.09 ? Math.sqrt(Math.max(0.004, 1 - Math.max(0, (t - 0.84) / 0.16) ** 2)) : 1);
       const sway = l.curl ? Math.sin(t * 9 + u0) * 0.011 * t : 0;
       const row = [];
       for (let s = 0; s < sides; s++) {
         const a = (s / sides) * 2 * Math.PI, [ca, sa] = [Math.cos(a), Math.sin(a)];
         // Round above with two soft grooves, nearly flat below.
         const groove = sa > 0 ? 1 - 0.2 * Math.cos(ca * 7.5) ** 2 * sa : 0.35;
-        const q = add(add(p, X, ca * l.wide * 0.5 * taper + sway), N, sa * l.thick * groove * Math.pow(taper, 0.7));
+        const q = add(add(p, X, ca * l.wide * 0.5 * end + sway), N, sa * l.thick * groove * Math.pow(end, 0.7));
         const nr = unit(add(X.map((v) => (v * ca) / (l.wide * 0.5)), N, sa / (l.thick * (sa > 0 ? 1 : 0.35))));
         row.push([q, nr, mix(0.62, 1.04, ss(-0.2, 0.8, sa)) * mix(0.8, 1, ss(0, 0.35, t)), u0 + ((ca + 1) / 2) * strands, Math.max(0, t - 0.35) * 0.7]);
       }
