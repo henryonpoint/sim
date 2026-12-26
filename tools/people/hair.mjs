@@ -34,18 +34,18 @@ function comb(seed, hat = false) {
 const STYLES = {
   /** Swept over from a part on one side, full on top, ragged at the ends. */
   swoop({ r, lock }, { side = 1, high = 0.05, low = 13, nape = -34, mess = 1 }) {
-    for (let i = 0; i < 9; i++) { const a = 180 + (i - 4) * 27; lock([[a * 0.94 + 10, 72, 0.012], [a + r(-6, 6), 38, 0.034], [a + r(-8, 8), 4, 0.022], [a + r(-14, 14), nape + r(-5, 7), 0.012 + 0.014 * mess * r()]], 0.07, 0.026); }
-    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { const a = s * (62 + i * 14); lock([[s * 40 + i * 6 * s, 66, 0.02], [a, 40, 0.03], [a + s * r(0, 6), 16, 0.021], [a + s * r(-2, 8), i < 1 ? -10 : i < 4 ? -2 : -14 - r(0, 6), 0.01 + 0.008 * mess * r()]], i ? 0.058 : 0.036, 0.02); }
+    for (let i = 0; i < 9; i++) { const a = 180 + (i - 4) * 27; lock([[a * 0.94 + 10, 72, 0.012], [a + r(-6, 6), 38, 0.034], [a + r(-8, 8), 4, 0.022], [a + r(-5, 5), nape + r(-3, 3), 0.014]], 0.092, 0.024, { tip: 0.12, taper: 0.65 }); }
+    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { const a = s * (62 + i * 14); lock([[s * 40 + i * 6 * s, 66, 0.02], [a, 40, 0.03], [a + s * r(0, 6), 16, 0.021], [a + s * r(-2, 8), i < 1 ? -10 : i < 4 ? -2 : -14 - r(0, 6), 0.01 + 0.008 * mess * r()]], i ? 0.07 : 0.04, 0.02, { tip: 0.1, taper: 0.6 }); }
     // The top rises from the part and rolls over to the other side in fat waves, back to front.
     for (let row = 0; row < 2; row++) for (let i = 0; i < 6; i++) {
-      const z = mix(-0.75, 0.62, (i + row * 0.5) / 5.5), k = high * (1 + row * 0.22) + r(-0.004, 0.004), e = r(-0.08, 0.08);
-      lock([{ dir: [side * 0.5, 0.78, z * 0.9], lift: 0.012 }, { dir: [side * 0.2, 0.93, z * 0.85 + 0.04], lift: k * 0.95 }, { dir: [-side * 0.32, 0.84, z * 0.8 + 0.1], lift: k }, { dir: [-side * 0.78, 0.55, z * 0.7 + 0.2 + e], lift: k * 0.72 }, { dir: [-side * 0.95, 0.2 + row * 0.16 + r(-0.05, 0.05), z * 0.6 + 0.3 + e], lift: 0.02 + 0.016 * mess * r() }], 0.088, 0.03, { steps: 18 });
+      const z = mix(-0.75, 0.62, (i + row * 0.5) / 5.5), k = high * (row ? 0.72 : 1), e = r(-0.03, 0.03);
+      lock([{ dir: [side * 0.5, 0.78, z * 0.9], lift: 0.012 }, { dir: [side * 0.2, 0.93, z * 0.85 + 0.04], lift: k * 0.95 }, { dir: [-side * 0.32, 0.84, z * 0.8 + 0.1], lift: k }, { dir: [-side * 0.78, 0.55, z * 0.7 + 0.2 + e], lift: k * 0.72 }, { dir: [-side * 0.95, 0.2 + row * 0.16 + r(-0.05, 0.05), z * 0.6 + 0.3 + e], lift: 0.02 + 0.016 * mess * r() }], 0.108, 0.026, { steps: 20, taper: 0.62, tip: 0.12 });
     }
     // The front of it falls over the brow.
     const lo = Math.sin(low * D);
-    for (let i = 0; i < 6; i++) { const f = i / 5, x = mix(0.42, -0.5, f), n = r(-0.05, 0.05); lock([{ dir: [side * 0.45, 0.74, 0.5], lift: 0.012 }, { dir: [side * mix(0.42, 0.05, f), 0.78, 0.66], lift: high }, { dir: [side * mix(0.4, -0.25, f), 0.58, 0.85], lift: high * 0.9 }, { dir: [side * (x + 0.04), 0.36, 0.95], lift: 0.036 }, { dir: [side * (x - 0.24) + n, lo + (f < 0.3 ? 0.2 : 0.02) + (i % 2 ? 0.13 : -0.05) * mess + r(-0.03, 0.03), 0.95 - Math.abs(x) * 0.25], lift: 0.022 + 0.014 * r() }], 0.086, 0.029, { steps: 18, taper: 0.55, tip: 0.1 }); }
+    for (let i = 0; i < 6; i++) { const f = i / 5, x = mix(0.42, -0.5, f), n = r(-0.02, 0.02); lock([{ dir: [side * 0.45, 0.74, 0.5], lift: 0.012 }, { dir: [side * mix(0.42, 0.05, f), 0.78, 0.66], lift: high }, { dir: [side * mix(0.4, -0.25, f), 0.58, 0.85], lift: high * 0.9 }, { dir: [side * (x + 0.04), 0.36, 0.95], lift: 0.036 }, { dir: [side * (x - 0.24) + n, lo + (f < 0.3 ? 0.2 : 0.02) + (i % 2 ? 0.05 : -0.03) * mess, 0.95 - Math.abs(x) * 0.25], lift: 0.022 + 0.014 * r() }], 0.108, 0.026, { steps: 20, taper: 0.6, tip: 0.12 }); }
     // Loose ones on top of it all: over the crown, off the far side, at the temples and the nape.
-    if (mess > 0.6) {
+    if (mess > 1.5) {
       for (let i = 0; i < 6; i++) { const z = mix(-0.7, 0.55, i / 5), n = r(-0.12, 0.12); lock([{ dir: [side * 0.3, 0.9, z], lift: high }, { dir: [-side * 0.1, 0.95, z + n], lift: high * 1.35 }, { dir: [-side * 0.55, 0.72, z + 0.1 + n * 2], lift: high * 1.3 }, { dir: [-side * (0.8 + r(0, 0.1)), 0.5, z + 0.16 + n * 3], lift: high * r(1, 1.5) }], 0.05, 0.022); }
       for (let i = 0; i < 4; i++) { const x = mix(0.25, -0.55, i / 3), n = r(-0.12, 0.12); lock([{ dir: [side * 0.25, 0.85, 0.5], lift: high }, { dir: [side * (x + 0.1), 0.66, 0.75], lift: high * 1.3 }, { dir: [side * x, 0.42, 0.9], lift: high * 0.95 }, { dir: [side * x - side * 0.3 + n, lo + r(-0.04, 0.16), 0.92], lift: 0.03 + r(0, 0.02) }], 0.046, 0.02, { taper: 0.3 }); }
       for (const s of [-1, 1]) for (let i = 0; i < 3; i++) lock([[s * (100 + i * 22), 30, 0.03], [s * (106 + i * 22), 8, 0.034], [s * (116 + i * 22), -8 - i * 5, 0.026], [s * (128 + i * 22), -15 - i * 7, 0.044]], 0.04, 0.016);
@@ -55,8 +55,8 @@ const STYLES = {
   tousle({ r, lock }, { low = 13, curl = 0, hat = false }) {
     for (let ring = hat ? 1 : 0; ring < 3; ring++) { const n = [8, 11, 14][ring]; for (let i = 0; i < n; i++) {
       const a = ((i + ring * 0.5) / n) * 360 - 180, front = Math.cos(a * D), e0 = [86, 74, 58][ring], e1 = front > 0.45 ? low + [22, 8, 0][ring] : Math.abs(a) < 112 ? [36, 14, -4][ring] : [30, 0, -34][ring];
-      const w = r(-9, 9), up = [0.045, 0.036, 0.022][ring];
-      lock([[a, e0, 0.014], [a + w * 0.4, mix(e0, e1, 0.4), up], [a + w, mix(e0, e1, 0.75), up * 0.85], [a + w * 1.8 + r(-5, 5), e1 + r(-5, 5), 0.012 + r(0, 0.02)]], [0.074, 0.068, 0.06][ring], 0.027, { curl });
+      const w = r(-6, 6), up = [0.045, 0.036, 0.022][ring];
+      lock([[a, e0, 0.014], [a + w * 0.4, mix(e0, e1, 0.4), up], [a + w, mix(e0, e1, 0.75), up * 0.85], [a + w * 1.8 + r(-5, 5), e1 + r(-5, 5), 0.012 + r(0, 0.02)]], [0.098, 0.09, 0.078][ring], 0.025, { curl, taper: 0.5, tip: 0.1 });
     } }
   },
   /** Combed straight back off the brow. */
@@ -89,21 +89,31 @@ const STYLES = {
   fringe({ r, lock }, { low = 12, from = 78 }) {
     for (let row = 0; row < 2; row++) for (let i = 0; i < 6 - row; i++) { const x = (i - (5 - row) / 2) / 2.5, a = x * 60; lock([[a * 0.7, from, 0.012], [a * 0.95, 58, 0.036 + row * 0.008], [a + r(-3, 3), 40, 0.034 + row * 0.006], [a + r(-6, 6), low - Math.abs(x) * 7 + row * 6 + r(-1.5, 1.5), 0.02]], 0.098 - row * 0.012, 0.026, { tip: 0.34, taper: 0.72, steps: 15 }); }
   },
-  /** Loose hair, fanned out from a part on one side: a big sweep over the brow, full at the sides, ending at `end` in fat curls. */
-  long({ r, lock }, { end = -0.3, side = 1, wave = 0, bangs = 0, low = 12, full = 1, front = 60 }) {
-    for (let row = 0; row < 2; row++) for (const s of [-1, 1]) for (let i = 0; i < 7 - row; i++) {
-      const q = (i + row * 0.5) / 6, F = full * (1 + row * 0.1) + r(-0.03, 0.05), y = end + r(-0.035, 0.03) + (q < 0.2 ? 0.03 : 0), k = q * 5 + row * 1.2 + (s > 0 ? 0 : 2), turn = s;
+  /**
+   * Loose hair, fanned out from a part on one side: low over the brow, close to the head, then down behind the shoulders
+   * in one mass. Every lock on a side follows the same big waves (`wave`), so they read as one, and rolls in at the end.
+   */
+  long({ r, lock }, { end = -0.3, side = 1, wave = 0, bangs = 0, low = 12, full = 1, front = 64, hat = false }) {
+    for (let row = 0; row < 2; row++) for (const s of [-1, 1]) for (let i = 0; i < 9 - row; i++) {
+      const q = (i + row * 0.5) / 8, F = full * (row ? 0.55 : 1), y = end + 0.05 * Math.sin(q * 7 + s) + r(-0.012, 0.012) + (q < 0.2 ? 0.04 : 0), far = s !== side;
       if (bangs && q < 0.2) continue;
-      const f = mix(47, 128, q) * D, from = unit([side * 0.26, Math.sin(f), Math.cos(f)]), to = toward(s * mix(front, 172, Math.pow(q, 0.9)), 2);
-      const way = (t, lift) => ({ dir: from.map((v, n) => mix(v, to[n], t)), lift: lift * F, free: t > 0.55 });
-      const top = [way(0, 0.008), way(0.16, 0.034), way(0.42, 0.054), way(0.72, 0.05), way(1, 0.036)];
-      const p = onSkull(unit(to), 0.036 * F), out = unit([p[0], 0, p[2]]), along = [out[2], 0, -out[0]], steps = [];
-      const n = Math.max(3, Math.round((-0.02 - y) / 0.028));
+      const f = mix(36, 128, q) * D, from = unit([side * 0.26, Math.sin(f), Math.cos(f)]), to = toward(s * mix(front, 172, Math.pow(q, 0.9)), -2);
+      const dip = ss(0.45, 0, q) * (far ? 0.1 : 0.03), way = (t, lift) => ({ dir: from.map((v, n) => mix(v, to[n], t) - (n === 1 ? dip * Math.sin(Math.PI * t) : 0)), lift: lift * F, free: t > 0.55 });
+      const top = [0, 0.09, 0.2, 0.32, 0.45, 0.58, 0.72, 0.86, 1].map((t) => way(t, 0.008 + 0.038 * ss(0, 0.42, t) - 0.016 * ss(0.62, 1, t)));
+      const p = onSkull(unit(to), 0.03 * F), steps = [], n = Math.max(3, Math.round((-0.03 - y) / 0.04));
       for (let h = 1; h <= n; h++) {
-        const d = h / n, Y = mix(p[1] - 0.02, y, d), A = wave * ss(0.12, 0.6, d) * (1 - 0.35 * ss(0.8, 1, d)), w = Y * 34 * turn + k, away = 0.016 * full * Math.sin(Math.PI * Math.min(1, d * 1.2)) - (wave ? 0 : 0.03) * ss(0.5, 1, d) + (wave ? 0.02 : 0) * d;
-        const c = add(add([p[0], Y, p[2]], out, away + A * Math.cos(w) * 0.8), along, A * Math.sin(w)); steps.push({ at: c });
+        const d = h / n, Y = mix(p[1] - 0.02, y, d), deep = ss(-0.1, -0.26, Y), A = wave * ss(-0.03, -0.2, Y) * (1 + 0.25 * d), w = -Y * 17 + (s > 0 ? 0.3 : 0) - 0.7;
+        const X = p[0] * mix(1, 1.12, deep) + s * (0.02 * full * Math.sin(Math.PI * Math.min(1, d * 1.1)) * (wave ? 0.4 : 1) + A * Math.sin(w) * (0.5 + 0.5 * Math.min(1, Math.abs(p[0]) / 0.15)));
+        const Z = mix(p[2], Math.min(p[2], -0.085 + (p[2] + 0.1) * 0.35), deep) + A * 0.45 * Math.cos(w) * (row ? 1 : 0.7);
+        const roll = wave ? 0 : ss(0.6, 1, d) * 0.028; steps.push({ at: [X * (1 - roll / 0.19), Y, Z - Math.sign(Z + 0.02) * roll * 0.5] });
       }
-      lock([...top, ...steps], 0.112 - row * 0.03, 0.03, { flat: wave ? 0.3 : 0, steps: 20 + n * (wave ? 3 : 2), root: 0.55, taper: 0.7, tip: 0.12 });
+      if (wave) { const l = steps[n - 1].at, t = steps[n - 2].at, o = Math.sign(l[0] - t[0]) || s; steps.push({ at: [l[0] + o * 0.022, l[1] - 0.012, l[2]] }, { at: [l[0] + o * 0.036, l[1] + 0.012, l[2] + 0.006] }); }
+      lock([...top, ...steps], 0.124 - row * 0.03, row ? 0.02 : 0.028, { steps: 22 + n * 2 + (wave ? 5 : 0), root: 0.6, taper: 0.82, tip: 0.2 });
+    }
+    // A shorter piece at each temple that flicks out beside the eye.
+    if (!bangs && !hat) for (const s of [-side]) for (let i = 0; i < 1; i++) {
+      const from = unit([side * 0.25, 0.7, 0.68]), to = toward(s * 66, 2), way = (t, l) => onSkull(unit(from.map((v, n) => mix(v, to[n], t) - (n === 1 ? (s !== side ? 0.12 : 0.04) * Math.sin(Math.PI * t) : 0))), l);
+      const e = way(1, 0.052); lock([...[[0, 0.018], [0.2, 0.044], [0.5, 0.058], [0.8, 0.056]].map(([t, l]) => ({ at: way(t, l * full) })), { at: e }, { at: add(e, [s * 0.02, -0.022, -0.012]) }, { at: add(e, [s * 0.048, -0.022, -0.026]) }], 0.092, 0.022, { steps: 28, root: 0.6, taper: 0.4, tip: 0.095 });
     }
     if (bangs) STYLES.fringe({ r, lock }, { low });
   },
@@ -138,10 +148,10 @@ const cast = {
   cole: (h) => STYLES.cloud(h, { size: 0.05, cut: brow, balls: [{ c: [0, 0.075, -0.02], R: [0.21, 0.22, 0.2], n: 84 }] }),
   nia: (h, e) => { STYLES.gathered(h, { ends: e }); STYLES.cloud(h, { size: 0.042, balls: e.map((c) => ({ c: add(c, unit(add(c, SKULL.c, -1)), 0.07), R: [0.088, 0.084, 0.084], n: 30 })) }); },
   mei: (h) => STYLES.long(h, { end: -0.15, bangs: 1, low: 11 }),
-  sofia: (h) => STYLES.long(h, { end: -0.34, side: 1, wave: 0.024 }),
+  sofia: (h) => STYLES.long(h, { end: -0.52, side: 1, wave: 0.036 }),
   kai: (h) => STYLES.long(h, { end: -0.17, side: -1, full: 0.85 }),
-  lila: (h) => STYLES.long(h, { end: -0.36, side: 1, wave: 0.022, full: 0.8 }),
-  noa: (h) => STYLES.long(h, { end: -0.36, side: -1, wave: 0.028, full: 1.15 }),
+  lila: (h) => STYLES.long(h, { end: -0.42, side: 1, wave: 0.026, full: 0.8, hat: true }),
+  noa: (h) => STYLES.long(h, { end: -0.68, side: -1, wave: 0.044, full: 1.1 }),
   june: (h, e) => STYLES.gathered(h, { ends: e, part: true }),
   pip: (h, e) => STYLES.gathered(h, { ends: e, bangs: 1 }),
   ivy: (h, e) => STYLES.gathered(h, { ends: e, bangs: 1 }),
@@ -206,8 +216,11 @@ export function dress(m, { center: C, scale: Z }, id) {
         // Round above with two soft grooves, nearly flat below.
         const groove = sa > 0 ? 1 - 0.2 * Math.cos(ca * 7.5) ** 2 * sa : 0.35;
         const q = add(add(p, X, ca * l.wide * 0.5 * end + sway), N, sa * l.thick * groove * Math.pow(end, 0.7));
-        const nr = unit(add(X.map((v) => (v * ca) / (l.wide * 0.5)), N, sa / (l.thick * (sa > 0 ? 1 : 0.35))));
-        row.push([q, nr, mix(0.62, 1.04, ss(-0.2, 0.8, sa)) * mix(0.8, 1, ss(0, 0.35, t)), u0 + ((ca + 1) / 2) * strands, Math.max(0, t - 0.35) * 0.7]);
+        const own = unit(add(X.map((v) => (v * ca) / (l.wide * 0.5)), N, sa / (l.thick * (sa > 0 ? 1 : 0.35))));
+        // The light falls on the hair as one round mass, with only a hint of the single lock: that is what makes it look combed.
+        const all = l.about ? unit(add(q, l.about, -1)) : unit(outOf(q).map((v, j) => mix(v, unit([q[0], 0, q[2] + 0.04])[j], ss(0.02, -0.1, q[1]))));
+        const nr = unit(own.map((v, j) => v * (l.about ? 0.6 : 0.3) + all[j] * (l.about ? 0.4 : 0.7)));
+        row.push([q, nr, mix(0.7, 1.02, ss(-0.4, 0.7, sa)) * mix(0.9, 1, ss(0, 0.3, t)), u0 + ((ca + 1) / 2) * strands, Math.max(0, t - 0.35) * 0.7]);
       }
       rows.push(row.map((v) => put(...v)));
     }

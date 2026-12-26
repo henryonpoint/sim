@@ -41,7 +41,7 @@ function wearing(m) {
   const small = new Set([...box.keys()].filter((k) => area.get(k) < 0.05 && !turned(box.get(k))));
   const under = new Set(open ? inner.filter(([, b]) => Math.max(b.hi[0], -b.lo[0]) < 0.2 && b.slot !== coat[0][1].slot).map(([k]) => k) : []);
   // A quilted jacket is all folds already.
-  const quilt = top.some((b) => b.hi[0] > 0.39 && b.lo[2] < -0.145) ? 0.35 : 1;
+  const quilt = top.some((b) => b.hi[0] > 0.39 && b.lo[2] < -0.145) ? 0.1 : 1;
   // A shirt tucked in stays under the waistband.
   const belt = all.find((b) => b.lo[0] < -0.1 && b.hi[0] > 0.1 && b.lo[1] > 0.79 && b.hi[1] < 0.89 && low.some((q) => q.slot === b.slot))?.slot ?? -1;
   return { cuffs, belt, quilt, small, under, open, over: new Set(open ? coat.map(([k]) => k) : []), cuff: reach > 0.35 ? ARM.long : reach > 0.2 ? (reach - ARM.at[0]) / ARM.along[0] - 0.01 : 0, hem, skirt, leg, wide };
@@ -85,7 +85,7 @@ function fold(p, s, a, l, w) {
   if (b > 0) {
     const an = Math.atan2(p[0], -z * 1.35), c = Math.cos(an * 2 - 0.6), d = Math.sin(an * 1.5 + 0.9), hem = w.hem < 0.6 ? 0.86 : w.hem + 0.045, left = y - hem;
     // Gathered over the hem, more at the sides than in front.
-    const pile = (w.hem < 0.6 ? hill(left, 0.055) * 0.7 : ss(0.17, 0.05, left) * ss(0.0, 0.03, left)) * (0.45 + 0.55 * ss(0.03, 0.1, x));
+    const pile = (w.hem < 0.6 ? hill(left, 0.055) * 0.7 : ss(0.19, 0.08, left) * ss(0.03, 0.08, left)) * (0.45 + 0.55 * ss(0.03, 0.1, x));
     let q = pile * (0.0065 * rolls(left / 0.06 + 0.4 * c + 0.12 * Math.sin(an * 3 + 1)) * part(left / 0.06 + 0.4 * c + 0.12 * Math.sin(an * 3 + 1), an * 2, 0.7) - 0.002);
     // Pulled in from under the arm toward the belly, front and back.
     const ax = 0.118 - x, ay = 1.13 - y, r = Math.hypot(ax, ay), way = Math.atan2(ay, ax);

@@ -24,17 +24,17 @@ function paint(c, who, mood) {
   const shade = mix(skin, light > 0.35 ? '#8a2f1c' : '#1c0806', 0.42), rosy = mix(skin, light > 0.5 ? '#ff6f62' : '#b5503c', light > 0.5 ? 0.62 : 0.5);
   const ink = mix(mix(hair, '#2c1815', 0.8), '#1a0e0c', 0.4), girl = f.girl, my = f.mouthY, ny = -0.081 + f.noseY;
   // Warm where the blood is near: cheeks and the ball of the nose. The nose itself is sculpted, not painted.
-  for (const s of [-1, 1]) glow(c, s * 0.094, -0.082, 0.062, 0.048, rosy, (girl ? 0.6 : 0.42) * (0.55 + 0.45 * light));
-  glow(c, 0, ny, 0.026, 0.022, rosy, 0.36 * (0.6 + 0.4 * light));
-  for (const s of [-1, 1]) glow(c, s * 0.0074 * f.nose * f.wide, ny - 0.0125 * f.nose, 0.0046, 0.0028, shade, 0.7, s * 0.35);
+  for (const s of [-1, 1]) glow(c, s * 0.088, -0.08, 0.075, 0.06, rosy, (girl ? 0.48 : 0.34) * (0.55 + 0.45 * light));
+  glow(c, 0, ny, 0.03, 0.025, rosy, 0.3 * (0.6 + 0.4 * light));
+  for (const s of [-1, 1]) glow(c, s * 0.0074 * f.nose * f.wide, ny - 0.0125 * f.nose, 0.0046, 0.0028, shade, 0.34, s * 0.35);
   if (look.freckles) for (let i = 0; i < 26; i++) { const h = (k) => { const v = Math.sin((i + 1) * k) * 4375.85; return v - Math.floor(v); }; const s = i % 2 ? 1 : -1; glow(c, s * (0.02 + 0.07 * h(12.99)), -0.056 - 0.03 * h(78.2), 0.0026 + 0.001 * h(3.1), 0.0025, mix(skin, '#a4522c', 0.65), 0.5); }
 
   const w = f.eyeW, up = w * f.eyeH, dn = up * 0.9;
   for (const s of [-1, 1]) {
     c.save(); c.translate(s * f.eyeX, f.eyeY); c.scale(s, 1);
     // Outward is +x from here on.
-    const top = (t) => { const v = t * 2 - 1; return [v * w, up * Math.pow(1 - Math.pow(Math.abs(v), 2.3), 0.6) * 0.93 + v * 0.0025]; };
-    const low = (t) => { const v = t * 2 - 1; return [v * w, -dn * Math.pow(1 - Math.pow(Math.abs(v), 2.1), 0.56) + v * 0.0015]; };
+    const top = (t) => { const v = t * 2 - 1; return [v * w, up * Math.pow(1 - Math.pow(Math.abs(v), 2.3), 0.6) * 0.95 + v * (girl ? 0.0052 : 0.003)]; };
+    const low = (t) => { const v = t * 2 - 1; return [v * w, -dn * Math.pow(1 - Math.pow(Math.abs(v), 2.1), 0.6) + v * (girl ? 0.0048 : 0.0028)]; };
     glow(c, 0, 0.006, w * 1.75, up * 1.7, shade, 0.2);
     if (mood === 1) {
       glow(c, 0, 0, w * 1.12, up * 1.12, skin, 0.9);
@@ -48,15 +48,15 @@ function paint(c, who, mood) {
       // The white is a ball: darker to its edge and under the lid.
       const g0 = c.createRadialGradient(0, -0.003, w * 0.55, 0, 0, w * 1.08); g0.addColorStop(0, '#c9aca400'); g0.addColorStop(1, '#b98f86b0'); c.fillStyle = g0; c.fillRect(-0.1, -0.1, 0.2, 0.2);
       const [ix, iy, R] = [-0.0022, 0.0035, up * (girl ? 1.04 : 1.02)];
-      const eye = EYES[look.eyeCol % EYES.length], g1 = c.createLinearGradient(0, iy + R, 0, iy - R);
+      const eye = mix(EYES[look.eyeCol % EYES.length], '#1c0f0c', 0.2), g1 = c.createLinearGradient(0, iy + R, 0, iy - R);
       g1.addColorStop(0, mix(eye, '#1c0f0c', 0.55)); g1.addColorStop(0.5, eye); g1.addColorStop(1, mix(eye, '#ffd98a', 0.34));
       glow(c, ix, iy, R * 1.08, R * 1.08, '#1c0f0c', 0.7);
       c.fillStyle = mix(eye, '#150a08', 0.7); c.beginPath(); c.arc(ix, iy, R, 0, TAU); c.fill();
       c.fillStyle = g1; c.beginPath(); c.arc(ix, iy, R * 0.93, 0, TAU); c.fill();
       // Fine rays, and light gathering low in the iris.
-      for (let i = 0; i < 44; i++) { const q = (i / 44) * TAU, k = 0.5 + 0.5 * Math.sin(i * 7.3); c.strokeStyle = a(i % 2 ? mix(eye, '#ffe2a0', 0.5) : mix(eye, '#1c0f0c', 0.5), 0.16 + 0.2 * k); c.lineWidth = R * 0.045; c.beginPath(); c.moveTo(ix + Math.cos(q) * R * 0.5, iy + Math.sin(q) * R * 0.5); c.lineTo(ix + Math.cos(q) * R * (0.76 + 0.1 * k), iy + Math.sin(q) * R * (0.76 + 0.1 * k)); c.stroke(); }
-      glow(c, ix, iy - R * 0.52, R * 0.72, R * 0.42, mix(eye, '#ffdf9a', 0.6), 0.75);
-      c.fillStyle = '#120a09'; c.beginPath(); c.arc(ix, iy, R * 0.5, 0, TAU); c.fill();
+      for (let i = 0; i < 44; i++) { const q = (i / 44) * TAU, k = 0.5 + 0.5 * Math.sin(i * 7.3); c.strokeStyle = a(i % 2 ? mix(eye, '#ffe2a0', 0.5) : mix(eye, '#1c0f0c', 0.5), 0.05 + 0.07 * k); c.lineWidth = R * 0.11; c.beginPath(); c.moveTo(ix + Math.cos(q) * R * 0.5, iy + Math.sin(q) * R * 0.5); c.lineTo(ix + Math.cos(q) * R * (0.76 + 0.1 * k), iy + Math.sin(q) * R * (0.76 + 0.1 * k)); c.stroke(); }
+      glow(c, ix, iy - R * 0.5, R * 0.95, R * 0.62, mix(eye, '#ffdf9a', 0.55), 0.7);
+      c.save(); c.shadowColor = '#120a09'; c.shadowBlur = 14; c.fillStyle = '#120a09'; c.beginPath(); c.arc(ix, iy, R * 0.54, 0, TAU); c.fill(); c.restore();
       const g2 = c.createLinearGradient(0, up, 0, up * 0.2); g2.addColorStop(0, a('#2a1512', 0.72)); g2.addColorStop(1, a('#2a1512', 0)); c.fillStyle = g2; c.fillRect(-0.1, 0, 0.2, 0.1);
       // One clear light in each eye, from the same side, and a faint one across from it.
       glow(c, ix - s * R * 0.34, iy + R * 0.36, R * 0.4, R * 0.4, '#ffffff', 0.5);
@@ -64,20 +64,21 @@ function paint(c, who, mood) {
       glow(c, ix + s * R * 0.4, iy - R * 0.42, R * 0.26, R * 0.26, '#ffffff', 0.6);
       c.restore();
       // The upper lid ends in a dark edge; the lower one only in a warm line.
-      stroke(c, (t) => { const p = top(t); return [p[0] * 1.01, p[1] + 0.0008]; }, (t) => (girl ? 0.0094 : 0.0068) * (0.5 + 0.5 * Math.pow(t, 0.8)) * Math.pow(Math.min(1, Math.min(t, 1 - t) * 10), 0.6), ink);
+      stroke(c, (t) => { const p = top(t); return [p[0] * 1.01, p[1] + 0.0008]; }, (t) => (girl ? 0.0112 : 0.0074) * (0.5 + 0.5 * Math.pow(t, 0.8)) * Math.pow(Math.min(1, Math.min(t, 1 - t) * 10), 0.6), ink);
       stroke(c, low, (t) => 0.0019 * Math.pow(Math.sin(Math.PI * t), 0.5), a(mix(shade, ink, 0.45), 0.75));
-      if (girl) for (const [t, l, q] of [[0.7, 0.006, 1.5], [0.8, 0.0075, 1.15], [0.89, 0.0085, 0.8], [0.96, 0.008, 0.45]]) { const p = top(t); stroke(c, (k) => [p[0] + Math.cos(q) * l * k + k * k * 0.0015, p[1] + Math.sin(q) * l * k], (k) => 0.0032 * (1 - k * 0.9), ink); }
+      // The lash line runs on past the corner in a small wing.
+      if (girl) { const p = top(0.93); stroke(c, (k) => [p[0] - 0.003 + k * 0.0145, p[1] - 0.001 + k * k * 0.0075 + k * 0.001], (k) => 0.0085 * Math.pow(1 - k, 0.8) + 0.0006, ink); }
+      if (girl) for (const [t, l, q] of [[0.86, 0.0085, 0.85]]) { const p = top(t); stroke(c, (k) => [p[0] + Math.cos(q) * l * k + k * k * 0.0015, p[1] + Math.sin(q) * l * k], (k) => 0.0042 * (1 - k * 0.92), ink); }
       // The fold of the lid.
       stroke(c, (t) => { const p = top(0.08 + t * 0.84); return [p[0] * 1.07, p[1] * 1.06 + 0.0062]; }, (t) => 0.0024 * Math.sin(Math.PI * t), a(shade, 0.6));
     }
     // Brows: full, drawn hair by hair over a soft shape.
     const [arch, thick] = [[0.0105, 0.012], [0.0075, 0.0112], [0.013, 0.0106], [0.014, 0.0106], [0.0095, 0.0146], [0.012, 0.0092], [0.01, 0.012], [0.01, 0.014], [0.0105, 0.0146]][look.brow] ?? [0.01, 0.0098];
-    const pale = rgb(hair).reduce((p, q) => p + q) > 420, col = mix(hair, pale ? '#7d5a45' : '#1a0f0c', pale ? 0.5 : 0.3), T = thick * (girl ? 0.88 : 1.22);
+    const pale = rgb(hair).reduce((p, q) => p + q) > 420, col = mix(hair, pale ? '#7d5a45' : '#1a0f0c', pale ? 0.5 : 0.3), T = thick * (girl ? 1.3 : 1.36);
     const lift = (mood === 2 ? 0.003 : 0) + f.side * s * 0.0012;
-    const brow = (t) => { const v = t * 2 - 1; return [0.001 + v * 0.033, up + 0.0185 + lift + arch * (1 - v * v) - (t - 0.45) * 0.0065]; };
-    const thickAt = (t) => T * (0.45 + 0.55 * Math.sin(Math.PI * Math.min(1, 0.2 + t * 0.8))) * Math.min(1, 0.45 + t * 5) * Math.min(1, (1 - t) * 4 + 0.12);
-    c.save(); c.shadowColor = col; c.shadowBlur = 5; stroke(c, brow, thickAt, a(col, 0.93)); c.restore();
-    for (let i = 0; i < 30; i++) { const t = (i + 0.5) / 31, h = Math.sin(i * 91.7) * 0.5, p = brow(t), W2 = thickAt(t); stroke(c, (k) => [p[0] - 0.002 + k * 0.0075, p[1] + h * W2 * 0.7 + (k - 0.5) * 0.004 * (0.6 - t)], (k) => 0.0011 * Math.sin(Math.PI * Math.min(0.98, k + 0.05)), a(i % 3 ? mix(col, '#120a08', 0.35) : mix(col, '#e0a878', 0.28), 0.5)); }
+    const brow = (t) => { const v = t * 2 - 1; return [0.001 + v * 0.033, up + 0.0165 + lift + arch * 0.62 * (1 - v * v) + (t - 0.5) * (girl ? 0.002 : -0.001)]; };
+    const thickAt = (t) => T * (0.5 + 0.5 * Math.sin(Math.PI * Math.min(1, 0.36 + t * 0.64))) * Math.sqrt(Math.min(1, 0.03 + t * 5.5)) * Math.pow(Math.min(1, (1 - t) * 2.4 + 0.04), 0.8);
+    c.save(); c.shadowColor = col; c.shadowBlur = 9; stroke(c, brow, thickAt, a(col, 0.86)); c.restore();
     c.restore();
   }
 
@@ -89,18 +90,18 @@ function paint(c, who, mood) {
   if (mood === 2) {
     const deep = 0.021, k = 0.8, q0 = curve(0.5 - k / 2), q1 = curve(0.5 + k / 2);
     const shape = () => { c.beginPath(); for (let i = 0; i <= 24; i++) c.lineTo(...curve(0.5 + (i / 24 - 0.5) * k)); c.bezierCurveTo(q1[0] * 0.9, q1[1] - deep * 1.5, q0[0] * 0.9, q0[1] - deep * 1.5, ...q0); c.closePath(); };
-    shape(); c.lineWidth = 0.004; c.lineJoin = 'round'; c.strokeStyle = a(lip, 0.8); c.stroke();
+    shape(); c.lineWidth = 0.0036; c.lineJoin = 'round'; c.strokeStyle = a(lip, 0.5); c.stroke();
     c.save(); shape(); c.clip(); c.fillStyle = '#5d1a24'; c.fillRect(-0.1, -0.2, 0.2, 0.2);
     for (let i = 0; i < 2; i++) glow(c, 0, my - deep * 1.1, mw * 0.66, deep * 0.5, '#e8737a', 1);
     c.fillStyle = '#fffaf3'; c.beginPath(); for (let i = 0; i <= 24; i++) c.lineTo(...curve(i / 24)); for (let i = 24; i >= 0; i--) { const p = curve(i / 24), v = i / 12 - 1; c.lineTo(p[0], p[1] - 0.0062 * (1 - v * v * 0.6)); } c.closePath(); c.fill();
     c.restore();
   } else {
     const inner = (t) => curve(0.12 + t * 0.76);
-    stroke(c, (t) => { const p = inner(t), v = t * 2 - 1; return [p[0], p[1] + 0.0024 - 0.0008 * Math.exp(-v * v * 60)]; }, (t) => 0.0046 * Math.pow(Math.sin(Math.PI * t), 0.7), a(lip, 0.75));
-    stroke(c, (t) => { const p = inner(t); return [p[0] * 0.9, p[1] - 0.0038]; }, (t) => 0.0074 * Math.pow(Math.sin(Math.PI * t), 0.8), a(lip, 0.85));
+    stroke(c, (t) => { const p = inner(t), v = t * 2 - 1; return [p[0], p[1] + 0.0024 - 0.0008 * Math.exp(-v * v * 60)]; }, (t) => 0.0046 * Math.pow(Math.sin(Math.PI * t), 0.7), a(lip, 0.5));
+    stroke(c, (t) => { const p = inner(t); return [p[0] * 0.9, p[1] - 0.0038]; }, (t) => 0.0074 * Math.pow(Math.sin(Math.PI * t), 0.8), a(lip, 0.6));
     glow(c, 0, my - sag * 0.4 - 0.0048, 0.0125, 0.0024, '#ffffff', 0.22);
   }
-  stroke(c, curve, (t) => (mood === 2 ? 0.0026 : 0.0036) * Math.pow(Math.sin(Math.PI * Math.min(0.96, Math.max(0.04, t))), 0.5), line);
+  stroke(c, curve, (t) => (mood === 2 ? 0.0026 : 0.0029) * Math.pow(Math.sin(Math.PI * Math.min(0.96, Math.max(0.04, t))), 0.5), line);
   for (const s of [-1, 1]) { const p = curve(s > 0 ? 1 : 0); glow(c, p[0] + s * 0.0012, p[1], 0.0052, 0.0058, line, 0.55); }
 }
 

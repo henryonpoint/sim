@@ -180,17 +180,17 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
       // Under the hair the scalp is painted, so no skin shows between the locks.
       const bare = step(BALD - 0.5, kind);
       const st = t.atan(at.x.sub(0.02), at.z.add(0.02)).mul(30).add(at.y.mul(9)).sin().mul(0.1).add(0.5).toVar();
-      const e = at.sub(vec3(0, -0.045, 0.13)).div(vec3(0.158, float(0.2).sub(bare.mul(0.022)), 0.16));
+      const e = at.sub(vec3(0, -0.045, 0.13)).div(vec3(0.158, float(0.188).sub(bare.mul(0.022)), 0.16));
       const wave = st.sub(0.5);
       const low = mix(-0.11, -0.002, smoothstep(-0.03, 0.012, at.z));
       const cap = smoothstep(-0.004, 0.028, length(e).sub(1).add(wave.mul(0.06))).mul(smoothstep(-0.03, 0.022, at.y.add(wave.mul(0.012)).sub(low))).mul(smoothstep(0.045, 0.075, at.z.sub(at.y.max(0).mul(2))).oneMinus()).toVar();
       const ear = mix(smoothstep(0.17, 0.174, at.x.abs()), smoothstep(0.15, 0.156, at.x.abs()), step(length(at.yz.sub(vec2(-0.052, -0.007)).div(vec2(0.04, 0.027))), 1)).mul(step(at.y, 0.022));
       c.assign(mix(c, mix(color2(HAIR), color2(HAIR + 1), st).mul(0.9), cap.mul(ear.oneMinus())));
       // Light goes a little way into skin: what is turned from the sky stays warm instead of gray.
-      const under = smoothstep(0.35, -0.75, normalWorld.y);
+      const under = smoothstep(0.6, -0.8, normalWorld.y);
       c.mulAssign(rim.mul(0.16).add(1));
       const pale = smoothstep(0.35, 0.8, vA.dot(vec3(0.3, 0.59, 0.11)));
-      c.mulAssign(mix(vec3(1), mix(vec3(0.9, 0.79, 0.725), vec3(1, 0.87, 0.82), under), pale));
+      c.mulAssign(mix(vec3(1), mix(vec3(0.83, 0.715, 0.65), vec3(0.9, 0.8, 0.77), under), pale));
       // A soft sheen high on brow, cheeks and the ball of the nose, as on real skin; more of it on deep skin, which would go flat without.
       const lit = normalWorld.dot(view.add(vec3(0, 0.75, 0)).normalize()).max(0);
       c.mulAssign(lit.pow(26).mul(mix(0.55, 0.2, pale)).add(mix(1.3, 1, pale)));
@@ -206,7 +206,7 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
       c.assign(mix(vA, vB, vMore.y).mul(s.mul(0.22).add(1)).mul(shine.add(rim.mul(0.25)).add(0.98)));
       // Even black hair catches the light, or its locks would all run together.
       const gloss = normalWorld.dot(view.add(vec3(0, 1.1, 0)).normalize()).max(0).pow(14).mul(s.mul(0.7).add(1));
-      c.addAssign(mix(vec3(0.62, 0.6, 0.66), c, 0.45).mul(gloss.mul(0.2).add(rim.mul(0.07))).mul(vFace.z));
+      c.addAssign(mix(vec3(0.62, 0.6, 0.66), c, 0.45).mul(gloss.mul(0.28).add(rim.mul(0.07))).mul(vFace.z));
     }).ElseIf(kind.greaterThan(0.5).and(kind.lessThan(14)), () => {
       // Where on the cloth: round (u) and along (v), for sleeves and body apart. The body is measured before it was made longer.
       r.divAssign(d.size);
@@ -253,7 +253,7 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
     }).ElseIf(kind.equal(23), () => {
       // Arms, legs and neck, in the same tone as the face.
       const pale = smoothstep(0.35, 0.8, vA.dot(vec3(0.3, 0.59, 0.11)));
-      c.mulAssign(mix(vec3(1.3), mix(vec3(0.9, 0.79, 0.725), vec3(1, 0.87, 0.82), smoothstep(0.35, -0.75, normalWorld.y)), pale));
+      c.mulAssign(mix(vec3(1.3), mix(vec3(0.83, 0.715, 0.65), vec3(0.9, 0.8, 0.77), smoothstep(0.6, -0.8, normalWorld.y)), pale));
       c.assign(mix(c, c.dot(vec3(0.3, 0.59, 0.11)).mul(vec3(1.36, 0.92, 0.7)), pale.oneMinus().mul(0.4)));
       c.mulAssign(rim.mul(0.16).add(1));
     }).Else(() => {

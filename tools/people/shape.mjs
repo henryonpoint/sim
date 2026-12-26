@@ -9,9 +9,9 @@ export function shapeOf(id, look) {
   return {
     girl,
     /** Full or slim cheeks, jaw and chin. */
-    cheek: r(1, 0.94, 1.04) * (girl ? 0.95 : 1.02), jaw: r(2, 0.92, 1.04) * (girl ? 0.96 : 1.04), chin: r(3, -0.006, 0.006),
+    cheek: r(1, 0.94, 1.04) * (girl ? 0.93 : 0.955), jaw: r(2, 0.92, 1.04) * (girl ? 0.86 : 0.93), chin: r(3, -0.006, 0.006),
     nose: r(4, 0.8, 0.95) * (girl ? 0.72 : 0.86), wide: r(5, 0.9, 1.2), tip: r(6, -0.002, 0.004), noseY: r(7, -0.004, 0.003),
-    eyeX: r(8, 0.074, 0.079), eyeY: r(9, -0.026, -0.02), eyeW: r(10, 0.0405, 0.0435) * (girl ? 1.04 : 0.97), eyeH: r(11, 0.79, 0.86),
+    eyeX: r(8, 0.074, 0.079), eyeY: r(9, -0.026, -0.02), eyeW: r(10, 0.0435, 0.0465) * (girl ? 1.04 : 0.97), eyeH: r(11, 0.75, 0.81),
     smile: r(12, 0.8, 1.15), mouthW: r(13, 0.031, 0.036), mouthY: -0.12, side: r(14, -1, 1),
   };
 }

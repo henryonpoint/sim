@@ -29,6 +29,13 @@ for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(sr
     // The whole head is a little narrower than it was made, hair, ears, hats and all. What hangs below the chin is not.
     for (let i = 0; i < m.v.length; i += 3) m.v[i] *= 1 + (FACE.wide - 1) * Math.max(0, Math.min(1, (m.v[i + 1] - 1.26) / 0.08));
   }
+  if (kind === 'outfits' && id === 'nia') {
+    // The frill at her waist stood off the shirt; without it the skirt is gathered and goes up under the hem.
+    const top = new Map(); m.k.forEach((k, i) => top.set(k, Math.max(top.get(k) ?? 0, m.v[i * 3 + 1])));
+    const skirt = (i) => m.c[i * 4] === 4, frill = (i) => m.c[i * 4] === 3 && top.get(m.k[i]) > 0.74;
+    m.t = m.t.filter((_, q) => !frill(m.t[q - (q % 3)]));
+    for (let i = 0; i < m.k.length; i++) if (skirt(i) && top.get(m.k[i]) > 0.7) { const t = Math.max(0, Math.min(1, (m.v[i * 3 + 1] - 0.62) / 0.108)), k = 1 - 0.3 * t * t; m.v[i * 3] *= k; m.v[i * 3 + 2] *= k; m.v[i * 3 + 1] += 0.05 * t * t; }
+  }
   if (kind === 'outfits') drape(m, src.joints);
   recast(m, src.joints, kind);
   const n = m.v.length / 3;

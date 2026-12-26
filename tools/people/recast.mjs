@@ -5,7 +5,7 @@
  */
 const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** Legs, trunk and neck: how much of their length is kept. Then everything grows back to a person's height. */
-export const CAST = { legs: 0.7, body: 0.86, neck: 0.45, head: 1.1, foot: 1.16, drop: 0.035, size: 1.15 };
+export const CAST = { legs: 0.92, body: 0.92, neck: 0.55, head: 0.9, foot: 1.08, drop: 0.035, size: 1.07 };
 const [Y0, Y1, Y2, Y3] = [0.1, 0.698, 1.237, 1.315];
 const up = (y) => {
   if (y < Y0) return y;

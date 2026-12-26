@@ -137,9 +137,9 @@ export function sculpt(m, { center: C, scale: Z }, id, look) {
     // The true shape comes from the forms themselves, with only a hint of the triangles: lids and lips.
     let own = unit(sum.get(spot[i]));
     if (own[0] * (p[0] - O[0]) + own[1] * (p[1] - O[1]) + own[2] * (p[2] - O[2]) < 0) own = own.map((q) => -q);
-    own = unit(own.map((q, j) => q * 0.3 + m.true[i][j] * 0.7));
+    own = unit(own.map((q, j) => q * 0.12 + m.true[i][j] * 0.88));
     const round = unit([p[0] / 0.17 ** 2, (p[1] + 0.02) / 0.24 ** 2 + 0.7, p[2] / 0.175 ** 2]);
-    const now = unit(own.map((q, j) => (q * 0.55 + round[j] * 0.45) * w + was[j] * (1 - w)));
+    const now = unit(own.map((q, j) => (q * 0.36 + round[j] * 0.64) * w + was[j] * (1 - w)));
     m.n[i * 3] = -now[0]; m.n[i * 3 + 1] = now[1]; m.n[i * 3 + 2] = -now[2];
   }
   delete m.soft; delete m.true;
