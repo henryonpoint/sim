@@ -245,7 +245,14 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
           c.assign(mix(c, vec3(1, 0.97, 0.92), band(u.mul(13).add(0.5), 0.07, 13).max(band(v.mul(13).add(0.5), 0.07, 13)).mul(0.55)));
         });
       c.mulAssign(k.mul(rim.mul(0.2).add(1)));
-    }).Else(() => { c.mulAssign(rim.mul(0.18).add(1)); });
+      // A soft sheen along the top of every fold; plain cloth has a little more of it than knits and prints.
+      const sheen = normalWorld.dot(view.add(vec3(0, 0.9, 0)).normalize()).max(0);
+      c.addAssign(mix(vec3(0.75), c, 0.6).mul(sheen.pow(9).mul(0.12).add(sheen.pow(40).mul(0.1))).mul(vFace.z));
+    }).Else(() => {
+      c.mulAssign(rim.mul(0.18).add(1));
+      const sheen = normalWorld.dot(view.add(vec3(0, 0.9, 0)).normalize()).max(0);
+      c.addAssign(mix(vec3(0.75), c, 0.5).mul(sheen.pow(9).mul(0.14).add(sheen.pow(36).mul(0.24))).mul(vFace.z));
+    });
     // Painted for a soft studio; out here the sun is stronger, so pale skin and cloth are held back to keep their color.
     const lit = c.max(0).pow(vec3(2.25)).toVar();
     const l = lit.dot(vec3(0.3, 0.59, 0.11)).toVar();

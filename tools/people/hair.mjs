@@ -120,7 +120,7 @@ const STYLES = {
   },
 };
 
-const brow = ([x, y, z]) => !(y < -0.05 && z > -0.1) && !(z > 0.05 && y < 0.13 - Math.abs(x) * 0.3) && !(Math.abs(x) > 0.1 && z > -0.045 && y < 0.035);
+const brow = ([x, y, z]) => !(y < -0.03 && z > -0.12) && !(z > 0.05 && y < 0.13 - Math.abs(x) * 0.3) && !(Math.abs(x) > 0.1 && z > -0.075 && y < 0.06);
 const cast = {
   max: (h) => STYLES.swoop(h, { side: 1, high: 0.056 }),
   omar: (h) => STYLES.swoop(h, { side: -1, high: 0.064, low: 15 }),
