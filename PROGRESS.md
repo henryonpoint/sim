@@ -27,7 +27,8 @@ What this means for the editor:
 - Creator (`src/ui/You.tsx`, the shirt button): body, skin, height, build; 6 and 4 faces with 9 sliders; 23 hairstyles and 12 fronts; tops, dresses, bottoms, shoes; patterns; glasses, hats, earrings; any color for each; "Surprise me" and "Another outfit". Looks are plain data (`src/live/looks.ts`), saved with the settings; older saves carry over.
 - Everybody in town is made of the same parts, mostly with natural hair colors.
 - Decisions: no ink outlines, no hard shadows on people; costume hair and clothes left out. Families in the homes wait until the owner is happy with the people.
-- Known: necklines are plain cuts without a collar band; hair does not move; long hair can pass through a raised shoulder; not tried on a real phone or graphics card.
+- Refined after "can we make hair more natural looking", "noses not so tiny", "something looks weird and alien, maybe cuter features" and "make girls cute and males more masculine" (pictures from the owner used for the style only). Hair is laid from real locks of the CC0 models, with a soft hairline. Her face is shorter and rounder, eyes a little closer, a soft nose, a touch of color in the cheeks (`SWEET` in `figure.ts`). His has a square jaw, longer chin, narrower eyes, fuller and lower brows and a firm nose (`STRONG`); his frame has broader shoulders, a deeper chest, a solid neck and stronger arms (`strong` in `bake.mjs`, applied to body, clothes and joints alike). Random men no longer wear hearts, dots or pinks. Collars are sewn bands, plain tops have a few drawn folds, hats are roomier.
+- Known: hats are plain domes; hair does not move; long hair can pass through a raised shoulder; hands can poke through short pleated skirts; not tried on a real phone or graphics card.
 
 ## Done (Phase 0, not finished)
 - One furnished cottage on a lot, built from a plain JSON document.

@@ -233,3 +233,13 @@ export function evenRim(part, test, rounds = 14) {
   const moved = new Set(line); for (let i = 0; i < id.length; i++) if (moved.has(id[i])) part.v.set(at.get(id[i]), i * 3);
   return part;
 }
+
+/** The open edges of a part inside `test`, each as an ordered ring of points. */
+export function rings(part, test) {
+  const id = welded(part), seen = new Map(), next = new Map();
+  for (let i = 0; i < part.f.length; i += 3) for (let k = 0; k < 3; k++) { const a = id[part.f[i + k]], b = id[part.f[i + ((k + 1) % 3)]], key = a < b ? `${a},${b}` : `${b},${a}`; seen.set(key, (seen.get(key) ?? 0) + 1); }
+  for (const [key, c] of seen) if (c === 1) { const [a, b] = key.split(',').map(Number); if (![a, b].every((i) => test([part.v[i * 3], part.v[i * 3 + 1], part.v[i * 3 + 2]]))) continue; for (const [x, y] of [[a, b], [b, a]]) { if (!next.has(x)) next.set(x, []); next.get(x).push(y); } }
+  const used = new Set(), out = [];
+  for (const start of next.keys()) { if (used.has(start)) continue; const ring = [start]; used.add(start); for (let at = start; ;) { const to = next.get(at).find((q) => !used.has(q)); if (to === undefined) break; used.add(to); ring.push(to); at = to; } if (next.get(ring.at(-1)).includes(start) && ring.length > 7) out.push(ring); }
+  return out;
+}

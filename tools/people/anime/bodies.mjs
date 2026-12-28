@@ -60,18 +60,18 @@ const FACE = [
 ];
 /** One face, from the character it was drawn for, on the neck of our body. `base` mixes in moods for a different resting look. */
 /** A nose with a bridge, a tip and two sides, where the drawn faces have only a point. Gives back what lets the light find it. */
-function noseOf(p, eye) {
+function noseOf(p, eye, his) {
   const n = p.v.length / 3, bell = (x) => Math.exp(-x * x), at = [], where = (i) => [p.v[i * 3], p.v[i * 3 + 1] - eye[1], p.v[i * 3 + 2]];
-  for (let i = 0; i < n; i++) { const [x, y, z] = where(i); at.push(z > eye[2] ? 0 : Math.min(1, bell(x / 0.0165) * ss(0.012, -0.012, y) * ss(-0.056, -0.047, y))); }
+  for (let i = 0; i < n; i++) { const [x, y, z] = where(i); at.push(z > eye[2] ? 0 : Math.min(1, bell(x / 0.0185) * ss(0.012, -0.012, y) * ss(-0.056, -0.047, y))); }
   // The drawn point becomes round first.
   const near = neighbors(p), round = (rounds, k) => { for (let r = 0; r < rounds; r++) { const v = Float64Array.from(p.v); near.forEach((o, i) => { if (at[i] < 0.02 || !o.length) return; for (let a = 0; a < 3; a++) { let m = 0; for (const q of o) m += v[q * 3 + a]; p.v[i * 3 + a] = mix(v[i * 3 + a], m / o.length, k * at[i]); } }); } };
-  round(26, 0.6);
+  round(44, 0.6);
   for (let i = 0; i < n; i++) {
     const [x, y, z] = where(i); if (z > eye[2]) continue;
     const tip = bell(x / 0.0098) * bell((y + 0.0385) / 0.012), bridge = bell(x / 0.0072) * ss(0.014, -0.02, y) * ss(-0.052, -0.036, y), wing = (bell((x - 0.0082) / 0.0046) + bell((x + 0.0082) / 0.0046)) * bell((y + 0.0405) / 0.0062);
-    p.v[i * 3 + 2] -= tip * 0.0022 + bridge * 0.0044 + wing * 0.0048; p.v[i * 3 + 1] -= tip * 0.0012;
+    p.v[i * 3 + 2] -= tip * -0.0012 + bridge * (his ? 0.0052 : 0.0026) + wing * (his ? 0.0042 : 0.0028); p.v[i * 3 + 1] -= tip * 0.0002;
   }
-  round(7, 0.5);
+  round(20, 0.55);
   const own = smoothNormals({ ...p, n: Float64Array.from(p.n) }).n;
   return () => { for (let i = 0; i < n; i++) { const k = at[i] * 0.95; if (!k) continue; const q = [0, 1, 2].map((a) => mix(p.n[i * 3 + a], own[i * 3 + a], k)), l = Math.hypot(...q) || 1; for (let a = 0; a < 3; a++) p.n[i * 3 + a] = q[a] / l; } };
 }
@@ -91,7 +91,9 @@ export function face(dir, body, file, base = {}) {
         part[move] = Float64Array.from(to, (x, i) => x - part.v[i]);
       }
       if (cell === 'face') { const e = body.joints.eyes, close = ([x, y, z]) => z < e[2] && Math.abs(x) < 0.02 && y < e[1] + 0.006 && y > e[1] - 0.054; part = finer(finer(part, close), close); }
-      const nose = cell === 'face' ? noseOf(part, body.joints.eyes) : null;
+      // His brows are fuller and lie lower.
+      if (cell === 'brow' && body.kind === 'his') { const v = Float64Array.from(part.v), n = v.length / 3; for (let i = 0; i < n; i++) { let m = 0, c = 0; for (let j = 0; j < n; j++) { const d = (v[j * 3] - v[i * 3]) / 0.004, w = Math.exp(-d * d); m += v[j * 3 + 1] * w; c += w; } part.v[i * 3 + 1] = m / c + (v[i * 3 + 1] - m / c) * 1.75 - 0.002; } }
+      const nose = cell === 'face' ? noseOf(part, body.joints.eyes, body.kind === 'his') : null;
       // Light falls on a drawn face as on a ball, not on every bump of it.
       if (cell === 'face') { const c = body.at.head.map((x) => x * GROWN[body.kind].size), m = [0, c[1] + 0.08, c[2] - 0.012]; for (let i = 0; i < part.v.length / 3; i++) { const d = [0, 1, 2].map((a) => part.v[i * 3 + a] - m[a]), l = Math.hypot(...d), front = ss(0.02, -0.05, d[2]) * 0.72; const q = [0, 1, 2].map((a) => mix(part.n[i * 3 + a], d[a] / l, front)), r = Math.hypot(...q); for (let a = 0; a < 3; a++) part.n[i * 3 + a] = q[a] / r; } if (nose) nose(); }
       wear(part, slot, kind === KIND.line ? SLOT.skin : SLOT.lips, kind); part.cell = `${cell}`; part.from = file;

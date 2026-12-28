@@ -10,7 +10,7 @@ import { bodies, face, KIND, SLOT, vrm, wear } from './bodies.mjs';
 import { wardrobe } from './clothes.mjs';
 import { extras } from './extras.mjs';
 import { hairs } from './hair.mjs';
-import { box, clamp, GROWN, J, JOINTS, join, mark, N, smoothNormals, ss, surface } from './kit.mjs';
+import { box, clamp, GROWN, J, JOINTS, join, mark, N, nearest, smoothNormals, ss, surface } from './kit.mjs';
 import { atlas } from './atlas.mjs';
 
 const dir = process.argv[2], out = process.argv[3] ?? 'public/assets';
@@ -68,34 +68,55 @@ const hair = hairs(dir), headless = (p, k) => { const { size: s, head } = GROWN[
 const tri = (parts) => parts.reduce((s, p) => s + p.f.length / 3, 0);
 for (const group of ['fringe', 'back']) for (const [id, parts] of Object.entries(hair[group])) {
   if (!parts.length) { doc[group][id] = null; continue; }
-  const n = tri(parts), want = group === 'back' ? 6400 : 2000;
+  const n = tri(parts), want = group === 'back' ? 9000 : 3000;
   doc[group][id] = pack(parts.map((p) => headless(p, 'her')), { near: Math.min(1, want / n), far: Math.min(1, (group === 'back' ? 620 : 300) / n), error: 0.008, farError: 0.12 });
 }
 for (const [id, x] of Object.entries(extras(dir))) doc.extras[id] = { group: x.group, ...pack(x.parts.map((p) => headless(p, 'her')), { far: 0.35, farError: 0.05 }) };
 
 const FACES = {
   her: { gentle: ['base_female', { MTH_Fun: 0.3 }], bright: ['avatarsample_g', { MTH_Fun: 0.15 }], calm: ['sendagaya_shino', { MTH_Fun: 0.25 }], lively: ['avatarsample_f', {}], sweet: ['avatarsample_e', { MTH_Fun: 0.2 }], cool: ['hairsample_female', { EYE_Angry: 0.35, BRW_Angry: 0.25, MTH_Fun: 0.2 }] },
-  his: { easy: ['base_male', { MTH_Fun: 0.35 }], keen: ['hairsample_male', { BRW_Angry: 0.35, MTH_Fun: 0.2 }], kind: ['sakurada_fumiriya', { MTH_Fun: 0.45, BRW_Joy: 0.3, EYE_Joy: 0.12 }], dreamy: ['base_male', { EYE_Sorrow: 0.4, BRW_Sorrow: 0.35, MTH_Fun: 0.25 }] },
+  his: { easy: ['base_male', { EYE_Close: 0.17, BRW_Angry: 0.3, MTH_Fun: 0.3 }], keen: ['hairsample_male', { EYE_Close: 0.18, EYE_Angry: 0.3, BRW_Angry: 0.55, MTH_Fun: 0.12 }], kind: ['sakurada_fumiriya', { EYE_Close: 0.15, BRW_Angry: 0.15, MTH_Fun: 0.4 }], dreamy: ['base_male', { EYE_Close: 0.3, EYE_Sorrow: 0.2, BRW_Angry: 0.15, MTH_Fun: 0.12 }] },
 };
 for (const [k, body] of Object.entries(both)) {
   const other = both[k === 'her' ? 'his' : 'her'], K = (doc.kinds[k] = { at: Object.fromEntries(Object.entries(body.joints).map(([n, p]) => [n, p.map((x) => +x.toFixed(4))])), faces: {}, clothes: {} });
+  const frame = k === 'his' ? strong(body.joints) : null;
+  if (frame) for (const p of Object.values(K.at)) frame(p).forEach((x, i) => { p[i] = +x.toFixed(4); });
   const skin = wear({ ...body.skin, cell: `skin_${k}` }, SLOT.skin, SLOT.white, KIND.skin);
   // The skin loses points first, so that what clothes cover can be told triangle by triangle.
   const lean = { ...skin, f: Array.from(fewer(skin, 0.85, 0.0012)) };
   const [leanFar] = MeshoptSimplifier.simplify(new Uint32Array(lean.f), new Float32Array(lean.v), 3, 2100, 0.02, []);
-  K.skin = packSkin(lean, leanFar);
-  for (const [id, [file, base]] of Object.entries(FACES[k])) K.faces[id] = pack(face(dir, body, file, base).map((p) => ({ ...p, cell: `${p.cell}_${p.cell === 'iris' || p.cell === 'spark' ? file : k}` })), { moves: true, far: 0.45, farError: 0.03 });
+  const framed = (p) => { if (!frame) return p; const v = Float64Array.from(p.v); for (let i = 0; i < v.length; i += 3) v.set(frame([v[i], v[i + 1], v[i + 2]]), i); return { ...p, v }; };
+  K.skin = packSkin(framed(lean), leanFar);
+  for (const [id, [file, base]] of Object.entries(FACES[k])) K.faces[id] = pack(face(dir, body, file, base).map((p) => ({ ...p, cell: `${p.cell}_${p.cell === 'iris' || p.cell === 'spark' ? (file === 'avatarsample_f' ? 'base_female' : file) : k}` })), { moves: true, far: 0.45, farError: 0.03 });
   const cap = vrm(dir, k === 'her' ? 'base_female' : 'base_male').pieces.find((p) => /HairBack/.test(p.name)), h = body.at.head;
-  const scalp = wear({ v: Float64Array.from(cap.v, (x, i) => (x - h[i % 3]) * GROWN[k].size * GROWN[k].head + body.joints.head[i % 3] * (i % 3 ? 1 : 0)), n: cap.n, uv: cap.uv, f: cap.f, w: (() => { const w = new Float64Array((cap.v.length / 3) * N); for (let i = 0; i < cap.v.length / 3; i++) w[i * N + J.head] = 1; return w; })(), cell: `cap_${k}` }, SLOT.hair, SLOT.hair, KIND.cap);
-  K.cap = pack([scalp], { far: 0.7 });
+  const line = body.joints.head, on = surface(face(dir, body, FACES[k][k === 'her' ? 'gentle' : 'easy'][0]).find((p) => p.cell === 'face'));
+  // Hair begins a little lower on the forehead than it was drawn.
+  const lowered = (p) => { for (let i = 0; i < p.v.length; i += 3) { const q = [p.v[i], p.v[i + 1] - line[1] - 0.08, p.v[i + 2] - line[2] + 0.012], f = ss(0.0, -0.06, q[2]) * ss(-0.01, 0.03, q[1]) * ss(0.09, 0.055, q[1]); if (!f) continue; const a = -0.15 * f, [y, z] = [q[1] * Math.cos(a) - -q[2] * -Math.sin(a), -(-q[2] * Math.cos(a) + q[1] * -Math.sin(a))]; const at = [p.v[i], y + line[1] + 0.08, z + line[2] - 0.012], h = nearest(on, at); for (let c = 0; c < 3; c++) p.v[i + c] = h.point[c] + h.normal[c] * 0.0022 * f + (at[c] - h.point[c]) * (1 - f); } return p; };
+  const scalp = wear({ v: Float64Array.from(cap.v, (x, i) => (x - h[i % 3]) * GROWN[k].size * GROWN[k].head + body.joints.head[i % 3] * (i % 3 ? 1 : 0) + cap.n[i] * (k === 'his' ? 0.0046 : 0.0022)), n: cap.n, uv: cap.uv, f: cap.f, w: (() => { const w = new Float64Array((cap.v.length / 3) * N); for (let i = 0; i < cap.v.length / 3; i++) w[i * N + J.head] = 1; return w; })(), cell: `cap_${k}` }, SLOT.hair, SLOT.skin, KIND.cap);
+  K.cap = pack([lowered(scalp)], { far: 0.7 });
   const closet = wardrobe(dir, body, other);
   for (const [id, x] of Object.entries(closet)) {
     if (x.only && x.only !== k) continue;
-    const n = tri(x.parts), p = pack(x.parts, { near: Math.min(1, 4200 / n), far: Math.min(1, 560 / n), error: 0.0022, farError: 0.06 });
+    const n = tri(x.parts), p = pack(x.parts.map(framed), { near: Math.min(1, (id === 'flare' || /dress/i.test(id) ? 7500 : 4200) / n), far: Math.min(1, 560 / n), error: id === 'flare' || /dress/i.test(id) ? 0.0009 : 0.0022, farError: 0.06 });
     // Under an open coat it is the shirt that ends over the trousers.
     if (['zipHoodie', 'cardigan', 'jacket'].includes(id)) p.hem = p.low, p.low = +box(x.parts.at(-1)).lo[1].toFixed(3);
     K.clothes[id] = { group: x.group, ...p, hides: [covers(lean.f, skin, x.parts, x, body), covers(leanFar, skin, x.parts, x, body)] };
   }
+}
+/** His frame: broad shoulders, a deeper chest, a solid neck and stronger arms. Body, clothes and joints all go through it, so they keep fitting. */
+function strong(at) {
+  const [neck, head, arm, hand, chest, waist] = [at.neck, at.head, at.arm0, at.hand0, at.chest, at.torso], a0 = Math.abs(arm[0]), a1 = Math.abs(hand[0]);
+  return ([x, y, z]) => {
+    const s = x < 0 ? -1 : 1, up = ss(waist[1], chest[1] + 0.1, y), out = Math.abs(x);
+    const limb = ss(a0 - 0.01, a0 + 0.05, out) * (1 - 0.75 * ss(a1 - 0.12, a1, out)) * ss(chest[1] - 0.05, chest[1] + 0.05, y), t = clamp((out - a0) / (a1 - a0), 0, 1), k = 1 + 0.13 * limb;
+    const throat = ss(neck[1] - 0.05, neck[1] + 0.0, y) * (1 - ss(head[1] - 0.025, head[1] + 0.03, y)) * ss(0.13, 0.08, out), mid = neck[2] + (head[2] - neck[2]) * clamp((y - neck[1]) / (head[1] - neck[1]), 0, 1), wide = 1 + 0.19 * throat;
+    const body = up * (1 - ss(a0 - 0.02, a0 + 0.06, out)) * (1 - throat), deep = 1 + 0.08 * body * ss(neck[1] + 0.02, neck[1] - 0.06, y);
+    const cy = arm[1] + (hand[1] - arm[1]) * t, cz = arm[2] + (hand[2] - arm[2]) * t;
+    const slope = 0.007 * up * ss(0.03, 0.075, out) * ss(a0 + 0.03, a0 - 0.03, out) * ss(chest[1] + 0.1, arm[1] + 0.02, y);
+    let X = out * wide + 0.021 * up * ss(0.045, a0, out), Y = y + slope, Z = mid + (z - mid) * wide; Z = chest[2] + (Z - chest[2]) * deep;
+    Y = cy + (Y - cy) * (1 + (k - 1)); Z = cz + (Z - cz) * k;
+    return [s * X, Y, Z];
+  };
 }
 function packSkin(p, far) {
   const doc2 = pack([p], { whole: true }), again = pack([{ ...p, f: Array.from(far) }], { whole: true });

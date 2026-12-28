@@ -1,6 +1,6 @@
 /** A modern wardrobe, cut from the folds of the drawn clothes and fitted to both bodies. */
 import { find, KIND, SLOT, vrm, wear } from './bodies.mjs';
-import { box, carry, clamp, clear, cut, hem, islands, J, join, keep, mark, mix, N, nearest, neighbors, skeleton, smoothNormals, ss, surface, evenRim } from './kit.mjs';
+import { box, carry, clamp, clear, cut, hem, islands, J, join, keep, mark, mix, N, nearest, neighbors, skeleton, smoothNormals, ss, surface, evenRim, rings } from './kit.mjs';
 
 const { abs, max, min, hypot, atan2, sin, cos, PI } = Math;
 const low = (p, f) => cut(p, f).low, high = (p, f) => cut(p, f).high;
@@ -87,7 +87,20 @@ p = low(p, neckline(neck, drop));
     return cell(p, 'paper');
   };
   /** Sewn-on band at the neck. */
-  const necked = (p) => p;
+  const necked = (p, tall = 0.013) => {
+    const ring = rings(p, ([x, py, z]) => py > at.chest[1] + 0.09 && hypot(x, z - at.neck[2]) < 0.14).sort((a, b) => b.length - a.length)[0]; if (!ring) return p;
+    const n = ring.length, W = p.w.length / (p.v.length / 3), rows = [[-0.0035, 0.0062, -0.9], [-0.001, 0.0086, -0.35], [tall * 0.5, 0.0092, 0.1], [tall - 0.002, 0.0082, 0.5], [tall, 0.003, 0.9]], v = [], nn = [], u = [], w = [], f = [];
+    const P = (k) => { const i = ring[(k + n) % n]; return [p.v[i * 3], p.v[i * 3 + 1], p.v[i * 3 + 2]]; }, mid = [0, 1, 2].map((a) => ring.reduce((q, i) => q + p.v[i * 3 + a], 0) / n);
+    for (let k = 0; k <= n; k++) {
+      const c = P(k), i = ring[k % n], a = P(k - 2), b = P(k + 2), t = b.map((x, q) => x - a[q]), l = hypot(...t) || 1, h = nearest(skin, c), o = h.normal;
+      let d = [t[1] * o[2] - t[2] * o[1], t[2] * o[0] - t[0] * o[2], t[0] * o[1] - t[1] * o[0]].map((x) => x / l); if (d.reduce((q, x, e) => q + x * (mid[e] + (e === 1 ? 0.03 : 0) - c[e]), 0) < 0) d = d.map((x) => -x);
+      for (const [far, off, lean] of rows) { const g = nearest(skin, c.map((x, q) => x + d[q] * far)), m = o.map((x, q) => x + d[q] * lean), r = hypot(...m); v.push(...g.point.map((x, q) => x + g.normal[q] * off)); nn.push(...m.map((x) => x / r)); u.push(p.uv[i * 2], p.uv[i * 2 + 1]); for (let e = 0; e < W; e++) w.push(p.w[i * W + e]); }
+      if (k < n) for (let q = 0; q < rows.length - 1; q++) { const e = k * rows.length + q, g = e + rows.length; f.push(e, g, e + 1, e + 1, g, g + 1); }
+    }
+    const e = f.slice(0, 3).map((i) => v.slice(i * 3, i * 3 + 3)), x = e[1].map((y, q) => y - e[0][q]), y = e[2].map((z, q) => z - e[0][q]), face = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]];
+    if (face.reduce((q, z, a) => q + z * nn[3 + a], 0) < 0) for (let i = 0; i < f.length; i += 3) [f[i], f[i + 1]] = [f[i + 1], f[i]];
+    const band = { v: Float64Array.from(v), n: Float64Array.from(nn), uv: Float64Array.from(u), w: Float64Array.from(w), f }; band.cell = p.cell; return [p, top(band)];
+  };
   const knit = (options, tall, slot) => [necked(top(loose(options)), tall, slot)].flat();
   const waisted = mix(hips, waist, her ? 0.72 : 0.5);
   out.sweater = { group: 'top', sleeve: foreX(0.94), parts: knit({ to: hips - 0.045, end: foreX(0.96), ease: 0.022, sleeve: 0.5, gather: 0.012 }, 0.022, SLOT.top) };
@@ -110,13 +123,15 @@ p = low(p, neckline(neck, drop));
   const chestTop = (depth, width) => ([x, py]) => { const k = ss(width * 0.25, width, abs(x)); return py - (at.neck[1] - depth + k * depth * 0.62); };
   /** Close to the body, without sleeves: straps over the shoulders. */
   const tank = (bottom, depth, width, out2 = 0.007, back = 0.6) => close((s) => {
-    let p = sleeves(s, at.arm0[0] - (her ? -0.002 : -0.008));
-    p = low(p, ([x, py, z]) => { const d = z > at.neck[2] ? depth * back : depth; return min(0.034 * width - abs(x) + 0.02, py - (at.neck[1] - d)) ; });
+    let p = sleeves(s, at.arm0[0] - (her ? -0.002 : -0.014));
+    p = low(p, ([x, py, z]) => { const d = z > at.neck[2] ? depth * back : depth; return min(0.034 * width - abs(x) + 0.02, py - (at.neck[1] - d + (abs(x) / 0.078) ** 2.4 * 0.045)) ; });
+    // Nothing of the head comes with it.
+    p = low(p, ([, py]) => py - (at.neck[1] + 0.02));
     p = high(p, ([, py]) => py - bottom);
     return p;
   }, out2);
   const edges = (p) => hem(p, () => true, 0.008, 0.004);
-  out.tank = { group: 'top', parts: [top(calm(tank(hips - 0.015, 0.115, 1.7, 0.008)))] };
+  out.tank = { group: 'top', parts: [top(calm(tank(hips - 0.015, her ? 0.105 : 0.095, 1.7, 0.007)))] };
   if (her) out.cropTank = { group: 'top', only: 'her', parts: [top(calm(tank(waist + 0.005, 0.115, 1.7, 0.007)))] };
   {
     const roll = close((s) => high(sleeves(s, foreX(0.93)), ([, py, z]) => max(py - (hips - 0.01), 0) - (py < hips - 0.01 ? 1 : 0)), 0.007);
@@ -142,7 +157,7 @@ p = low(p, neckline(neck, drop));
   const beltLine = (p) => { const m = p.v.length / 3; const c = cut(p, (_, i) => (i < m ? p.uv[i * 2 + 1] - 0.072 : 0)); return [bottom(c.low, SLOT.bottom2), bottom(c.high)]; };
   out.jeans = { group: 'bottom', parts: [...beltLine(cloth), cell(wear(join(buckle), SLOT.white, SLOT.white, KIND.metal), 'pants')] };
   const kneel = (k) => mix(at.thigh0[1], at.shin0[1], k), shinY = (k) => mix(at.shin0[1], at.foot0[1], k);
-  const legCut = (p, h, flare = 0) => { const q = high(p, ([, py]) => py - h); if (flare) { const n = q.v.length / 3; for (let i = 0; i < n; i++) { const k = ss(at.thigh0[1], h, q.v[i * 3 + 1]), c = at[`thigh${legs(q.v[i * 3])}`]; q.v[i * 3] += (q.v[i * 3] - c[0]) * flare * k; q.v[i * 3 + 2] += (q.v[i * 3 + 2] - c[2]) * flare * k; } } return hem(q, ([, py]) => py < h + 0.004, 0.03, 0.005); };
+  const legCut = (p, h, flare = 0) => { const q = high(p, ([, py]) => py - h); if (flare) { const n = q.v.length / 3; for (let i = 0; i < n; i++) { const k = ss(at.thigh0[1], h, q.v[i * 3 + 1]), c = at[`thigh${legs(q.v[i * 3])}`]; q.v[i * 3] += (q.v[i * 3] - c[0]) * flare * k; q.v[i * 3 + 2] += (q.v[i * 3 + 2] - c[2]) * flare * k; } } return hem(q, ([, py]) => py < h + 0.004, 0.012, 0.008); };
   out.shorts = { group: 'bottom', parts: beltLine(legCut(join(cloth), kneel(her ? 0.42 : 0.72), her ? 0.12 : 0.1)) };
   out.cropped = { group: 'bottom', parts: beltLine(legCut(join(cloth), shinY(0.62), 0.06)) };
   {
@@ -158,6 +173,8 @@ p = low(p, neckline(neck, drop));
   if (her) out.bikeShorts = { group: 'bottom', only: 'her', parts: [bottom(tights(kneel(0.62)))] };
   const swing = (p, front = 0.62) => { const n = p.v.length / 3; for (let i = 0; i < n; i++) { const [x, py, z] = [p.v[i * 3], p.v[i * 3 + 1], p.v[i * 3 + 2]], k = ss(at.thigh0[1] + 0.06, at.thigh0[1] - 0.12, py), f = clamp(0.5 - (z - at.hips[2]) * 5), side = ss(-0.07, 0.07, x), legs2 = k * mix(0.4, front, f); for (let j = 0; j < N; j++) p.w[i * N + j] = 0; p.w[i * N + J.thigh0] = legs2 * (1 - side); p.w[i * N + J.thigh1] = legs2 * side; p.w[i * N + J.hem] = k * 0.3 * (1 - legs2); p.w[i * N + J.hips] = 1 - legs2 - k * 0.3 * (1 - legs2); } return p; };
   if (her) {
+    /** Without its lining, which would show through the cloth at the hem. */
+    const unlined = (p) => { const f = []; for (let t = 0; t < p.f.length; t += 3) { const [a, b, c] = [0, 1, 2].map((i) => [0, 1, 2].map((x) => p.v[p.f[t + i] * 3 + x])), u = b.map((x, i) => x - a[i]), w = c.map((x, i) => x - a[i]), n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], o = [a[0] + b[0] + c[0], (a[2] + b[2] + c[2]) - 3 * at.hips[2]]; if ((n[0] * o[0] + n[2] * o[1]) / (Math.hypot(...n) * Math.hypot(...o) || 1) > -0.15) f.push(p.f[t], p.f[t + 1], p.f[t + 2]); } return { ...p, f }; };
     const skirt = cell(clear(take('base_female', /Bottoms/), skin, 0.008), 'skirt');
     {
       // Worn at the waist: its band is drawn up from the hips and closes around the body.
@@ -171,7 +188,7 @@ p = low(p, neckline(neck, drop));
     const flat = (h) => hem(high(join(wide), ([, py]) => py - h), ([, py]) => py < h + 0.004, 0.03, 0.004), longest = box(wide).lo[1];
     const drop = (p, by) => { const n = p.v.length / 3; for (let i = 0; i < n; i++) { const k = clamp((belly - p.v[i * 3 + 1]) / (belly - longest)); p.v[i * 3 + 1] -= k * by; const s = 1 - k * 0.22; p.v[i * 3] *= s; p.v[i * 3 + 2] = at.hips[2] + (p.v[i * 3 + 2] - at.hips[2]) * s; } return p; };
     out.midi = { group: 'bottom', only: 'her', parts: [bottom(swing(smoothNormals(drop(join(wide), 0.2)), 0.7))] };
-    out.flare = { group: 'bottom', only: 'her', parts: [bottom(swing(flat(kneel(0.66))))] };
+    out.flare = { group: 'bottom', only: 'her', parts: [bottom(unlined(swing(flat(kneel(0.66)))))] };
     {
       const p = join(cloth), mini = close((s) => { const q = low(s, ([x, py]) => max(py - (waist - 0.02), abs(x) - 0.3)); return high(q, ([, py]) => py - (at.thigh0[1] - 0.02)); }, 0.009);
       // One tube over both legs: a straight skirt of thick cloth.

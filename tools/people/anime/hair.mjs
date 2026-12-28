@@ -15,7 +15,7 @@ export function hairs(dir) {
   const from = (file, list) => {
     const o = vrm(dir, file), h = o.at.head, off = /male$|fumiriya/.test(file) && !/female/.test(file) ? HIS : [0, 0, 0];
     const all = o.pieces.filter((p) => /^Hair\d/.test(p.mesh)); let wide = 1; for (const p of all) for (let i = 0; i < p.uv.length; i += 2) wide = max(wide, p.uv[i]);
-    return join(...span(...list).map((k) => { const p = all.find((q) => q.k === k); const uv = Float64Array.from(p.uv, (x, i) => (i % 2 ? x : x / wide)); return { v: Float64Array.from(p.v, (x, i) => x - h[i % 3] - off[i % 3]), n: Float64Array.from(p.n), uv, f: [...p.f] }; }));
+    return join(...(list ? span(...list).map((k) => all.find((q) => q.k === k)) : all).map((p) => { const uv = Float64Array.from(p.uv, (x, i) => (i % 2 ? x : x / wide)); return { v: Float64Array.from(p.v, (x, i) => x - h[i % 3] - off[i % 3]), n: Float64Array.from(p.n), uv, f: [...p.f] }; }));
   };
   const put = (p) => { const q = wear(p, SLOT.hair, SLOT.tips, KIND.hair); q.cell = 'hair'; return q; };
   const move = (p, fn) => { const q = join(p); for (let i = 0; i < q.v.length / 3; i++) { const r = fn([q.v[i * 3], q.v[i * 3 + 1], q.v[i * 3 + 2]], i); for (let a = 0; a < 3; a++) q.v[i * 3 + a] = r[a]; } return q; };
@@ -49,9 +49,8 @@ export function hairs(dir) {
   const skull = (around, up, out = 0) => { const d = dirOf(around, up), R = reach(d) + out; return d.map((x, i) => C[i] + x * R); };
 
   const out = { fringe: {}, back: {} };
-  const F = (id, ...p) => { out.fringe[id] = [put(join(...p))]; }, B = (id, ...p) => { out.back[id] = p.map(put); };
+  const F = (id, ...p) => { out.fringe[id] = [put(join(...p))]; }, B = (id, ...p) => { out.back[id] = p.map((x) => x && put(x)); };
   F('blunt', from('avatarsample_g', [[15, 24]]));
-  F('soft', from('avatarsample_e', [[38, 48]]));
 
   /** A point over the scalp, the shortest way from one place to another. */
   const over = (a, b, t, off) => { const d = unit(a.map((x, i) => mix(x, b[i], t))), R = reach(d) + off; return d.map((x, i) => C[i] + x * R); };
@@ -69,94 +68,23 @@ export function hairs(dir) {
   };
   /** The same path with its points evenly apart. */
   const even = (p, n) => { const l = [0]; for (let i = 1; i < p.length; i++) l.push(l[i - 1] + hypot(...p[i].map((x, a) => x - p[i - 1][a]))); let j = 0; return Array.from({ length: n }, (_, k) => { const t = (k / (n - 1)) * l.at(-1); while (j < p.length - 2 && l[j + 1] < t) j++; const u = min(1, (t - l[j]) / (l[j + 1] - l[j] || 1)); return p[j].map((x, a) => mix(x, p[j + 1][a], u)); }); };
-  /**
-   * Hair falling from a parting: one smooth shape that parts into soft points at the ends, with a few loose strands over it.
-   * `part` is where it is parted (sideways, in degrees), `front` and `back` how far below the ear it reaches,
-   * `open` how far from the middle of the face it begins to hang, `jag` how uneven the ends are.
-   */
-  const comb = ({ part = 0, front = 0.1, back = 0.1, open = 66, vol = 0.011, wave = 0, waves = 2, inward = 0, behind = 0, flare = 0, jag = 0.14, clumps = 8, loose = 0 } = {}) => {
-    const list = [], strands = [];
-    const path = (s, q, l, long, lift) => {
-      const k = min(1, q / 0.6), e = mix(46, 96, k), start = e < 88 ? dirOf(part * mix(1, 0.6, k) + s * 0.4, e) : dirOf(180, 178 - e), A = s * mix(open, 181, q ** 0.92), ear = dirOf(A, -6), off = vol * (1 - l * 0.5) + lift, p = [];
-      for (let t = 0; t <= 9; t++) p.push(over(start, ear, t / 9, 0.004 - l * 0.002 + lift + off * ss(0, 0.5, t / 9) + 0.012 * (1 - behind) * Math.exp(-(((abs(A) - 97) / 26) ** 2)) * ss(0.55, 1, t / 9)));
-      const L = mix(front, back, ss(0.05, 0.7, q)) * long, hang = p.at(-1), M = 16, B = ss(0.25, 0.55, q), ph = q * 1.6 + s, sa = sin((A * PI) / 180), ca = cos((A * PI) / 180);
-      for (let t = 1; t <= M; t++) {
-        const u = t / M, y = hang[1] - L * u, low = ss(-0.03, -0.12, y), end = ss(0.5, 1, u);
-        let [x, z] = [hang[0] * (1 + flare * u - inward * end * 0.5 - 0.1 * low), hang[2] - (hang[2] + 0.02) * inward * end * 0.45];
-        // Over the shoulder blades behind, in front of the shoulder before.
-        z = mix(z, max(z, 0.07 + 0.02 * low + off * 1.4), low * B); if (!B) z = mix(z, min(z, -0.05), low * (1 - behind)); z += behind * (1 - B) * 0.05 * min(1, u * 2);
-        const w = wave * ss(0, 0.35, u) * sin(u * waves * 2 * PI + ph); p.push([x + w * sa * 1.2 + w * 0.35, y, z - w * ca * 1.2]);
-      }
-      return p;
-    };
-    for (let l = 0; l < 2; l++) for (const s of [-1, 1]) {
-      const m = clumps * 7, rows = [];
-      for (let i = 0; i <= m; i++) {
-        const c0 = (i / m) * clumps + l * 0.5, c = c0 + 0.34 * sin(c0 * 1.9 + s + l * 2), g = Math.floor(c), f = c - g, edge = abs(f - 0.5) * 2, own = 1 - jag * 0.5 * (0.5 + 0.5 * sin(g * 2.4 + l + s));
-        // Toward the ends every lock closes on its own middle.
-        const mid = max(0, min(1, (g + 0.5 - l * 0.5) / clumps)), q0 = i / m, P = path(s, q0, l, own * (1 - jag * edge ** 4), 0), Q = path(s, mid, l, own, 0), n = P.length;
-        rows.push(even(P.map((x, k) => { const u = ss(0.62, 1, k / (n - 1)) * min(0.55, jag * 1.7) * edge ** 2 ; return x.map((y, a) => mix(y, a === 1 ? y : Q[k][a], u) + (a === 1 ? 0 : (x[a] - C[a]) * -0.03 * edge ** 3 * ss(0.4, 0.8, k / (n - 1)))); }), 21));
-      }
-      list.push(sheet(rows, clumps));
-    }
-    for (const s of [-1, 1]) for (let i = 0; i < loose; i++) { const q = i ? (i / loose) ** 0.8 * 0.96 : 0.015; strands.push(lock(even(path(s, q, 0, r(0.82, 1.06), 0.002), 9), r(0.006, 0.011), 0.4, { root: 0.25, tip: 0.04, steps: 14, sides: 4, u0: r(0, 0.5) })); }
-    return calm(join(...list, ...strands), 0.5);
-  };
-  /** Locks from one place on the head to another, lifted in between: for everything short, and for bangs. */
   const sweep = (list, { wide = 0.034, tip = 0.3, deep = 0.35, lift = 0.012, off = 0.006, land = 1, root = 0.6, keep = 0.94 } = {}) => calm(join(...list.map(([a, b, x = 0, down = 0], i) => { const [p, q] = [dirOf(...a), dirOf(...b)], path = Array.from({ length: 7 }, (_, t) => { const u = t / 6, m = over(p, q, u, min(off, 0.003 + off * ss(0, 0.3, u)) * mix(1, land, u) + (lift + x) * sin(PI * min(1, u * 0.86 + 0.08))); m[1] -= down * u * u; return m; }); return lock(path, wide * r(0.8, 1.15), deep, { root, tip, steps: 10, sides: 5, u0: (i * 0.173) % 0.5 }); })), keep);
   const range = (n, f) => Array.from({ length: n }, (_, i) => f(n === 1 ? 0.5 : i / (n - 1), i));
 
   // Bangs, and the top of short cuts.
-  const curtain = (long) => sweep([-1, 1].flatMap((s) => range(6, (t) => [[s * 2, mix(52, 44, t)], [s * mix(70, 50, t), mix(4, 22, t)], 0.0, long * mix(1, 0.35, t)])), { wide: 0.03, tip: 0.07, off: 0.015, lift: 0.006, deep: 0.2 });
-  F('curtain', curtain(0.03)); F('longCurtain', curtain(0.075));
-  const aside = (s) => sweep(range(11, (t) => [[s * 26, mix(62, 43, t)], [-s * mix(70, 30, t), mix(4, 12, t)], 0.0, mix(0.02, 0.0, t)]), { wide: 0.034, tip: 0.08, off: 0.015, lift: 0.006, deep: 0.2 });
-  F('side', aside(1)); F('sideLeft', aside(-1));
-  F('wispy', sweep([...range(11, (t) => [[mix(-30, 30, t), 62], [mix(-48, 48, t), 8 + abs(sin(t * 9)) * 5], 0, 0]), ...range(10, (t) => [[mix(-26, 26, t), 60], [mix(-42, 42, t), 3 + abs(sin(t * 7 + 1)) * 6], 0.001, 0])], { wide: 0.03, tip: 0.04, off: 0.011, lift: 0.006, deep: 0.16 }));
-  F('quiff', sweep([...range(11, (t) => [[mix(-42, 42, t), 40 - abs(t - 0.5) * 8], [mix(-130, -230, t), 72], 0.024 - abs(t - 0.5) * 0.02]), ...range(9, (t) => [[mix(-36, 36, t), 54], [mix(-140, -220, t), 58], 0.016])], { wide: 0.032, tip: 0.35, off: 0.008 }));
-  F('slick', sweep(range(17, (t) => [[mix(-66, 66, t), mix(30, 41, 1 - abs(t - 0.5) * 2)], [mix(-150, -210, t), 50], 0]), { wide: 0.03, tip: 0.5, lift: 0.006 }));
-  F('combed', sweep([...range(12, (t) => [[34, mix(80, 40, t)], [mix(-100, -46, t), mix(28, 34, t)], 0.004 * t]), ...range(5, (t) => [[36, mix(80, 42, t)], [mix(100, 62, t), 24], -0.006])], { wide: 0.034, tip: 0.4, off: 0.009, lift: 0.006 }));
-  F('crop', sweep([...range(13, (t, i) => [[mix(-110, 110, t), 78], [mix(-52, 52, t), 27 + abs(sin(i * 1.7)) * 5], 0.003]), ...range(12, (t, i) => [[mix(-70, 70, t), 68], [mix(-46, 46, t), 25 + abs(sin(i * 2.3 + 1)) * 6], 0.004])], { wide: 0.036, tip: 0.08, off: 0.008, lift: 0.004, deep: 0.16 }));
-
-  /** Close at the sides, longer toward the top. */
-  const cropped = (low, long, side = 0.003) => {
-    const rows = [], M = 96;
-    for (let i = 0; i <= M; i++) {
-      const a = mix(-180, 180, i / M), f = abs(a), end = (f < 58 ? 44 : f < 78 ? mix(44, 20, ss(58, 78, f)) : f < 108 ? mix(20, 6, ss(78, 108, f)) : f < 130 ? mix(6, low, ss(108, 130, f)) : low) + sin(i * 2.3) * 1.6, start = dirOf(a, 88), to = dirOf(a, end);
-      // Fullest above the ears, then closer and closer to the skin.
-      rows.push(Array.from({ length: 15 }, (_, k) => { const t = k / 14, e = mix(88, end, t); return over(start, to, t, 0.0012 + (0.005 + long) * ss(0, 0.2, t) * ss(-4, 46, e) + side * ss(1, 0.7, t)); }));
-    }
-    return calm(sheet(rows, 16), 0.7);
-  };
-  B('crew', cropped(-30, 0.0035, 0.002)); B('classic', cropped(-36, 0.006, 0.003)); B('pixie', cropped(-40, 0.012, 0.006));
-  B('frenchBob', comb({ front: 0.058, back: 0.05, inward: 0.3, jag: 0.09, vol: 0.013 }));
-  B('bob', comb({ part: 22, front: 0.09, back: 0.078, inward: 0.2, jag: 0.08 }));
-  B('lob', comb({ part: 14, front: 0.155, back: 0.14, inward: 0.1, jag: 0.12 }));
-  B('long', comb({ front: 0.29, back: 0.31, jag: 0.12, vol: 0.01 }));
-  B('layers', comb({ part: 18, front: 0.235, back: 0.29, vol: 0.013, wave: 0.005, waves: 1, jag: 0.24, flare: 0.05 }));
-  B('waves', comb({ part: 16, front: 0.24, back: 0.27, vol: 0.014, wave: 0.011, waves: 2.1, jag: 0.18, flare: 0.12 }));
-  B('wavyBob', comb({ part: 18, front: 0.105, back: 0.1, vol: 0.014, wave: 0.008, waves: 1.3, jag: 0.16, flare: 0.1 }));
-  B('tucked', comb({ part: 20, front: 0.14, back: 0.165, open: 84, behind: 0.9, jag: 0.14 }));
-  B('flow', comb({ front: 0.05, back: 0.085, open: 74, behind: 0.1, vol: 0.012, wave: 0.005, waves: 1, jag: 0.26 }));
   const band = (p, w) => lock(Array.from({ length: 9 }, (_, i) => { const a = (i / 8) * 2 * PI; return p.map((x, q) => x + [cos(a) * w, sin(a) * w * 0.55, sin(a) * w * 0.8][q]); }), 0.014, 0.9, { tip: 1, root: 1, steps: 16 });
   /** Everything combed back to one place, in one smooth surface, with short loose hairs at the temples. */
-  const gathered = (up) => {
-    const to = dirOf(180, up), rows = [], M = 84;
-    for (let i = 0; i <= M; i++) { const a = mix(-180, 180, i / M), f = abs(a), line = f < 60 ? 43 : f < 95 ? mix(43, 16, ss(60, 95, f)) : f < 120 ? mix(16, -8, ss(95, 120, f)) : mix(-8, -30, ss(120, 160, f)), start = dirOf(a, line), wavy = sin(a * 0.55) * 0.0012; rows.push(Array.from({ length: 14 }, (_, k) => { const t = k / 13; return over(start, to, t * 0.985, 0.0015 + 0.007 * ss(0, 0.3, t) + wavy * sin(t * PI)); })); }
-    const wisps = [-1, 1].flatMap((s) => [[70, 22, 0.075, 0.011], [76, 12, 0.05, 0.008]].map(([a, e, L, w]) => { const p = skull(s * a, e, 0.006); return lock([p, [p[0] * 1.06, p[1] - L * 0.4, p[2] - 0.004], [p[0] * 1.04, p[1] - L * 0.8, p[2]], [p[0] * 0.99, p[1] - L, p[2] + 0.004]], w, 0.3, { root: 0.3, tip: 0.05, steps: 9, sides: 4 }); }));
-    return calm(join(sheet(rows, 14), ...wisps), 0.6);
-  };
   const P1 = skull(180, 34, 0.008), P2 = skull(180, -16, 0.008), P3 = skull(180, 72, 0.006);
   /** A tail from where it is tied: out a little, over, and down. */
   const falls = (p, len, n, wide, wave = 0, out2 = 0.05) => calm(join(...Array.from({ length: n }, (_, i) => { const a = (i / n) * 2 * PI, k = i % 2 ? 1 : 0.5, c = cos(a) * k, d = sin(a) * k, L = len * r(0.86, 1), q = [p[0] + c * 0.006, p[1] + d * 0.006, p[2]]; return lock([q, [p[0] + c * 0.018, p[1] + 0.006 + d * 0.012, p[2] + out2 * 0.6], [p[0] + c * 0.03 + wave * sin(3), p[1] - L * 0.25, p[2] + out2 + d * 0.022], [p[0] + c * 0.032, p[1] - L * 0.6, p[2] + out2 * 0.8 + d * 0.022 + wave], [p[0] + c * 0.014, p[1] - L, p[2] + out2 * 0.6 + d * 0.008]], wide, 0.6, { root: 0.35, tip: 0.1, steps: 14, u0: (i * 0.21) % 0.5 }); })), 0.4);
-  B('ponytail', gathered(34), falls(P1, 0.3, 14, 0.034, 0.006), tie(band(P1.map((x, i) => x + [0, 0, 0.012][i]), 0.02)));
-  B('lowPony', gathered(-16), falls(P2, 0.2, 12, 0.03, 0.004, 0.022), tie(band(P2.map((x, i) => x + [0, 0, 0.01][i]), 0.017)));
+  B('ponytail', null, falls(P1, 0.3, 14, 0.034, 0.006), tie(band(P1.map((x, i) => x + [0, 0, 0.012][i]), 0.02)));
+  B('lowPony', null, falls(P2, 0.2, 12, 0.03, 0.004, 0.022), tie(band(P2.map((x, i) => x + [0, 0, 0.01][i]), 0.017)));
   const bun = (p, R) => join(...Array.from({ length: 9 }, (_, i) => { const t = i / 9, tilt = t * PI, n = 10; return lock(Array.from({ length: n }, (_2, k) => { const a = (k / (n - 1)) * 2 * PI * 0.98 + i, x = cos(a) * R * 0.82, y = sin(a) * R * 0.82 * cos(tilt), z = sin(a) * R * 0.82 * sin(tilt); return [p[0] + x, p[1] + y, p[2] + z]; }), R * 0.95, 0.5, { root: 0.8, tip: 0.5, steps: 16, sides: 5, u0: (i * 0.17) % 0.5 }); }));
-  B('halfUp', comb({ front: 0.21, back: 0.27, open: 80, behind: 0.7, vol: 0.008, wave: 0.004, waves: 1, jag: 0.16 }), sweep([-1, 1].flatMap((q) => range(8, (t) => [[q * mix(62, 6, t), mix(26, 44, t)], [180 - q * 5, 34], 0.002])), { wide: 0.034, tip: 0.4, off: 0.017, lift: 0.004 }), falls(skull(180, 34, 0.018), 0.17, 9, 0.028, 0.004, 0.02));
-  B('topKnot', gathered(72), bun([P3[0], P3[1] + 0.026, P3[2] + 0.01], 0.036));
-  B('bun', gathered(-8), bun(skull(180, -8, 0.022), 0.036));
+  B('topKnot', null, bun([P3[0], P3[1] + 0.026, P3[2] + 0.01], 0.036));
+  B('bun', null, bun(skull(180, -8, 0.022), 0.036));
   /** Three strands over and under one another. */
   const plait = (path, wide, turns = 7) => join(...[0, 1, 2].map((s) => lock(Array.from({ length: turns * 4 + 1 }, (_, i) => { const t = i / (turns * 4), k = t * (path.length - 1), j = min(path.length - 2, Math.floor(k)), p = path[j].map((x, q) => mix(x, path[j + 1][q], k - j)), a = t * turns * PI + (s * 2 * PI) / 3, w = wide * mix(1, 0.55, t); return [p[0] + sin(a) * w * 0.5, p[1], p[2] + sin(2 * a) * w * 0.28]; }), wide * 0.72, 0.7, { steps: turns * 6, tip: 0.3, root: 0.7, sides: 5 })));
-  B('braid', gathered(-16), plait([P2, [0, -0.03, 0.118], [0, -0.16, 0.112], [0, -0.3, 0.1]], 0.05, 9));
+  B('braid', null, plait([P2, [0, -0.03, 0.118], [0, -0.16, 0.112], [0, -0.3, 0.1]], 0.05, 9));
   /** Small ropes hanging from the scalp all around, for box braids and locs. */
   const ropes = (len, wide, rows, lift = 0.012) => { const list = []; rows.forEach(([up, n, a0], q) => { for (let i = 0; i < n; i++) { const a = mix(-a0, a0, n === 1 ? 0.5 : i / (n - 1)) + 180, s = skull(a, up, 0.004), o = skull(a, max(-4, up - 34), 0.012 + lift), d = skull(a, -10, 0.012 + lift * 1.3), L = len * r(0.84, 1.08); const path = up > 20 ? [s, o, d] : [s, d]; const e = path.at(-1); list.push(lock([...path, [e[0] * 1.02, e[1] - L * 0.5, e[2] * 1 + 0.004], [e[0] * 0.98, e[1] - L, e[2] * 0.96]], wide, 0.95, { root: 0.8, tip: 0.45, steps: 9, sides: 4, u0: ((i + q) * 0.13) % 0.5 })); } }); return join(...list); };
   B('boxBraids', ropes(0.27, 0.0145, [[68, 22, 128], [46, 30, 138], [22, 30, 118], [0, 22, 96]]));
@@ -168,6 +96,77 @@ export function hairs(dir) {
   B('curls', cloud(0.014, 0.004), calm(curls(125, 0.021, 0.02, -0.35), 0.5));
   B('afro', cloud(0.066, 0.007));
   B('curlyBob', cloud(0.02, 0.004), calm(curls(80, 0.025, 0.026, -0.1), 0.5), join(...Array.from({ length: 30 }, (_, i) => { const a = mix(75, 285, (i % 15) / 14), s = skull(a, i < 15 ? 8 : -8, 0.03), R = 0.013, L = r(0.1, 0.15); return lock(Array.from({ length: 13 }, (_2, k) => { const t = k / 12, b = t * 13 + i; return [s[0] * (1 + t * 0.18) + cos(b) * R, s[1] - t * L, s[2] * (1 + t * 0.1) + 0.004 + sin(b) * R]; }), 0.028, 0.6, { root: 0.8, tip: 0.35, steps: 22, sides: 5, u0: (i * 0.19) % 0.5 }); })));
+  // ---- Cuts laid from the drawn locks, which lie over one another more softly than anything combed here.
+  const locksOf = (file, ...list) => {
+    const o = vrm(dir, file), h = o.at.head, off = /male$|fumiriya/.test(file) && !/female/.test(file) ? HIS : [0, 0, 0], all = o.pieces.filter((p) => /^Hair\d/.test(p.mesh));
+    let wide = 1; for (const p of all) for (let k = 0; k < p.uv.length; k += 2) wide = max(wide, p.uv[k]);
+    return span(...list).map((k) => { const p = all.find((q) => q.k === k), n = p.v.length / 3; let a = 9, b = -9; for (let q = 0; q < n; q++) { a = min(a, p.uv[q * 2 + 1]); b = max(b, p.uv[q * 2 + 1]); }
+      return { v: Float64Array.from(p.v, (x, q) => x - h[q % 3] - off[q % 3]), n: Float64Array.from(p.n), uv: Float64Array.from(p.uv, (x, q) => (q % 2 ? x : x / wide)), f: [...p.f], u: Float64Array.from({ length: n }, (_, q) => (p.uv[q * 2 + 1] - a) / (b - a || 1)) }; });
+  };
+  const deg = 180 / PI, polar = (x, y, z) => { const d = [x - C[0], y - C[1], z - C[2]], R = hypot(...d); return [Math.atan2(d[0], -d[2]) * deg, Math.asin(d[1] / R) * deg, R]; };
+  const place = (a, e, R) => dirOf(a, e).map((x, i) => C[i] + x * R);
+  const along = (p, { from, to, lift = 0, off = 0.006, wide = 1 }) => {
+    const [A, B] = [dirOf(...from), dirOf(...to)], way = (u) => over(A, B, u, off * ss(0, 0.15, u) + lift * sin(PI * min(1, u * 0.85 + 0.1)));
+    const frame = (f, u) => { const m = f(u), t = unit(sub(f(min(1, u + 0.04)), f(max(0, u - 0.04)))), o = unit(sub(m, C)), side = unit(cross(t, o)); return [m, side, cross(side, t)]; };
+    return (x, u) => { const [m, s, o] = frame(p.mid, u), d = sub(x, m), a = d.reduce((q, y, i) => q + y * s[i], 0) * wide, b = d.reduce((q, y, i) => q + y * o[i], 0), [M, S2, O] = frame(way, u); return M.map((y, i) => y + S2[i] * a + O[i] * b * 0.8); };
+  };
+  /** Moves every point of every lock; `fn` is given the point, how far along its lock it is, and which lock. */
+  const bend = (list, fn, to) => list.map((p, i) => { const q = { ...p, v: Float64Array.from(p.v) }, go = to && along(p, to(i / max(1, list.length - 1), i)); for (let k = 0; k < p.u.length; k++) { const x = (go ?? fn)([p.v[k * 3], p.v[k * 3 + 1], p.v[k * 3 + 2]], p.u[k], i); for (let a = 0; a < 3; a++) q.v[k * 3 + a] = x[a]; } return smoothNormals(q); });
+  const tipOf = (p, end) => { const m = [0, 0, 0]; let c = 0; for (let k = 0; k < p.u.length; k++) if (end ? p.u[k] > 0.9 : p.u[k] < 0.1) { c++; for (let a = 0; a < 3; a++) m[a] += p.v[k * 3 + a]; } return polar(...m.map((x) => x / c)); };
+  /** Turns locks so that they start and end somewhere else on the head: around, up, and how far out. */
+  const aim = (list, to, ramp = 0.75) => {
+    const at = list.map((p, i) => { const A = tipOf(p, false), B = tipOf(p, true), t = to(i / max(1, list.length - 1), i, B); return { r: t.from ? [t.from[0] - A[0], t.from[1] - A[1]] : [0, 0], t: [t.to[0] - B[0], t.to[1] - B[1], t.out ?? 0] }; });
+    return bend(list, (x, u, i) => { const [a, e, R] = polar(...x), k = ss(0, 1, u) ** ramp, { r: q, t } = at[i]; const g = [a + mix(q[0], t[0], k), min(89, e + mix(q[1], t[1], k))]; return place(...g, mix(reach(dirOf(...g)) + 0.012, R + t[2] * k, ss(0, 0.35, u))); });
+  };
+  /** Lays locks along other ways over the head, from one place to another, each keeping its own shape. */
+  const tipsOf = (p) => { const G = Array.from({ length: 13 }, () => [0, 0, 0, 0]); for (let k = 0; k < p.u.length; k++) { const g = G[Math.round(p.u[k] * 12)]; g[3]++; for (let a = 0; a < 3; a++) g[a] += p.v[k * 3 + a]; } const full = G.map((g, i) => (g[3] ? [i / 12, g.slice(0, 3).map((x) => x / g[3])] : null)).filter(Boolean); return (u) => { let j = 0; while (j < full.length - 2 && full[j + 1][0] < u) j++; const [a, b] = [full[j], full[j + 1]], k = max(0, min(1, (u - a[0]) / (b[0] - a[0]))); return a[1].map((x, q) => mix(x, b[1][q], k)); }; };
+  const relay = (list, to) => bend(list.map((p) => ({ ...p, mid: tipsOf(p) })), null, to);
+  /** Everything below a height drawn together or let down longer. */
+  const drop = (list, from, k, { inward = 0, wave = 0, waves = 2, back = 0 } = {}) => bend(list, ([x, y, z], u, i) => {
+    const d = max(0, from - y), t = ss(0, 0.12, d), w = wave * ss(0, 0.06, d), ph = d * k * waves * 40 + i * 0.7;
+    return [x * (1 - inward * t) + w * sin(ph), y < from ? from - d * k : y, z * (1 - inward * t) + back * t + w * cos(ph) * 0.8];
+  });
+  /** Wide locks laid closer to the head. */
+  const close = (list, k, low = -90) => bend(list, (x) => { const [a, e, R] = polar(...x); if (e < low) return x; const base = reach(dirOf(a, e)) + 0.004; return R > base ? place(a, e, base + (R - base) * k) : x; });
+  /** Every lock ends in a soft point. */
+  const pointed = (list, from = 0.8) => list.map((p) => { const c = tipsOf(p), q = { ...p, v: Float64Array.from(p.v) }; for (let k = 0; k < p.u.length; k++) { const t = ss(from, 1, p.u[k]) * 0.8, m = c(p.u[k]); for (let a = 0; a < 3; a++) q.v[k * 3 + a] = mix(p.v[k * 3 + a], m[a], t); } return smoothNormals(q); });
+  /** Hair lies over the ears. */
+  const ears = (list) => bend(list, (x) => { const [a, e, R] = polar(...x), k = Math.exp(-(((abs(a) - 98) / 24) ** 2)) * ss(-52, -18, e) * ss(48, 20, e); return place(a, e, R + 0.011 * k); });
+  const lay = (id, list, k = 0.35) => (out.back[id] = [put(calm(join(...list.map(({ u, mid, ...p }) => p)), k))]), top = (id, list, k = 0.35) => (out.fringe[id] = [put(calm(join(...list.map(({ u, mid, ...p }) => p)), k))]);
+  const shino = () => ears(locksOf('sendagaya_shino', [12, 45])), gee = () => pointed(ears(locksOf('avatarsample_g', [0, 14], [25, 35]))), dee = () => ears(locksOf('avatarsample_d_0', [0, 23], [25, 30], [43, 45])), boy = () => locksOf('hairsample_male', [26, 113]).filter((p) => { const [a, e] = tipOf(p, true); return abs(a) > 66 || e < -8; });
+  // Long hair falls behind the shoulders, or in front of them, not through them.
+  const clear = (list) => bend(list, ([x, y, z], u, i) => { const k = ss(-0.02, -0.14, y); return [x * (1 - 0.16 * k), y, abs(tipOf(list[i], true)[0]) > 78 ? mix(z, max(z, 0.085), k) : mix(z, min(z, -0.075), k * 0.8)]; });
+  lay('long', clear(shino())); lay('layers', clear(drop(gee(), 0.02, 1.75)), 0.55); lay('lob', drop(gee(), 0.02, 0.92, { inward: 0.1 }), 0.55);
+  lay('waves', clear(drop(gee(), 0.05, 1.45, { wave: 0.009, waves: 1.5 })), 0.5); lay('wavyBob', drop(gee(), 0.05, 0.62, { wave: 0.007, waves: 1.8, inward: 0.06 }), 0.5);
+  lay('bob', dee(), 0.5); lay('frenchBob', drop(dee(), 0.05, 0.76, { inward: 0.05 }), 0.5);
+  lay('classic', close(boy(), 0.4)); lay('crew', close(boy(), 0.12), 0.6); lay('pixie', drop(close(boy(), 0.62), 0.04, 1.15)); lay('flow', drop(close(boy(), 0.85), 0.07, 1.5, { inward: -0.04 }));
+  lay('tucked', bend(shino(), ([x, y, z]) => { const d = max(0, 0.12 - y), k = ss(0, 0.13, d) * ss(0.03, -0.09, z); return [x * (1 + k * 0.06), y < 0.02 ? 0.02 - (0.02 - y) * 0.62 : y, z + k * 0.058]; }));
+  {
+    // Half of it tied back over the rest.
+    const back = clear(shino().filter((_, i) => i > 6)), over2 = relay([...locksOf('avatarsample_g', [0, 10]), ...locksOf('avatarsample_g', [0, 10])], (t, i) => { const s = i % 2 ? 1 : -1, q = Math.floor(i / 2) / 10; return { from: [s * mix(68, 4, q), mix(24, 62, q)], to: [180 - s * mix(6, 1, q), 26], lift: 0.004, off: 0.014, wide: 0.75 }; });
+    out.back.halfUp = [put(calm(join(...back.map(({ u, mid, ...p }) => p), ...over2.map(({ u, mid, ...p }) => p)), 0.45)), put(falls(skull(180, 26, 0.02), 0.19, 9, 0.026, 0.004, 0.012))];
+  }
+  // Tied back: locks drawn from the hairline all around to where they are held.
+  const pulled = (up2, n = 30) => {
+    const src = locksOf('avatarsample_g', [0, 10]), one = (k, shift, off, wide) => relay(Array.from({ length: k }, (_, i) => src[(i * 4) % 11]), (t, i) => {
+      const a = -180 + ((i + shift) / k) * 360, f = abs(a), line = f < 58 ? 38 : f < 92 ? mix(38, 19, ss(58, 92, f)) : f < 122 ? mix(21, -4, ss(92, 122, f)) : mix(-4, -27, ss(122, 158, f));
+      return { from: [a, line + (i % 3) * 1.5], to: [180 + sin((a / 180) * PI) * 3, up2 + cos((a / 180) * PI) * 3], off, lift: 0.002, wide };
+    });
+    const wisps = [-1, 1].flatMap((q) => [[66, 24, 0.085, 0.009], [73, 15, 0.06, 0.007]].map(([a, e, L, w]) => { const g = skull(q * a, e, 0.005); return lock([g, [g[0] * 1.05, g[1] - L * 0.35, g[2] - 0.004], [g[0] * 1.03, g[1] - L * 0.75, g[2]], [g[0] * 0.96, g[1] - L, g[2] + 0.002]], w, 0.3, { root: 0.15, tip: 0.05, steps: 9, sides: 4 }); }));
+    return calm(join(...[...one(n, 0, 0.007, 0.95), ...one(n - 4, 0.5, 0.011, 0.8)].map(({ u, mid, ...p }) => p), ...wisps), 0.45);
+  };
+  for (const [id, h] of [['ponytail', 34], ['lowPony', -16], ['topKnot', 72], ['bun', -8], ['braid', -16]]) out.back[id][0] = put(pulled(h));
+  const bangs = () => pointed([...locksOf('sendagaya_shino', [0, 11]), ...locksOf('avatarsample_g', [15, 24])], 0.6), teen = () => locksOf('hairsample_male', [0, 22]);
+  const parted = (lo, k) => aim(bangs(), (t, i, B) => { const s = B[0] < 0 ? -1 : 1, q = min(1, abs(B[0]) / 60); return { from: [s * 3, mix(84, 62, q)], to: [s * mix(60, 84, q), mix(lo + 18, lo, q)], out: 0.003 + (1 - q) * 0.008 }; });
+  top('curtain', parted(-12)); top('longCurtain', parted(-34));
+  const swept = (s) => aim(bangs(), (t, i, B) => { const q = max(0, min(1, (s * B[0] + 60) / 130)); return { from: [s * mix(8, 30, q), mix(88, 58, q)], to: [-s * mix(86, 26, q), mix(-22, 24, q ** 0.7) + (i % 3) * 3], out: 0.002 + q * 0.012 }; });
+  top('side', swept(1)); top('sideLeft', swept(-1));
+  const up = (list, d, k = 1) => aim(list, (t, i, B) => ({ to: [B[0] * k, max(B[1] + d, B[1] < 0 ? B[1] * 0.4 + d : 0)] }));
+  top('wispy', up(locksOf('hairsample_female', [6, 13]), 5)); top('soft', up(locksOf('avatarsample_f', [22, 41]), 6)); top('crop', close(up(teen().filter((_, i) => ![6, 7, 9].includes(i)), 17, 0.86), 0.55));
+  // Brushed up and back from the forehead, or over to one side.
+  top('quiff', relay([...teen(), ...teen()], (t, i) => { const n = i % 23, r2 = i > 22, x = (n / 22) * 2 - 1, y = Math.asin(max(-1, min(1, x))) / 1.5708; return { from: [y * (r2 ? 40 : 52), (r2 ? 54 : 42) - abs(y) * 4], to: [y * 70 + (y < 0 ? -1 : 1) * 62, (r2 ? 52 : 74) - abs(y) * 14], lift: (r2 ? 0.014 : 0.024) * (1 - 0.6 * y * y), wide: 1.25 }; }));
+  top('slick', relay([...teen(), ...teen()], (t, i) => { const n = i % 23, r2 = i > 22, y = (n / 22) * 2 - 1; return { from: [y * 66, (r2 ? 56 : 43) - abs(y) * 14], to: [180 - y * 40, r2 ? 38 : 58], lift: 0.005, wide: 1.3 }; }));
+  top('combed', relay([...teen(), ...teen()], (t, i) => { const n = i % 23, r2 = i > 22, y = n / 22; return r2 ? { from: [34, mix(84, 48, y)], to: [mix(104, 72, y), mix(24, 20, y)], lift: 0.002, wide: 0.8 } : { from: [30, mix(86, 42, y)], to: [mix(-112, -62, y), mix(22, 26, y)], lift: mix(0.004, 0.012, y), wide: 0.95 }; }));
   out.back.buzz = [];
   return out;
 }

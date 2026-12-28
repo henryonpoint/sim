@@ -58,7 +58,7 @@ export const SHAPES: { id: Shape; name: string; low: string; high: string }[] = 
   { id: 'cheeks', name: 'Cheeks', low: 'Slimmer', high: 'Fuller' }, { id: 'jaw', name: 'Jaw', low: 'Softer', high: 'Stronger' }, { id: 'chin', name: 'Chin', low: 'Shorter', high: 'Longer' },
 ];
 
-export const SKINS = ['#fbe6d8', '#f6d7c3', '#eec4a6', '#e0ab86', '#cb9069', '#ad7350', '#8d5a3d', '#6c422d', '#4e2f22'];
+export const SKINS = ['#f5d3be', '#f0c7ab', '#e9b996', '#e0ab86', '#cb9069', '#ad7350', '#8d5a3d', '#6c422d', '#4e2f22'];
 export const HAIRS = ['#1d1b22', '#33252a', '#523528', '#7a4c31', '#a56e42', '#c99a5c', '#e9cd93', '#f3e9d6', '#8f3a2a', '#c8603a', '#b9bcc6', '#e59ab4', '#a98bd0', '#6b87c9', '#5fb2ad'];
 export const EYES = ['#7b4a2a', '#4a3226', '#a8742c', '#4d8a4a', '#2f8f86', '#3f7fc4', '#6fa3d8', '#7a6bc2', '#7c8794'];
 export const LIPS = ['#d98a80', '#cf6f70', '#c0525c', '#a8434c', '#8f4a44', '#e39a9a'];
@@ -77,7 +77,7 @@ const bright = (hex: string): number => [1, 3, 5].reduce((s, i, q) => s + parseI
 export function dyes(look: Look): Record<Dye, string> {
   const c = look.colors, hair = c.hair ?? HAIRS[1]!, top = c.top ?? '#ffffff', bottom = c.bottom ?? '#3d424d', skin = c.skin ?? SKINS[1]!;
   return {
-    skin, hair, tips: c.tips ?? hair, brows: c.brows ?? (bright(hair) > 0.45 ? shade(hair, 0.62) : shade(hair, 0.85)), eyes: c.eyes ?? EYES[0]!, lips: c.lips ?? LIPS[0]!,
+    skin, hair, tips: c.tips ?? hair, brows: c.brows ?? (bright(hair) > 0.6 ? shade(hair, 0.5) : bright(hair) > 0.35 ? shade(hair, 0.56) : shade(hair, look.kind === 'his' ? 0.62 : 0.8)), eyes: c.eyes ?? EYES[0]!, lips: c.lips ?? LIPS[0]!,
     top, top2: c.top2 ?? top, bottom, bottom2: c.bottom2 ?? shade(bottom, 0.7), shoes: c.shoes ?? '#ffffff', shoes2: c.shoes2 ?? '#ffffff',
     glasses: c.glasses ?? '#23252d', hat: c.hat ?? '#3d424d', hat2: c.hat2 ?? c.hat ?? '#3d424d',
   };
@@ -87,7 +87,7 @@ type Rnd = () => number;
 const pick = <T>(a: readonly T[], rnd: Rnd): T => a[Math.min(a.length - 1, Math.floor(rnd() * a.length))]!;
 /** Clothes that go together. */
 export function outfit(kind: Kind, rnd: Rnd): Pick<Look, 'top' | 'bottom' | 'shoes' | 'prints'> & { colors: Look['colors'] } {
-  const neutral = ['#ffffff', '#f3eadb', '#d9cdb8', '#a9adb5', '#3d424d', '#23252d', '#2f4a80'], lively = ['#c4483f', '#e27b58', '#f0b45a', '#a9bd7a', '#5f8a5c', '#33594c', '#7cc0b8', '#8fbfe0', '#4f86c6', '#b9a3dc', '#f3b9c6', '#dd7396', '#8d3350'];
+  const neutral = ['#ffffff', '#f3eadb', '#d9cdb8', '#a9adb5', '#3d424d', '#23252d', '#2f4a80'], lively = kind === 'his' ? ['#c4483f', '#b5623c', '#d79a3f', '#7f9458', '#4c7350', '#33594c', '#3f8a86', '#8fbfe0', '#4f86c6', '#2f4a80', '#6a3440'] : ['#c4483f', '#e27b58', '#f0b45a', '#a9bd7a', '#5f8a5c', '#33594c', '#7cc0b8', '#8fbfe0', '#4f86c6', '#b9a3dc', '#f3b9c6', '#dd7396', '#8d3350'];
   const top = pick(open(TOPS, kind), rnd), denim = rnd() < 0.55, calm = rnd() < 0.45;
   let bottom = pick(open(BOTTOMS, kind), rnd).id;
   // Sweatpants with a blouse, or leggings under a polo, look like a mistake.
@@ -95,7 +95,7 @@ export function outfit(kind: Kind, rnd: Rnd): Pick<Look, 'top' | 'bottom' | 'sho
   if (kind === 'his' && bottom === 'leggings') bottom = 'jeans';
   const a = pick(calm ? neutral : lively, rnd), b = pick(calm ? lively : neutral, rnd), low = denim ? pick(['#4f6fa0', '#34507e', '#8fb0d0', '#2c3448'], rnd) : pick(['#23252d', '#3d424d', '#d9cdb8', '#8a6a4c', '#f3eadb', '#5f6f58', '#2f4a80'], rnd);
   const over = ['zipHoodie', 'cardigan', 'jacket', 'vest', 'raglan'].includes(top.id);
-  const print: Print = over ? 'plain' : pick<Print>(top.dress ? ['plain', 'plain', 'flowers', 'dots', 'stripes', 'plaid'] : ['plain', 'plain', 'plain', 'stripes', 'heart', 'star', 'plaid', 'block', 'knit', 'dots', 'tie-dye'], rnd);
+  const print: Print = over ? 'plain' : pick<Print>(top.dress ? ['plain', 'plain', 'flowers', 'dots', 'stripes', 'plaid'] : kind === 'his' ? ['plain', 'plain', 'plain', 'plain', 'stripes', 'plaid', 'block', 'knit', 'camo', 'star'] : ['plain', 'plain', 'plain', 'stripes', 'heart', 'star', 'plaid', 'block', 'knit', 'dots', 'tie-dye'], rnd);
   const jeans = denim && ['jeans', 'cropped', 'shorts', 'skirt'].includes(bottom);
   return { top: top.id, bottom, shoes: pick(['sneakers', 'sneakers', 'highTops', 'boots', 'loafers'], rnd), prints: { top: print, bottom: jeans ? 'denim' : bottom === 'pleats' && rnd() < 0.5 ? 'plaid' : 'plain' },
     colors: { top: a, top2: a === b ? '#ffffff' : b, bottom: low, bottom2: jeans ? '#6b4a32' : undefined, shoes: pick(['#ffffff', '#ffffff', '#23252d', '#c4483f', '#8a6a4c', '#4f86c6', '#f3eadb'], rnd), shoes2: '#ffffff' } };
@@ -104,10 +104,10 @@ export function outfit(kind: Kind, rnd: Rnd): Pick<Look, 'top' | 'bottom' | 'sho
 export function anyone(rnd: Rnd, kind: Kind = rnd() < 0.5 ? 'her' : 'his'): Look {
   const skin = pick(SKINS, rnd), deep = SKINS.indexOf(skin) > 4, wear = outfit(kind, rnd), at = (n: number) => Math.round((rnd() * 2 - 1) * n * 100) / 100;
   const textured = deep && rnd() < 0.7;
-  const back = textured ? pick(kind === 'her' ? ['afro', 'curlyBob', 'boxBraids', 'curls', 'bun', 'locs', 'braid'] : ['curls', 'buzz', 'locs', 'afro', 'curls'], rnd) : pick(kind === 'her' ? ['long', 'layers', 'layers', 'waves', 'waves', 'lob', 'lob', 'frenchBob', 'bob', 'wavyBob', 'tucked', 'halfUp', 'ponytail', 'ponytail', 'lowPony', 'bun', 'topKnot', 'braid', 'pixie', 'curlyBob'] : ['crew', 'crew', 'classic', 'classic', 'classic', 'buzz', 'flow', 'curls'], rnd);
+  const back = textured ? pick(kind === 'her' ? ['afro', 'curlyBob', 'boxBraids', 'curls', 'bun', 'locs', 'braid'] : ['curls', 'buzz', 'locs', 'afro', 'curls'], rnd) : pick(kind === 'her' ? ['long', 'layers', 'layers', 'waves', 'waves', 'lob', 'lob', 'frenchBob', 'bob', 'wavyBob', 'tucked', 'halfUp', 'ponytail', 'ponytail', 'lowPony', 'bun', 'topKnot', 'braid', 'pixie', 'curlyBob'] : ['crew', 'classic', 'classic', 'classic', 'flow', 'flow', 'flow', 'curls'], rnd);
   const smooth = !['afro', 'curls', 'boxBraids', 'locs', 'buzz', 'curlyBob'].includes(back);
-  const fringe = !smooth || (rnd() < 0.5 && kind === 'her' && !['frenchBob', 'pixie'].includes(back)) ? null : pick(kind === 'her' ? back === 'pixie' ? ['side', 'sideLeft', 'crop'] : ['curtain', 'curtain', 'longCurtain', 'side', 'sideLeft', 'wispy', 'soft', 'blunt'] : back === 'flow' ? ['curtain', 'slick'] : ['quiff', 'combed', 'crop', 'slick', 'crop', 'side'], rnd);
-  const hair = pick(deep ? HAIRS.slice(0, 4) : rnd() < 0.04 ? HAIRS.slice(10) : rnd() < 0.8 ? HAIRS.slice(0, 7) : [HAIRS[8]!, HAIRS[9]!, HAIRS[7]!], rnd);
+  const fringe = !smooth || (rnd() < 0.2 && kind === 'her' && !['frenchBob', 'pixie'].includes(back)) ? null : pick(kind === 'her' ? back === 'pixie' ? ['side', 'sideLeft', 'crop'] : ['curtain', 'side', 'sideLeft', 'wispy', 'wispy', 'soft', 'soft', 'blunt', 'blunt'] : back === 'flow' ? ['soft', 'soft', 'crop', 'side'] : ['quiff', 'combed', 'crop', 'crop', 'soft', 'side', 'sideLeft'], rnd);
+  const hair = pick(deep ? HAIRS.slice(0, 4) : rnd() < 0.04 ? HAIRS.slice(10) : rnd() < 0.86 ? [...HAIRS.slice(0, 6), ...HAIRS.slice(0, 4), ...(kind === 'her' ? HAIRS.slice(4, 7) : [])] : [HAIRS[8]!, HAIRS[9]!, HAIRS[7]!], rnd);
   return {
     kind, face: pick(FACES[kind], rnd).id, fringe, back, top: wear.top, bottom: wear.bottom, shoes: wear.shoes, prints: wear.prints, socks: rnd() < 0.7,
     shape: { eyes: at(0.5), jaw: at(0.7), chin: at(0.5), nose: at(0.6), mouth: at(0.5), cheeks: at(0.6), eyeTilt: at(0.6), brow: at(0.5) },

@@ -69,12 +69,13 @@ function molded(p: P3, eye: P3, s: NonNullable<Look['shape']>): void {
   p[2] -= nose * 0.0042; p[0] += x * nose * 0.22;
   const mouth = bump(hypot(x / 0.034, (y - eye[1] + 0.056) / 0.018)) * front;
   p[0] += x * mouth * (s.mouth ?? 0) * 0.24;
-  const low = ss(eye[1] - 0.02, eye[1] - 0.085, y) * front;
+  const low = ss(eye[1] - 0.02, eye[1] - 0.085, y) * ss(eye[1] - 0.17, eye[1] - 0.115, y) * front;
   p[1] -= low * (s.chin ?? 0) * 0.0065;
   p[0] += x * bump(abs(y - eye[1] + 0.066) / 0.034) * front * (s.jaw ?? 0) * 0.13;
   p[0] += x * bump(abs(y - eye[1] + 0.036) / 0.034) * front * (s.cheeks ?? 0) * 0.075;
 }
 
+const SWEET = { eyes: -0.12, eyeSet: -0.55, chin: -1.1, jaw: 0.35, cheeks: 0.45, mouth: 0.1, eyeTilt: -0.1 }, STRONG = { eyes: -0.55, eyeSet: -0.4, chin: 0.45, jaw: 0.8, cheeks: 0.35, mouth: 0.2, eyeTilt: 0, nose: 0.3 };
 /** Everything of someone as one mesh. `far` is the simple figure, for the crowd's shader. */
 export function figureOf(look: Look, far: true): InstancedBufferGeometry;
 export function figureOf(look: Look, far: false): BufferGeometry;
@@ -114,7 +115,9 @@ export function figureOf(look: Look, far: boolean): BufferGeometry {
 
   // Under a shirt the waist of trousers and skirts lies close, so the shirt hangs over it.
   const under = bottom && top.low < bottom.high - 0.03 ? shape(bottom) : null, middle = K.at.hips!;
-  const n = from.length, build = look.build ?? 0, molds = { ...look.shape, eyes: (look.shape?.eyes ?? 0) - 0.4 };
+  const throat = shape(far ? K.skin.far : K.skin.near), n = from.length, build = look.build ?? 0, molds = { ...look.shape } as NonNullable<Look['shape']>;
+  // Short and round makes a face sweet; a long chin and a square jaw make it strong.
+  for (const [k, x] of Object.entries(look.kind === 'her' ? SWEET : STRONG)) molds[k as keyof typeof STRONG] = (molds[k as keyof typeof STRONG] ?? 0) + x;
   const [pos, nor, uv, joint, weight, who, moves] = [new Float32Array(n * 3), new Int8Array(n * 4), new Uint16Array(n * 2), new Uint8Array(n * 4), new Uint8Array(n * 4), new Uint8Array(n * 4), new Int8Array(n * 12)];
   const [H, T] = [J('head'), J('tail')], axis = d.joints.map((j) => K.at[j]!), wide = d.joints.map((j) => (/arm|fore|thigh|shin/.test(j) ? 0.12 : /hips|torso|chest|hem/.test(j) ? 0.075 : 0) * build);
   from.forEach(({ s, i, to }, o) => {
@@ -126,13 +129,16 @@ export function figureOf(look: Look, far: boolean): BufferGeometry {
     for (let q = 0; q < 4; q++) { joint[o * 4 + q] = v.getUint8(a + 16 + q); weight[o * 4 + q] = v.getUint8(a + 20 + q); who[o * 4 + q] = v.getUint8(a + 24 + q); }
     if (to >= 2) {
       // Under a hat the hair lies flat.
-      if (to === 2 && dome) { const c: P3 = [0, 0.086, -0.014], q: P3 = [p[0], p[1] - c[1], p[2] - c[2]], l = hypot(q[0] / 0.117, q[1] / 0.129, q[2] / 0.127), k = ss(0.085, 0.125, p[1] - p[2] * 0.12); if (l > 1) for (let e = 0; e < 3; e++) p[e] = c[e]! + q[e]! * (1 + (1 / l - 1) * k); }
+      if (to === 2 && dome) { const c: P3 = [0, 0.086, -0.015], q: P3 = [p[0], p[1] - c[1], p[2] - c[2]], l = hypot(q[0] / 0.105, q[1] / 0.111, q[2] / 0.11), k = ss(0.085, 0.125, p[1] - p[2] * 0.12); if (l > 1) for (let e = 0; e < 3; e++) p[e] = c[e]! + q[e]! * (1 + (1 / l - 1) * k); }
+      // A hat has room for a head and its hair.
+      if (dome && s === shape(hat!)) { p[0] *= 1.07; p[1] = 0.06 + (p[1] - 0.06) * 1.09; p[2] = (p[2] + 0.01) * 1.07 - 0.008; }
       for (let q = 0; q < 3; q++) p[q] += head[q]! + (q ? his[q]! : 0);
       // Long hair hangs from the head but lies on the back.
       const low = to === 2 ? ss(0.0, -0.13, p[1] - head[1]) * 0.85 : 0;
       joint[o * 4] = H; joint[o * 4 + 1] = T; weight[o * 4 + 1] = Math.round(low * 255); weight[o * 4] = 255 - weight[o * 4 + 1]!;
     }
-    if (to === 1 && molds) { const q: P3 = [p[0], p[1] - head[1], p[2] - head[2]]; molded(q, eye, molds); p[0] = q[0]; p[1] = q[1] + head[1]; p[2] = q[2] + head[2]; }
+    // The throat follows the jaw, so that no gap opens under it.
+    if (to === 1 || (s === throat && p[1] > head[1] - 0.09 && abs(p[0]) < 0.09)) { const q: P3 = [p[0], p[1] - head[1], p[2] - head[2]]; molded(q, eye, molds); p[0] = q[0]; p[1] = q[1] + head[1]; p[2] = q[2] + head[2]; }
     if (to === 0 && build) {
       const add3: P3 = [0, 0, 0];
       for (let c = 0; c < 4; c++) { const w = weight[o * 4 + c]! / 255, j = joint[o * 4 + c]!, k = wide[j]! * w; if (!k) continue; const arm = /arm|fore/.test(d.joints[j]!); if (arm) add3[1] += (p[1] - axis[j]![1]) * k; else add3[0] += (p[0] - axis[j]![0]) * k; add3[2] += (p[2] - axis[j]![2]) * k; }
@@ -156,6 +162,7 @@ export function figureOf(look: Look, far: boolean): BufferGeometry {
 
 /** The colors of someone, in the order the shapes ask for them; see SLOT in tools/people/anime/bodies.mjs. */
 const ORDER: (Dye | string)[] = ['skin', 'hair', 'tips', 'brows', 'eyes', 'lips', 'top', 'top2', 'bottom', 'bottom2', 'shoes', 'shoes2', 'glasses', 'hat2', '#ffffff', '#33211f'];
+const BROW = ORDER.indexOf('brows');
 /** One more place, for what is measured rather than colored. */
 export const COLORS = ORDER.length + 1;
 export function writePalette(to: DataTexture, row: number, look: Look): void {
@@ -209,18 +216,21 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, mood:
       // Lashes, brows and the lines around the eyes: thin drawings that lie a hair in front of the face.
       // They are brushed in grays: dark where the brush was full, a warm shade of the skin where it ran dry.
       Discard(tex.w.lessThan(0.42));
-      const dry = vB.mul(vec3(0.84, 0.62, 0.56));
-      const stroke = mix(vA.xyz, dry, smoothstep(0.1, 0.95, tex.x).mul(0.85));
+      const dry = vB.mul(vec3(0.64, 0.54, 0.5));
+      // Brows are drawn fuller than the lines around the eyes.
+      const brow = step(vWho.y.sub(BROW).abs(), 0.4);
+      const stroke = mix(vA.xyz, dry, smoothstep(0.1, 0.95, tex.x).mul(mix(0.85, 0.35, brow)));
       c.assign(mix(mix(dry, vB, 0.6), stroke, smoothstep(0.42, 0.9, tex.w)));
       c.assign(vA.xyz.dot(vec3(1)).greaterThan(2.9).select(vec3(1), c));
     }).ElseIf(kind.equal(4), () => {
       Discard(tex.w.lessThan(0.45));
       // Dark above, glowing below, in whatever color was chosen.
-      const glow = vA.xyz.div(vA.xyz.x.max(vA.xyz.y).max(vA.xyz.z).max(0.2)).mul(vA.xyz.dot(vec3(0.33)).mul(0.5).add(0.72));
+      const glow = vA.xyz.div(vA.xyz.x.max(vA.xyz.y).max(vA.xyz.z).max(0.2)).mul(vA.xyz.dot(vec3(0.33)).mul(0.5).add(0.6));
       c.assign(mix(mix(vec3(0.62, 0.55, 0.68), vA.xyz, 0.45), glow, tex.y).mul(tex.x).add(vec3(0.03, 0.02, 0.03)));
     }).ElseIf(kind.equal(8), () => {
-      Discard(tex.w.lessThan(0.45));
-      c.assign(vA.xyz.mul(tex.x.mul(0.85).add(0.06)));
+      // The hairline: hair grows out of the skin, it does not begin at an edge.
+      Discard(tex.w.lessThan(0.16));
+      c.assign(mix(vB.mul(0.95), vA.xyz.mul(tex.x.mul(0.5).add(0.42)), smoothstep(0.14, 0.66, tex.w)));
     }).ElseIf(kind.equal(1), () => {
       // Skin blushes where it was drawn in shade, and goes a little lighter at the edge.
       const deep = smoothstep(0.62, 0.3, vA.xyz.dot(vec3(0.3, 0.59, 0.11))).toVar();
@@ -268,6 +278,20 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, mood:
         .ElseIf(print.equal(11), () => { const q = vec2(r.x.abs(), r.y.sub(0.045)).mul(19).toVar(); const e = q.x.mul(q.x).add(q.y.sub(q.x.pow(0.67).mul(0.75)).pow(2)); k.assign(smoothstep(1.06, 0.94, e).mul(front).mul(step(arm, 0.4))); })
         .ElseIf(print.equal(12), () => { const q = vec2(r.x, r.y.sub(0.05)), A = t.atan(q.x, q.y), s = float(1.2566), x = A.div(s).add(0.5), h = fract(x).sub(0.5).abs().mul(2), R = mix(0.055, 0.024, h); k.assign(smoothstep(R.add(0.0016), R.sub(0.0016), length(q)).mul(front).mul(step(arm, 0.4))); })
         .ElseIf(print.equal(13), () => { k.assign(smoothstep(-0.001, 0.001, r.y.sub(0.0)).oneMinus().mul(step(arm, 0.5))); });
+      // A few drawn folds on cloth that came without: from under the arms, across the waist, and in the bend of the elbows.
+      If(tex.w.lessThan(0.75), () => {
+        const limb = step(0.5, arm), lean = r.x.sign().mul(0.011).add(r.z.sign().mul(0.007));
+        const at = mix(vec2(r.x.abs(), r.y.add(lean)), vec2(r.x.abs().add(lean.mul(0.4)), r.z), limb).toVar(), ink = float(0).toVar();
+        const stroke = (x0: number, y0: number, x1: number, y1: number, wide: number, bow: number) => {
+          const d = vec2(x1 - x0, y1 - y0), n = Math.hypot(x1 - x0, y1 - y0), q = at.sub(vec2(x0, y0)), u = q.dot(d).div(n * n), v2 = u.clamp(0, 1), off = q.x.mul(y1 - y0).sub(q.y.mul(x1 - x0)).div(n).sub(v2.mul(v2.oneMinus()).mul(bow));
+          const w = v2.oneMinus().pow(0.7).mul(smoothstep(0, 0.12, v2)).mul(wide).max(1e-4);
+          return smoothstep(1, 0.25, off.abs().div(w)).mul(step(0, u)).mul(step(u, 1));
+        };
+        const body: [number, number, number, number, number, number][] = [[0.125, 0.075, 0.045, 0.045, 0.0075, 0.03], [0.122, 0.045, 0.07, -0.005, 0.006, 0.02], [0.115, -0.085, 0.04, -0.118, 0.0075, -0.04], [0.118, -0.115, 0.02, -0.16, 0.009, -0.05], [0.12, -0.165, 0.06, -0.2, 0.006, 0.03]];
+        const sleeve: [number, number, number, number, number, number][] = [[0.36 - 0.035, -0.045, 0.36 - 0.02, 0.03, 0.007, 0.05], [0.36, -0.05, 0.36 + 0.004, 0.035, 0.008, -0.03], [0.36 + 0.03, -0.045, 0.36 + 0.02, 0.02, 0.006, -0.05]];
+        If(limb.lessThan(0.5), () => { for (const x of body) ink.assign(ink.max(stroke(...x))); }).Else(() => { for (const x of sleeve) ink.assign(ink.max(stroke(...x))); });
+        lum.mulAssign(ink.mul(calm(90)).mul(0.1).oneMinus());
+      });
       c.assign(mix(a, b, k).mul(tex.xyz).mul(lum));
       // Folds of dark cloth would be lost without a little light on them.
       const dark = c.dot(vec3(0.3, 0.59, 0.11));
