@@ -1,7 +1,8 @@
-import { Bone, type BufferGeometry, Group, Matrix4, MeshLambertNodeMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3 } from 'three/webgpu';
+import { Bone, type BufferGeometry, Group, Matrix4, type MeshBasicNodeMaterial, type MeshLambertNodeMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3 } from 'three/webgpu';
 import { drop, PEOPLE_LAYER } from '../engine/engine';
 import t, { type N } from '../engine/tsl';
-import { cellOf, COLORS, doc, figureOf, lookUp, paintOf, table, writePalette, type Look } from './figure';
+import { cellOf, COLORS, doc, figureOf, inked, lookUp, paintOf, table, writePalette, type Look } from './figure';
+import { DrawnMaterial, inkLine } from './ink';
 import { MANNERS, mannerOf, stepAt, type Manner } from './manners';
 export { loadPeople, type Look } from './figure';
 
@@ -26,18 +27,18 @@ type Pose = Record<string, number>;
 
 /** Up to this many full bodies at once have their colors in one table. */
 const ROWS = 48;
-let shared: MeshLambertNodeMaterial | null = null;
+let shared: [MeshLambertNodeMaterial, MeshBasicNodeMaterial] | null = null;
 let palette: ReturnType<typeof table> | null = null;
 const taken = new Set<number>();
-function paint(): MeshLambertNodeMaterial {
+function paint(): [MeshLambertNodeMaterial, MeshBasicNodeMaterial] {
   if (shared) return shared;
   palette ??= table(COLORS, ROWS);
   const own = (pick: (b: Body) => number): N => t.uniform(0).onObjectUpdate(({ object }: { object: { userData: { body?: Body } } }) => (object.userData.body ? pick(object.userData.body) : 0));
   const [row, face, mood] = [own((b) => b.row), own((b) => b.cell), own((b) => b.mood)];
-  const m = new MeshLambertNodeMaterial();
+  const m = new DrawnMaterial();
   const vertex = paintOf(m, lookUp(palette, t.int(row.add(0.5))), () => face, () => mood);
   m.positionNode = t.Fn(() => { vertex(); return t.positionLocal; })();
-  return (shared = m);
+  return (shared = [m, inkLine(vertex, inked.get(m)!, () => t.attribute('who', 'vec4').z.mul(255).sub(20).abs().lessThan(0.5).select(t.float(0.7), t.float(1)), () => { const k = t.attribute('who', 'vec4').z.mul(255); return k.greaterThan(19.5).and(k.sub(22).abs().greaterThan(0.5)).select(t.float(0.0055), t.float(0)); })]);
 }
 
 /**
@@ -121,7 +122,7 @@ export class Body {
     this.thigh = at('thigh0').distanceTo(at('shin0'));
     this.shin = at('shin0').distanceTo(at('foot0'));
     this.eyes = at('eyes').y * (look.tall ?? 1);
-    const material = paint();
+    const [material, ink] = paint();
     let row = 0;
     while (taken.has(row) && row < ROWS - 1) row++;
     taken.add((this.row = row));
@@ -132,7 +133,12 @@ export class Body {
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
     this.mesh.layers.set(PEOPLE_LAYER);
-    this.group.add(this.mesh, this.bones.hips!);
+    const line = new SkinnedMesh(this.mesh.geometry, ink);
+    line.bind(this.mesh.skeleton, new Matrix4());
+    line.userData.body = this;
+    line.frustumCulled = false;
+    line.layers.set(PEOPLE_LAYER);
+    this.group.add(this.mesh, line, this.bones.hips!);
     this.group.scale.setScalar(look.tall ?? 1);
   }
 
@@ -193,7 +199,7 @@ export class Body {
       const [a, b, c] = [-sin(p) * s, -sin(p - 0.5) * s, -sin(p - 1) * s];
       want[`arm${i}`] = (a * mix(0.42 * M.arms, 0.8, run) - 0.02) * k + idle * (0.03 + breathe * 0.01 + drift * 0.04 * s);
       want[`fore${i}`] = mix(0.24 + breathe * 0.015 + max(0, side * s) * 0.1, mix(0.34 + b * 0.22 * M.arms, 1.55 + b * 0.18, run), k);
-      want[`out${i}`] = 0.2 + this.wide + run * 0.1 + abs(sin(p)) * 0.03 * k + free * 0.03;
+      want[`out${i}`] = 0.13 + this.wide + run * 0.1 + abs(sin(p)) * 0.03 * k + free * 0.03;
       want[`roll${i}`] = 0.25 + run * 0.15;
       want[`hand${i}`] = 0.08 + c * 0.16 * k + drift * 0.05;
       want[`up${i}`] = breathe * 0.012 + a * 0.05 * k;
@@ -212,7 +218,7 @@ export class Body {
     if (act === 'lie') Object.assign(want, { x: 0, roll: 0, torso: 0, chest: 0, look: 0, nod: 0.1, arm0: 0.12, arm1: 0.12, fore0: 0.75, fore1: 0.75, roll0: 0.8, roll1: 0.8, thigh0: 0.05, thigh1: 0.05, shin0: -0.08, shin1: -0.08, foot0: -0.4, foot1: -0.4 });
     if (act === 'reach') Object.assign(want, { arm1: 1.15, fore1: 0.4, torso: -0.12, hand1: 0 });
     if (act === 'wash') Object.assign(want, { arm0: 0.75 + sin(time * 9) * 0.08, arm1: 0.75 - sin(time * 9) * 0.08, fore0: 1, fore1: 1, roll0: 0.7, roll1: 0.7, torso: -0.2, nod: -0.25 });
-    if (act === 'eat') { const e = max(0, sin(time * 2.6)); Object.assign(want, { arm1: 0.65 + e * 0.6, fore1: 1.25 + e * 0.4, roll1: 0.6, nod: -0.08 }); }
+    if (act === 'eat') { const e = max(0, sin(time * 2.6)); Object.assign(want, { arm1: 0.52 + e * 0.48, fore1: 1.3 + e * 0.42, roll1: 0.6, nod: -0.08 }); }
     if (act === 'wave') Object.assign(want, { arm1: 0.25, out1: 1.75, fore1: 1.25 + sin(time * 9) * 0.3, roll1: -1.45, hand1: 0 });
     if (act === 'talk') { const [a, b] = [sin(time * 2.1), sin(time * 1.43 + 1)]; Object.assign(want, { arm1: 0.4 + a * 0.16, fore1: 1.2 + b * 0.3, roll1: -0.15 + a * 0.3, hand1: -0.25, arm0: 0.2 + b * 0.12, fore0: 0.8 + a * 0.25, roll0: -0.05, hand0: -0.2, nod: sin(time * 2.9) * 0.06, chest: a * 0.03 }); }
     if (act === 'dance') { const b = sin(time * 5.2); Object.assign(want, { sink: 0.04 + abs(b) * 0.03, x: b * 0.05, roll: b * 0.09, twist: -b * 0.22, tilt: -b * 0.08, arm0: 0.7 + b * 0.35, arm1: 0.7 - b * 0.35, fore0: 1.5, fore1: 1.5, thigh0: 0.2 + b * 0.1, thigh1: 0.2 - b * 0.1, shin0: -0.42 - b * 0.1, shin1: -0.42 + b * 0.1, nod: abs(b) * -0.08 }); }
@@ -225,7 +231,7 @@ export class Body {
     if (act === 'hug') Object.assign(want, { torso: -0.4, sink: 0.12, thigh0: 0.4, thigh1: 0.4, shin0: -0.7, shin1: -0.7, arm0: 1.25, arm1: 1.25, fore0: 0.55, fore1: 0.55, out0: 0.3, out1: 0.3, roll0: 0.9, roll1: 0.9, look: 0.5, roll: sin(time * 2.6) * 0.05 });
     if (act === 'swing') Object.assign(want, { x: 0, roll: 0, torso: 0.06, chest: -0.04, look: 0, thigh0: 1.45, thigh1: 1.45, shin0: -0.95 + this.sway * 0.45, shin1: -0.95 + this.sway * 0.45, foot0: 0, foot1: 0, arm0: 0.5, arm1: 0.5, out0: 0.16, out1: 0.16, roll0: -0.2, roll1: -0.2, fore0: 1.75, fore1: 1.75 });
     if (this.holding && !this.eating && act !== 'cook') Object.assign(want, this.grip ? { arm1: 0.3, fore1: 1.35, roll1: 0.35, out1: 0.08 } : { arm0: 0.3, fore0: 1.35, roll0: 0.35, out0: 0.08 });
-    if (this.eating) { const e = max(0, sin(time * 3)); Object.assign(want, { ...(this.grip ? {} : { arm0: 0.5, fore0: 1.4, roll0: 0.5, out0: 0.05 }), arm1: 0.6 + e * 0.65, fore1: 1.3 + e * 0.35, roll1: 0.6, nod: -0.12 }); }
+    if (this.eating) { const e = max(0, sin(time * 3)); Object.assign(want, { ...(this.grip ? {} : { arm0: 0.5, fore0: 1.4, roll0: 0.5, out0: 0.05 }), arm1: 0.5 + e * 0.5, fore1: 1.35 + e * 0.4, roll1: 0.6, nod: -0.12 }); }
 
     if (this.waving) Object.assign(want, { arm1: 0.25, out1: 1.75, fore1: 1.25 + sin(time * 9) * 0.3, roll1: -1.45, hand1: 0 });
     if (this.gaze !== null) want.look = this.gaze;

@@ -8,11 +8,11 @@ export function shapeOf(id, look) {
   const girl = look.lash > 0;
   return {
     girl,
-    /** Full or slim cheeks, jaw and chin. */
-    cheek: r(1, 0.99, 1.05) * (girl ? 1 : 1.01), jaw: r(2, 1.06, 1.18) * (girl ? 1 : 1.07), chin: r(3, 0.004, 0.012),
-    nose: r(4, 0.92, 1.08) * (girl ? 0.94 : 1.08), wide: r(5, 1.04, 1.2), tip: r(6, -0.001, 0.002), noseY: r(7, -0.003, 0.003),
-    eyeX: r(8, 0.074, 0.078), eyeY: r(9, -0.022, -0.017), eyeW: r(10, 0.042, 0.0445) * (girl ? 1.03 : 0.96), eyeH: r(11, 0.84, 0.9),
-    smile: r(12, 1, 1.35), mouthW: r(13, 0.038, 0.043), mouthY: -0.107, side: r(14, -1, 1),
+    /** Slim or full cheeks and jaw; how low the chin is. */
+    cheek: r(1, 0.985, 1.015), jaw: r(2, 0.95, 1.05), low: r(3, -0.003, 0.003) - (girl ? 0.2 : 0.208),
+    nose: r(4, 0.9, 1.08) * (girl ? 0.9 : 1.08), wide: r(5, 0.92, 1.1), noseAt: r(7, -0.003, 0.003) - (girl ? 0.097 : 0.1),
+    eyeX: r(8, 0.073, 0.0755), eyeY: r(9, -0.037, -0.033), eyeW: r(10, 0.044, 0.046) * (girl ? 1 : 0.94), eyeH: r(11, 0.95, 1.05) * (girl ? 0.6 : 0.42),
+    smile: r(12, 0.6, 1.1), mouthW: r(13, 0.034, 0.038) * (girl ? 1 : 1.08), mouthY: girl ? -0.142 : -0.147, side: r(14, -1, 1),
   };
 }
 

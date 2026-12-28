@@ -27,8 +27,9 @@ interface PartDoc { n: number; v: [number, number]; near: Packed; far: Packed }
 interface Made { id: string; colors: Record<string, string>; bulk: number; lashes: boolean; wears: Record<string, string> }
 interface Doc {
   joints: string[]; at: Record<string, [number, number, number]>; cols: number; cell: number;
-  face: { x: number; y: number; span: number; center: [number, number, number]; scale: number; wide: number };
+  face: { x: number; y: number; span: number; long: [number, number, number]; center: [number, number, number]; scale: number; wide: number };
   legs: [number, number, number]; body: [number, number, number]; size: number;
+  arm: { from: [number, number, number]; to: [number, number, number]; way: [number, number]; long: number; thick: number };
   people: Made[]; heads: Record<string, PartDoc>; outfits: Record<string, PartDoc>;
 }
 interface Shape { n: number; data: Uint8Array; near: Uint32Array; far: Uint32Array }
@@ -134,6 +135,9 @@ export const cellOf = (look: Look): number => Math.max(0, everyone().findIndex((
 
 const { Fn, If, attribute, cameraPosition, dFdx, dFdy, float, floor, fract, int, ivec2, length, mix, normalWorld, positionWorld, smoothstep, step, texture, textureLoad, varyingProperty, vec2, vec3 } = t;
 
+/** The color of the ink line that goes with a paint. */
+export const inked = new WeakMap<object, N>();
+
 /**
  * The paint of a person: skin with a painted face, combed hair and printed cloth.
  * `color` looks up one of their colors, `face` is which face and `mood` whether the eyes are open (0),
@@ -148,8 +152,15 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
     vA.assign(color(int(who.x.mul(255).add(0.5))).mul(shade));
     vB.assign(color(int(who.y.mul(255).add(0.5))).mul(shade));
     const p = attribute('position', 'vec3');
-    vRest.assign(t.vec4(p.x.negate(), p.y, p.z.negate(), who.z.mul(255)));
-    vMore.assign(attribute('more', 'vec2'));
+    const more = attribute('more', 'vec2');
+    // Sleeves are measured as they were before the arms were made longer, so that prints keep their size.
+    const { from, to, way, long, thick } = d.arm;
+    const side = p.x.sign(), off = vec3(p.x.abs(), p.y, p.z).div(d.size).sub(vec3(...to)).toVar();
+    const down = off.xy.dot(vec2(...way));
+    const sleeve = off.div(thick).add(vec3(way[0], way[1], 0).mul(down.mul(1 / long - 1 / thick))).add(vec3(...from)).mul(d.size);
+    const q = mix(p, vec3(sleeve.x.mul(side), sleeve.y, sleeve.z), who.z.mul(255).lessThan(14).select(more.y, float(0)));
+    vRest.assign(t.vec4(q.x.negate(), q.y, q.z.negate(), who.z.mul(255)));
+    vMore.assign(more);
     vFace.assign(vec3(face(), mood(), shade));
   };
   const hash = (p: N) => fract(p.dot(vec2(127.1, 311.7)).sin().mul(43758.5453));
@@ -164,6 +175,9 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
     const thin = dFdx(vMore.x).abs().add(dFdy(vMore.x).abs()).toVar();
     const { center, scale, x, y, span, wide } = d.face;
     const at = r.sub(vec3(center[0], center[1], -center[2])).div(vec3(scale * wide, scale, scale)).toVar();
+    // The face was painted before it was drawn out below the eyes.
+    const [l0, l1, lk] = d.face.long;
+    at.y.assign(at.y.greaterThan(l0).select(at.y, at.y.greaterThan(l0 + (l1 - l0) * lk).select(at.y.sub(l0).div(lk).add(l0), at.y.sub((l1 - l0) * (lk - 1)))));
     const front = smoothstep(0.015, 0.05, at.z);
     const uv = vec2(at.x.sub(x).div(span), float(y).sub(at.y).div(span)).clamp(0.012, 0.988);
     const cell = floor(vFace.x.add(0.5)).mul(3).add(floor(vFace.y.add(0.5))).toVar();
@@ -172,6 +186,7 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
     const skin = texture(faces, vec2(cell.sub(row.mul(d.cols)).add(uv.x).div(d.cols), float(1).sub(row.add(uv.y).div(rows)))).toVar();
 
     const c = vA.toVar();
+    const neck = smoothstep(0.06, 0.05, at.z).mul(smoothstep(-0.14, -0.15, at.y)).mul(smoothstep(-0.283, -0.278, at.y.sub(at.x.abs().mul(0.5)))).mul(smoothstep(0.076, 0.07, at.x.abs())).toVar();
     const view = cameraPosition.sub(positionWorld).normalize();
     const rim = normalWorld.dot(view).max(0).oneMinus().pow(3);
     If(kind.greaterThan(FACE - 0.5).and(kind.lessThan(BALD + 0.5)), () => {
@@ -186,11 +201,13 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
       const cap = smoothstep(-0.004, 0.028, length(e).sub(1).add(wave.mul(0.06))).mul(smoothstep(-0.03, 0.022, at.y.add(wave.mul(0.012)).sub(low))).mul(smoothstep(0.045, 0.075, at.z.sub(at.y.max(0).mul(2))).oneMinus()).toVar();
       const ear = mix(smoothstep(0.17, 0.174, at.x.abs()), smoothstep(0.15, 0.156, at.x.abs()), step(length(at.yz.sub(vec2(-0.052, -0.007)).div(vec2(0.04, 0.027))), 1)).mul(step(at.y, 0.022));
       c.assign(mix(c, mix(color2(HAIR), color2(HAIR + 1), st).mul(0.9), cap.mul(ear.oneMinus())));
+      // The head throws a clean shadow on the neck.
+      c.mulAssign(mix(vec3(1), vec3(0.8, 0.7, 0.72), neck));
       // Light goes a little way into skin: what is turned from the sky stays warm instead of gray.
       const under = smoothstep(0.6, -0.8, normalWorld.y);
       c.mulAssign(rim.mul(0.16).add(1));
       const pale = smoothstep(0.35, 0.8, vA.dot(vec3(0.3, 0.59, 0.11)));
-      c.mulAssign(mix(vec3(1), mix(vec3(0.83, 0.715, 0.65), vec3(0.9, 0.8, 0.77), under), pale));
+      c.mulAssign(mix(vec3(1), mix(vec3(0.93, 0.84, 0.815), vec3(0.97, 0.88, 0.87), under), pale));
       // A soft sheen high on brow, cheeks and the ball of the nose, as on real skin; more of it on deep skin, which would go flat without.
       const lit = normalWorld.dot(view.add(vec3(0, 0.75, 0)).normalize()).max(0);
       c.mulAssign(lit.pow(26).mul(mix(0.55, 0.2, pale)).add(mix(1.3, 1, pale)));
@@ -199,18 +216,23 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
     }).ElseIf(kind.equal(LOCKS), () => {
       const x0 = vMore.x;
       const [k1, k2] = [smoothstep(0.35, 1.1, thin).oneMinus(), smoothstep(0.15, 0.5, thin).oneMinus()];
+      const s1 = strand(x0.mul(1.3)).sub(0.5).mul(k1);
       const s = strand(x0).sub(0.5).mul(0.5).mul(k1).add(strand(x0.mul(3.1).add(7)).sub(0.5).mul(0.7).mul(k2));
       // Two soft bands of shine around the head, broken up by the strands.
       const up = normalWorld.y;
-      const shine = bell(up.sub(0.62).sub(s.mul(0.12)).mul(5)).mul(0.62).add(bell(up.sub(0.2).mul(4)).mul(0.16));
+      const ring = bell(up.sub(0.52).sub(s1.mul(0.34)).mul(5)).add(bell(up.add(0.14).sub(s1.mul(0.4)).mul(6)).mul(0.6)).add(s1.mul(0.7)).toVar();
+      const shine = float(0);
       c.assign(mix(vA, vB, vMore.y).mul(s.mul(0.22).add(1)).mul(shine.add(rim.mul(0.25)).add(0.98)));
+      // Drawn hair: streaks of light with sharp ends in a ring around the head, and dark strands between the locks.
+      const streak = smoothstep(0.76, 0.84, ring).mul(k1), dark = smoothstep(-0.13, -0.17, s).mul(k1);
+      c.mulAssign(dark.mul(-0.26).add(1));
+      c.assign(mix(c, mix(c.mul(1.5), vec3(1, 0.86, 0.78).mul(vFace.z), 0.2), streak.mul(0.85)));
       // Even black hair catches the light, or its locks would all run together.
       const gloss = normalWorld.dot(view.add(vec3(0, 1.1, 0)).normalize()).max(0).pow(14).mul(s.mul(0.7).add(1));
-      c.addAssign(mix(vec3(0.62, 0.6, 0.66), c, 0.45).mul(gloss.mul(0.28).add(rim.mul(0.07))).mul(vFace.z));
+      c.addAssign(mix(vec3(0.62, 0.6, 0.66), c, 0.45).mul(gloss.mul(0.12).add(rim.mul(0.07))).mul(vFace.z));
     }).ElseIf(kind.greaterThan(0.5).and(kind.lessThan(14)), () => {
       // Where on the cloth: round (u) and along (v), for sleeves and body apart. The body is measured before it was made longer.
       r.divAssign(d.size);
-      r.y.addAssign(smoothstep(0.04, 0.14, r.x.abs()).mul(smoothstep(0.52, 0.6, r.y)).mul(0.035));
       const [b0, b1, bk] = d.body, [l0, l1, lk] = d.legs;
       const legs = (l1 - l0) * (lk - 1), long = (b1 - b0) * bk;
       const y0 = l1 + legs;
@@ -252,8 +274,9 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
       c.addAssign(mix(vec3(0.75), c, 0.6).mul(sheen.pow(9).mul(0.12).add(sheen.pow(40).mul(0.1))).mul(vFace.z));
     }).ElseIf(kind.equal(23), () => {
       // Arms, legs and neck, in the same tone as the face.
+      c.mulAssign(mix(vec3(1), vec3(0.8, 0.7, 0.72), neck));
       const pale = smoothstep(0.35, 0.8, vA.dot(vec3(0.3, 0.59, 0.11)));
-      c.mulAssign(mix(vec3(1.3), mix(vec3(0.83, 0.715, 0.65), vec3(0.9, 0.8, 0.77), smoothstep(0.6, -0.8, normalWorld.y)), pale));
+      c.mulAssign(mix(vec3(1.3), mix(vec3(0.93, 0.84, 0.815), vec3(0.97, 0.88, 0.87), smoothstep(0.6, -0.8, normalWorld.y)), pale));
       c.assign(mix(c, c.dot(vec3(0.3, 0.59, 0.11)).mul(vec3(1.36, 0.92, 0.7)), pale.oneMinus().mul(0.4)));
       c.mulAssign(rim.mul(0.16).add(1));
     }).Else(() => {
@@ -269,6 +292,7 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, face:
   // The hair's colors on the head's own skin travel with the face.
   const [vH0, vH1] = [varyingProperty('vec3', 'vWearHair0'), varyingProperty('vec3', 'vWearHair1')];
   function color2(i: number): N { return i === HAIR ? vH0 : vH1; }
+  inked.set(m, vA.max(0).pow(vec3(2.2)).mul(vec3(0.05, 0.036, 0.042)).mul(vRest.w.sub(LOCKS).abs().lessThan(0.5).select(float(2.6), float(1))).add(vec3(0.0035, 0.002, 0.003)));
   return () => { vertex(); vH0.assign(color(int(HAIR))); vH1.assign(color(int(HAIR + 1))); };
 }
 export const lookUp = (palette: DataTexture, row: N) => (slot: N): N => textureLoad(palette, ivec2(slot, row)).xyz;

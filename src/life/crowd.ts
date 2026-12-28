@@ -1,9 +1,10 @@
-import { type DataTexture, Group, InstancedBufferAttribute, type InstancedBufferGeometry, InstancedInterleavedBuffer, InstancedMesh, InterleavedBufferAttribute, Matrix4, Mesh, MeshBasicNodeMaterial, MeshLambertNodeMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three/webgpu';
+import { type DataTexture, Group, InstancedBufferAttribute, type InstancedBufferGeometry, InstancedInterleavedBuffer, InstancedMesh, InterleavedBufferAttribute, Matrix4, Mesh, MeshBasicNodeMaterial, type MeshLambertNodeMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three/webgpu';
 import { PEOPLE_LAYER } from '../engine/engine';
 import t, { type N } from '../engine/tsl';
 import { Body, type Act } from '../live/body';
 import { CAST, MANNERS, mannerOf } from '../live/manners';
 import { cellOf, COLORS, figureOf, lookUp, paintOf, table, writePalette } from '../live/figure';
+import { DrawnMaterial } from '../live/ink';
 import { PACE, type Doing, type Person } from './walkers';
 
 const { Fn, attribute, floor, int, ivec2, length, mix, positionLocal, smoothstep, textureLoad, transformNormalToView, uniform, varyingProperty, vec2, vec3, vec4 } = t;
@@ -104,7 +105,7 @@ export class Crowd {
   }
 
   private material(): MeshLambertNodeMaterial {
-    const m = new MeshLambertNodeMaterial();
+    const m = new DrawnMaterial();
     const normal = varyingProperty('vec3', 'vPersonNormal');
     const who = () => int(floor(attribute('frame', 'vec4').w.add(0.01)));
     const own = () => textureLoad(this.palette, ivec2(int(COLORS), who()));

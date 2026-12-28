@@ -11,7 +11,7 @@ import { sculpt } from './sculpt.mjs';
 const TO = path.resolve(import.meta.dirname, '../../public/assets');
 const src = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
 // The painted square covers only the features, so they are drawn sharper.
-const FACE = { ...src.face, x: -0.15, y: 0.09, span: 0.3, wide: 0.92 };
+const FACE = { ...src.face, x: -0.15, y: 0.09, span: 0.3, wide: 0.82 };
 const looks = Object.fromEntries(JSON.parse(fs.readFileSync(new URL('fashion/cast.json', import.meta.url), 'utf8')).map((p) => [p.id, p.look]));
 await S.ready; await E.ready;
 /** Triangles kept up close and far away. */
@@ -25,9 +25,11 @@ const doc = { joints: src.joints, cols: src.cols, cell: 320, ...recastDoc(src, F
 for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(src[kind])) {
   if (kind === 'heads') {
     sculpt(m, src.face, id, looks[id]);
+    // Ears that lie under long hair are laid flat, or their tips would show through it.
+    if (id === 'sofia') for (let i = 0; i < m.v.length; i += 3) { const x = m.v[i], y = (m.v[i + 1] - src.face.center[1]) / 1.2; if (m.c[(i / 3) * 4 + 2] === 21 && y > -0.12 && y < 0.06 && Math.abs(x) > 0.186) m.v[i] = Math.sign(x) * (0.186 + (Math.abs(x) - 0.186) * 0.1); }
     dress(m, src.face, id);
     // The whole head is a little narrower than it was made, hair, ears, hats and all. What hangs below the chin is not.
-    for (let i = 0; i < m.v.length; i += 3) m.v[i] *= 1 + (FACE.wide - 1) * Math.max(0, Math.min(1, (m.v[i + 1] - 1.26) / 0.08));
+    for (let i = 0; i < m.v.length; i += 3) m.v[i] *= 1 + (FACE.wide - 1) * Math.max(0, Math.min(1, (m.v[i + 1] - 1.24) / 0.05));
   }
   if (kind === 'outfits' && id === 'nia') {
     // The frill at her waist stood off the shirt; without it the skirt is gathered and goes up under the hem.
@@ -48,7 +50,7 @@ for (const kind of ['heads', 'outfits']) for (const [id, m] of Object.entries(sr
       m.v[i * 3] = c[0] + d[0] * k2; m.v[i * 3 + 1] = c[1] + d[1] * k2; m.v[i * 3 + 2] = c[2] + (m.v[i * 3 + 2] - c[2]) * 1.25;
     });
   }
-  recast(m, src.joints, kind);
+  recast(m, src.joints, kind, looks[id]?.lash > 0);
   const n = m.v.length / 3;
   const pos = new Float32Array(m.v);
   const attr = new Float32Array(n * 8);

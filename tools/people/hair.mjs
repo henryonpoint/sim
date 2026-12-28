@@ -34,16 +34,16 @@ function comb(seed, hat = false) {
 const STYLES = {
   /** Swept over from a part on one side, full on top, ragged at the ends. */
   swoop({ r, lock }, { side = 1, high = 0.05, low = 13, nape = -34, mess = 1 }) {
-    for (let i = 0; i < 9; i++) { const a = 180 + (i - 4) * 27; lock([[a * 0.94 + 10, 72, 0.012], [a + r(-6, 6), 38, 0.034], [a + r(-8, 8), 4, 0.022], [a + r(-5, 5), nape + r(-3, 3), 0.014]], 0.092, 0.024, { tip: 0.12, taper: 0.65 }); }
-    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { const a = s * (62 + i * 14); lock([[s * 40 + i * 6 * s, 66, 0.02], [a, 40, 0.03], [a + s * r(0, 6), 16, 0.021], [a + s * r(-2, 8), i < 1 ? -10 : i < 4 ? -2 : -14 - r(0, 6), 0.01 + 0.008 * mess * r()]], i ? 0.07 : 0.04, 0.02, { tip: 0.1, taper: 0.6 }); }
+    for (let i = 0; i < 9; i++) { const a = 180 + (i - 4) * 27; lock([[a * 0.94 + 10, 72, 0.012], [a + r(-6, 6), 38, 0.034], [a + r(-8, 8), 4, 0.022], [a + r(-5, 5), nape + r(-3, 3), 0.014]], 0.08, 0.024, { tip: 0.03, taper: 0.45 }); }
+    for (const s of [-1, 1]) for (let i = 0; i < 6; i++) { const a = s * (62 + i * 14); lock([[s * 40 + i * 6 * s, 66, 0.02], [a, 40, 0.03], [a + s * r(0, 6), 16, 0.021], [a + s * r(-2, 8), i < 1 ? -10 : i < 4 ? -2 : -14 - r(0, 6), 0.01 + 0.008 * mess * r()]], i ? 0.07 : 0.04, 0.02, { tip: 0.03, taper: 0.45 }); }
     // The top rises from the part and rolls over to the other side in fat waves, back to front.
     for (let row = 0; row < 2; row++) for (let i = 0; i < 6; i++) {
       const z = mix(-0.75, 0.62, (i + row * 0.5) / 5.5), k = high * (row ? 0.72 : 1), e = r(-0.03, 0.03);
-      lock([{ dir: [side * 0.5, 0.78, z * 0.9], lift: 0.012 }, { dir: [side * 0.2, 0.93, z * 0.85 + 0.04], lift: k * 0.95 }, { dir: [-side * 0.32, 0.84, z * 0.8 + 0.1], lift: k }, { dir: [-side * 0.78, 0.55, z * 0.7 + 0.2 + e], lift: k * 0.72 }, { dir: [-side * 0.95, 0.2 + row * 0.16 + r(-0.05, 0.05), z * 0.6 + 0.3 + e], lift: 0.02 + 0.016 * mess * r() }], 0.108, 0.026, { steps: 20, taper: 0.62, tip: 0.12 });
+      lock([{ dir: [side * 0.5, 0.78, z * 0.9], lift: 0.012 }, { dir: [side * 0.2, 0.93, z * 0.85 + 0.04], lift: k * 0.95 }, { dir: [-side * 0.32, 0.84, z * 0.8 + 0.1], lift: k }, { dir: [-side * 0.78, 0.55, z * 0.7 + 0.2 + e], lift: k * 0.72 }, { dir: [-side * 0.95, 0.2 + row * 0.16 + r(-0.05, 0.05), z * 0.6 + 0.3 + e], lift: 0.02 + 0.016 * mess * r() }], 0.096, 0.026, { steps: 20, taper: 0.45, tip: 0.03 });
     }
     // The front of it falls over the brow.
     const lo = Math.sin(low * D);
-    for (let i = 0; i < 6; i++) { const f = i / 5, x = mix(0.42, -0.5, f), n = r(-0.02, 0.02); lock([{ dir: [side * 0.45, 0.74, 0.5], lift: 0.012 }, { dir: [side * mix(0.42, 0.05, f), 0.78, 0.66], lift: high }, { dir: [side * mix(0.4, -0.25, f), 0.58, 0.85], lift: high * 0.9 }, { dir: [side * (x + 0.04), 0.36, 0.95], lift: 0.036 }, { dir: [side * (x - 0.24) + n, lo + (f < 0.3 ? 0.2 : 0.02) + (i % 2 ? 0.05 : -0.03) * mess, 0.95 - Math.abs(x) * 0.25], lift: 0.022 + 0.014 * r() }], 0.108, 0.026, { steps: 20, taper: 0.6, tip: 0.12 }); }
+    for (let i = 0; i < 6; i++) { const f = i / 5, x = mix(0.42, -0.5, f), n = r(-0.02, 0.02); lock([{ dir: [side * 0.45, 0.74, 0.5], lift: 0.012 }, { dir: [side * mix(0.42, 0.05, f), 0.78, 0.66], lift: high }, { dir: [side * mix(0.4, -0.25, f), 0.58, 0.85], lift: high * 0.9 }, { dir: [side * (x + 0.04), 0.36, 0.95], lift: 0.036 }, { dir: [side * (x - 0.24) + n, lo + (f < 0.3 ? 0.1 : 0) + (i % 2 ? 0.1 : -0.07) * mess, 0.95 - Math.abs(x) * 0.25], lift: 0.022 + 0.014 * r() }], 0.08, 0.025, { steps: 20, taper: 0.4, tip: 0.03 }); }
     // Loose ones on top of it all: over the crown, off the far side, at the temples and the nape.
     if (mess > 1.5) {
       for (let i = 0; i < 6; i++) { const z = mix(-0.7, 0.55, i / 5), n = r(-0.12, 0.12); lock([{ dir: [side * 0.3, 0.9, z], lift: high }, { dir: [-side * 0.1, 0.95, z + n], lift: high * 1.35 }, { dir: [-side * 0.55, 0.72, z + 0.1 + n * 2], lift: high * 1.3 }, { dir: [-side * (0.8 + r(0, 0.1)), 0.5, z + 0.16 + n * 3], lift: high * r(1, 1.5) }], 0.05, 0.022); }
@@ -56,13 +56,13 @@ const STYLES = {
     for (let ring = hat ? 1 : 0; ring < 3; ring++) { const n = [8, 11, 14][ring]; for (let i = 0; i < n; i++) {
       const a = ((i + ring * 0.5) / n) * 360 - 180, front = Math.cos(a * D), e0 = [86, 74, 58][ring], e1 = front > 0.45 ? low + [22, 8, 0][ring] : Math.abs(a) < 112 ? [36, 14, -4][ring] : [30, 0, -34][ring];
       const w = r(-6, 6), up = [0.045, 0.036, 0.022][ring];
-      lock([[a, e0, 0.014], [a + w * 0.4, mix(e0, e1, 0.4), up], [a + w, mix(e0, e1, 0.75), up * 0.85], [a + w * 1.8 + r(-5, 5), e1 + r(-5, 5), 0.012 + r(0, 0.02)]], [0.098, 0.09, 0.078][ring], 0.025, { curl, taper: 0.5, tip: 0.1 });
+      lock([[a, e0, 0.014], [a + w * 0.4, mix(e0, e1, 0.4), up], [a + w, mix(e0, e1, 0.75), up * 0.85], [a + w * 1.8 + r(-5, 5), e1 + r(-8, 6), 0.014 + r(0, 0.03)]], [0.084, 0.076, 0.066][ring], 0.025, { curl, taper: 0.35, tip: 0.03, steps: 18 });
     } }
   },
   /** Combed straight back off the brow. */
   slick({ r, lock }) {
-    for (let i = 0; i < 11; i++) { const x = (i - 5) / 5, a = x * 62; lock([[a, 33 - Math.abs(x) * 10, 0.004], [a * 1.02, 48 - Math.abs(x) * 14, 0.03], [a * 1.1, 68 - Math.abs(x) * 24, 0.042], [x * 100, 76 - Math.abs(x) * 34, 0.034], [180 - x * 55, 44 - Math.abs(x) * 6, 0.024], [180 - x * 50 + r(-4, 4), 4 + r(-6, 6), 0.012]], 0.078, 0.024, { steps: 20, root: 0.92 }); }
-    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) lock([[s * (66 + i * 5), 34 - i * 7, 0.008], [s * (98 + i * 7), 26 - i * 5, 0.02], [s * (138 + i * 6), 4 - i * 4, 0.016], [s * (160 + i * 4), -16 - i * 4, 0.01]], 0.066, 0.02, { root: 0.85 });
+    for (let i = 0; i < 11; i++) { const x = (i - 5) / 5, a = x * 62; lock([[a, 33 - Math.abs(x) * 10, 0.004], [a * 1.02, 48 - Math.abs(x) * 14, 0.03], [a * 1.1, 68 - Math.abs(x) * 24, 0.042], [x * 100, 76 - Math.abs(x) * 34, 0.034], [180 - x * 55, 44 - Math.abs(x) * 6, 0.024], [180 - x * 50 + r(-4, 4), 4 + r(-6, 6), 0.012]], 0.078, 0.024, { steps: 20, root: 0.35, tip: 0.03, taper: 0.45 }); }
+    for (const s of [-1, 1]) for (let i = 0; i < 5; i++) lock([[s * (66 + i * 5), 34 - i * 7, 0.008], [s * (98 + i * 7), 26 - i * 5, 0.02], [s * (138 + i * 6), 4 - i * 4, 0.016], [s * (160 + i * 4), -16 - i * 4, 0.01]], 0.066, 0.02, { root: 0.3, tip: 0.03, taper: 0.45 });
     for (let i = 0; i < 6; i++) lock([[180 + (i - 2.5) * 22, 26, 0.012], [180 + (i - 2.5) * 21, 0, 0.022], [180 + (i - 2.5) * 17, -36, 0.01]], 0.064, 0.02);
   },
   /** Drawn back tight to a bun, puffs or tails; `ends` are where the hair is gathered. */
@@ -87,7 +87,9 @@ const STYLES = {
   },
   /** A full fringe down to the brows. */
   fringe({ r, lock }, { low = 12, from = 78 }) {
-    for (let row = 0; row < 2; row++) for (let i = 0; i < 6 - row; i++) { const x = (i - (5 - row) / 2) / 2.5, a = x * 60; lock([[a * 0.7, from, 0.012], [a * 0.95, 58, 0.036 + row * 0.008], [a + r(-3, 3), 40, 0.034 + row * 0.006], [a + r(-6, 6), low - Math.abs(x) * 7 + row * 6 + r(-1.5, 1.5), 0.02]], 0.098 - row * 0.012, 0.026, { tip: 0.34, taper: 0.72, steps: 15 }); }
+// Broad locks of different length that part over the brow, then thin ones across them.
+    for (const [a, e, w, lean] of [[-54, -14, 0.075, -8], [-37, 0, 0.09, -7], [-17, low - 7, 0.098, -5], [2, low + 3, 0.09, 6], [20, low - 6, 0.098, 6], [39, 1, 0.09, 7], [55, -13, 0.075, 8]]) lock([[a * 0.6, from, 0.012], [a * 0.9, 58, 0.04], [a, 38, 0.04], [a + lean, e - 4, 0.022]], w, 0.024, { tip: 0.02, taper: 0.3, steps: 20 });
+    for (let i = 0; i < 6; i++) { const a = -46 + i * 18 + r(-3, 3), s = i % 2 ? 1 : -1; lock([[a * 0.6, from, 0.02], [a * 0.9, 58, 0.05], [a + s * 3, 36, 0.049], [a + s * r(9, 15), low - Math.abs(a) * 0.16 - r(2, 9), 0.034]], 0.034, 0.016, { tip: 0.02, taper: 0.3, steps: 20 }); }
   },
   /**
    * Loose hair, fanned out from a part on one side: low over the brow, close to the head, then down behind the shoulders
@@ -110,6 +112,10 @@ const STYLES = {
       if (wave) { const l = steps[n - 1].at, t = steps[n - 2].at, o = Math.sign(l[0] - t[0]) || s; steps.push({ at: [l[0] + o * 0.022, l[1] - 0.012, l[2]] }, { at: [l[0] + o * 0.036, l[1] + 0.012, l[2] + 0.006] }); }
       lock([...top, ...steps], 0.124 - row * 0.03, row ? 0.02 : 0.028, { steps: 22 + n * 2 + (wave ? 5 : 0), root: 0.6, taper: 0.82, tip: 0.2 });
     }
+    // Long strands that frame the face, in front of the ears, and a few loose ones over the brow.
+    for (const s of [-1, 1]) lock([[s * 34, 60, 0.008], [s * 56, 34, 0.012], [s * 66, 6, 0.014], { at: [s * 0.163, -0.1, 0.082] }, { at: [s * 0.158, -0.2, 0.07] }, { at: [s * 0.138, -0.3 - r(0, 0.03), 0.078] }], 0.05, 0.02, { steps: 26, taper: 0.45, tip: 0.03 });
+// Curtain bangs: from the part to both sides, over the ends of the brows.
+    if (!bangs) for (const s of [side]) for (let i = hat ? 1 : 0; i < 2; i++) { const a = side * 13; lock([[a + s * 2, 64, 0.034 * full], [mix(a, s * (30 + i * 11), 0.45), 48 - i * 2, 0.056 * full], [s * (27 + i * 10), 24 - i * 4, 0.05], [s * (37 + i * 8), 4 - i * 6, 0.036], [s * (46 + i * 6), -9 - i * 7, 0.046]], 0.066, 0.02, { steps: 22, root: 0.5, taper: 0.4, tip: 0.03 }); }
     if (bangs) STYLES.fringe({ r, lock }, { low });
   },
   /** A cloud of fat curls. `balls`: where, how big. */
@@ -130,11 +136,11 @@ const STYLES = {
 
 const brow = ([x, y, z]) => !(y < -0.03 && z > -0.12) && !(z > 0.05 && y < 0.13 - Math.abs(x) * 0.3) && !(Math.abs(x) > 0.1 && z > -0.075 && y < 0.06);
 const cast = {
-  max: (h) => STYLES.swoop(h, { side: 1, high: 0.056 }),
-  omar: (h) => STYLES.swoop(h, { side: -1, high: 0.064, low: 15 }),
-  leo: (h) => STYLES.swoop(h, { side: -1, high: 0.046, low: 17, mess: 0.5 }),
-  dev: (h) => STYLES.swoop(h, { side: 1, high: 0.07, low: 22, mess: 0.8 }),
-  finn: (h) => STYLES.tousle(h, { low: 12 }),
+  max: (h) => STYLES.swoop(h, { side: 1, high: 0.05, low: 1, mess: 1.3 }),
+  omar: (h) => STYLES.swoop(h, { side: -1, high: 0.052, low: 3, mess: 1.1 }),
+  leo: (h) => STYLES.swoop(h, { side: -1, high: 0.044, low: 6, mess: 0.8 }),
+  dev: (h) => STYLES.swoop(h, { side: 1, high: 0.058, low: 2, mess: 1.4 }),
+  finn: (h) => STYLES.tousle(h, { low: 3 }),
   sam: (h) => STYLES.tousle(h, { low: 11, hat: true }),
   teo: (h) => STYLES.tousle(h, { low: 14, hat: true, curl: 1 }),
   hugo: (h) => STYLES.slick(h),
@@ -143,10 +149,10 @@ const cast = {
   cole: (h) => STYLES.cloud(h, { size: 0.05, cut: brow, balls: [{ c: [0, 0.075, -0.02], R: [0.21, 0.22, 0.2], n: 84 }] }),
   nia: (h, e) => { STYLES.gathered(h, { ends: e }); STYLES.cloud(h, { size: 0.042, balls: e.map((c) => ({ c: add(c, unit(add(c, SKULL.c, -1)), 0.07), R: [0.088, 0.084, 0.084], n: 30 })) }); },
   mei: (h) => STYLES.long(h, { end: -0.15, bangs: 1, low: 11 }),
-  sofia: (h) => STYLES.long(h, { end: -0.52, side: 1, wave: 0.04, front: 82 }),
+  sofia: (h) => STYLES.long(h, { end: -0.66, side: 1, wave: 0.04, front: 78 }),
   kai: (h) => STYLES.long(h, { end: -0.17, side: -1, full: 0.85 }),
   lila: (h) => STYLES.long(h, { end: -0.42, side: 1, wave: 0.026, full: 0.8, hat: true }),
-  noa: (h) => STYLES.long(h, { end: -0.62, side: -1, wave: 0.044, full: 1.1, front: 82 }),
+  noa: (h) => STYLES.long(h, { end: -0.86, side: -1, wave: 0.03, full: 1.1, front: 74, bangs: 1, low: 5 }),
   june: (h, e) => STYLES.gathered(h, { ends: e, part: true }),
   pip: (h, e) => STYLES.gathered(h, { ends: e, bangs: 1 }),
   ivy: (h, e) => STYLES.gathered(h, { ends: e, bangs: 1 }),
