@@ -51,13 +51,18 @@ interface UiState {
   setting: (p: Partial<Settings>) => void;
 }
 
+let later = 0;
 export const useUi = create<UiState>((set, get) => ({
   phase: 'loading', progress: 0, step: 'Getting ready', error: '', offline: false, prompt: '', locked: false, hidden: false, overlay: false,
   panel: 'none', hour: 9, speed: 0, room: '', lift: null, drive: null, home: '', map: false, moving: '', town: 0, touch: matchMedia('(pointer: coarse)').matches, stats: null, settings: loadSettings(),
   set: (p) => set(p),
   setting: (p) => {
     const settings = { ...get().settings, ...p };
-    saveSettings(settings);
     set({ settings });
+    // A slider changes the look many times a second; one save after it rests is enough.
+    if (Object.keys(p).join() !== 'me') return saveSettings(settings);
+    clearTimeout(later);
+    later = window.setTimeout(() => saveSettings(get().settings), 250);
   },
 }));
+addEventListener('pagehide', () => { if (later) saveSettings(useUi.getState().settings); });

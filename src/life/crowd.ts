@@ -1,13 +1,14 @@
-import { type DataTexture, Group, InstancedBufferAttribute, type InstancedBufferGeometry, InstancedInterleavedBuffer, InstancedMesh, InterleavedBufferAttribute, Matrix4, Mesh, MeshBasicNodeMaterial, type MeshLambertNodeMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three/webgpu';
+import { type DataTexture, DoubleSide, Group, InstancedBufferAttribute, type InstancedBufferGeometry, InstancedInterleavedBuffer, InstancedMesh, InterleavedBufferAttribute, Matrix4, Mesh, MeshBasicNodeMaterial, type MeshLambertNodeMaterial, PlaneGeometry, Quaternion, Vector3 } from 'three/webgpu';
 import { PEOPLE_LAYER } from '../engine/engine';
 import t, { type N } from '../engine/tsl';
 import { Body, type Act } from '../live/body';
-import { CAST, MANNERS, mannerOf } from '../live/manners';
-import { cellOf, COLORS, figureOf, lookUp, paintOf, table, writePalette } from '../live/figure';
+import { CAST, type Kind } from '../live/looks';
+import { MANNERS, mannerOf } from '../live/manners';
+import { COLORS, figureOf, lookUp, paintOf, table, writePalette } from '../live/figure';
 import { DrawnMaterial } from '../live/ink';
 import { PACE, type Doing, type Person } from './walkers';
 
-const { Fn, attribute, floor, int, ivec2, length, mix, positionLocal, smoothstep, textureLoad, transformNormalToView, uniform, varyingProperty, vec2, vec3, vec4 } = t;
+const { Fn, attribute, float, floor, int, ivec2, length, mix, positionLocal, smoothstep, textureLoad, transformNormalToView, uniform, varyingProperty, vec2, vec3, vec4 } = t;
 
 /** Stretches of movement taken from the real body once, at the start: how many poses, and how many a second. */
 const CLIPS: Record<Doing, { act: Act; frames: number; rate: number }> = {
@@ -21,11 +22,16 @@ const ORDER = Object.keys(CLIPS) as Doing[];
 const LENGTH = ORDER.reduce((s, d) => s + CLIPS[d].frames, 0);
 const FROM = Object.fromEntries(ORDER.map((d, i) => [d, ORDER.slice(0, i).reduce((s, q) => s + CLIPS[q].frames, 0)])) as Record<Doing, number>;
 /** Every pose of every clip as three rows of a matrix per joint, once for each manner. */
-function film(): { poses: DataTexture; hip: number } {
-  const body = new Body({ who: CAST[0]!, outfit: CAST[0]! });
+const KINDS: Kind[] = ['her', 'his'];
+function film(): { poses: DataTexture; hip: Record<Kind, number> } {
+  const hip = { her: 1, his: 1 };
+  let poses: DataTexture | null = null;
+  KINDS.forEach((kind, nth) => {
+  const body = new Body({ ...CAST.find((c) => c.kind === kind)!, tall: 1 });
+  hip[kind] = body.hip;
   const { skeleton } = body.mesh;
   const joints = skeleton.bones.length;
-  const poses = table(joints * 3, LENGTH * MANNERS.length);
+  poses ??= table(joints * 3, LENGTH * MANNERS.length * KINDS.length);
   const out = poses.image.data as Float32Array;
   MANNERS.forEach((manner, r) => {
     body.manner = manner;
@@ -45,13 +51,14 @@ function film(): { poses: DataTexture; hip: number } {
         body.update(0.5, walk ? PACE : 0);
         body.group.updateMatrixWorld(true);
         skeleton.update();
-        const row = (r * LENGTH + FROM[d] + i) * joints * 12;
+        const row = ((nth * MANNERS.length + r) * LENGTH + FROM[d] + i) * joints * 12;
         for (let j = 0; j < joints; j++) for (let a = 0; a < 3; a++) for (let b = 0; b < 4; b++) out[row + j * 12 + a * 4 + b] = skeleton.boneMatrices![j * 16 + b * 4 + a]!;
       }
     }
   });
   body.dispose();
-  return { poses, hip: body.hip };
+  });
+  return { poses: poses!, hip };
 }
 
 /** What the picture remembers of each person from one frame to the next. */
@@ -65,13 +72,13 @@ export const figure = (id: number): Figure => ({ was: 'stand', now: 'stand', tim
  */
 export class Crowd {
   readonly group = new Group();
-  private readonly meshes = new Map<string, { mesh: Mesh; shape: InstancedBufferGeometry; both: InstancedInterleavedBuffer; place: InterleavedBufferAttribute; frame: InterleavedBufferAttribute }>();
+  private readonly meshes = new Map<number, { mesh: Mesh; shape: InstancedBufferGeometry; both: InstancedInterleavedBuffer; place: InterleavedBufferAttribute; frame: InterleavedBufferAttribute }>();
   private readonly shade: InstancedMesh;
   private readonly lit: InstancedBufferAttribute;
   private readonly long = uniform(1);
   private readonly poses: DataTexture;
   private readonly palette: DataTexture;
-  readonly hip: number;
+  readonly hip: Record<Kind, number>;
 
   constructor(people: Person[]) {
     const { poses, hip } = film();
@@ -80,14 +87,14 @@ export class Crowd {
     this.palette = table(COLORS + 1, people.length);
     for (const p of people) {
       writePalette(this.palette, p.id, p.look);
-      (this.palette.image.data as Float32Array).set([p.look.tall ?? 1, cellOf(p.look), 0, 0], (p.id * (COLORS + 1) + COLORS) * 4);
+      (this.palette.image.data as Float32Array).set([p.look.tall ?? 1, 0, 0, 0], (p.id * (COLORS + 1) + COLORS) * 4);
     }
     const m = this.material();
     // Everybody with the same face and clothes is one draw.
-    for (const who of CAST) {
-      const many = people.filter((p) => p.look.who === who).length;
-      if (!many) continue;
-      const g = figureOf({ who, outfit: who }, true);
+    CAST.forEach((look, who) => {
+      const many = people.filter((p) => p.id % CAST.length === who).length;
+      if (!many) return;
+      const g = figureOf(look, true);
       const both = new InstancedInterleavedBuffer(new Float32Array(many * 8), 8);
       const [place, frame] = [new InterleavedBufferAttribute(both, 4, 0), new InterleavedBufferAttribute(both, 4, 4)];
       g.setAttribute('place', place);
@@ -100,18 +107,19 @@ export class Crowd {
       mesh.layers.set(PEOPLE_LAYER);
       this.group.add(mesh);
       this.meshes.set(who, { mesh, shape: g, both, place, frame });
-    }
+    });
     [this.shade, this.lit] = this.shades(people.length);
   }
 
   private material(): MeshLambertNodeMaterial {
     const m = new DrawnMaterial();
+    m.side = DoubleSide;
     const normal = varyingProperty('vec3', 'vPersonNormal');
     const who = () => int(floor(attribute('frame', 'vec4').w.add(0.01)));
     const own = () => textureLoad(this.palette, ivec2(int(COLORS), who()));
-    const paint = paintOf(m, (slot) => lookUp(this.palette, who())(slot), () => own().y, () => attribute('frame', 'vec4').w.fract().mul(4).add(0.1).floor());
+    const paint = paintOf(m, (slot) => lookUp(this.palette, who())(slot), () => { const k = attribute('frame', 'vec4').w.fract().mul(4).add(0.1).floor(); return vec3(k.equal(1).select(float(1), float(0)), k.equal(2).select(float(0.8), float(0)), float(0.2)); });
     m.positionNode = Fn(() => {
-      paint();
+      const moved = paint();
       const [place, frame, joint, weight] = [attribute('place', 'vec4'), attribute('frame', 'vec4'), attribute('joint', 'vec4'), attribute('weight', 'vec4')];
       const row = [vec4(0).toVar(), vec4(0).toVar(), vec4(0).toVar()];
       const [a, b] = [int(frame.x.add(0.5)).toVar(), int(frame.y.add(0.5)).toVar()];
@@ -120,7 +128,7 @@ export class Crowd {
         const w = weight[k];
         row.forEach((r, i) => r.addAssign(mix(textureLoad(this.poses, ivec2(j.add(i), a)), textureLoad(this.poses, ivec2(j.add(i), b)), frame.z).mul(w)));
       }
-      const [p, n] = [vec4(attribute('position', 'vec3'), 1), vec4(attribute('normal', 'vec4').xyz, 0)];
+      const [p, n] = [vec4(attribute('position', 'vec3').add(moved), 1), vec4(attribute('normal', 'vec4').xyz, 0)];
       const at = vec3(row[0]!.dot(p), row[1]!.dot(p), row[2]!.dot(p)).mul(own().x).toVar();
       const up = vec3(row[0]!.dot(n), row[1]!.dot(n), row[2]!.dot(n)).toVar();
       const [s, c] = [place.w.sin().toVar(), place.w.cos().toVar()];
@@ -156,7 +164,7 @@ export class Crowd {
 
   /** The pose of someone right now: two rows of the film and how far between them. */
   private pose(p: Person, f: Figure): [number, number, number] {
-    const base = mannerOf(p.look.who) * LENGTH;
+    const base = (KINDS.indexOf(p.look.kind) * MANNERS.length + mannerOf(p.look)) * LENGTH;
     const at = (d: Doing): [number, number] => {
       const { frames, rate } = CLIPS[d];
       if (d === 'walk') return [FROM[d], ((((p.phase / Math.PI) % 1) + 1) % 1) * frames];
@@ -189,7 +197,7 @@ export class Crowd {
         this.shade.setMatrixAt(this.shade.count++, this.m);
       }
       if (f.body) continue;
-      const x = this.meshes.get(p.look.who)!;
+      const x = this.meshes.get(p.id % CAST.length)!;
       const i = x.shape.instanceCount++;
       const [a, b, k] = this.pose(p, f);
       x.place.setXYZW(i, p.x, y, p.z, p.yaw);

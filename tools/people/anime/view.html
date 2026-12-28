@@ -1,0 +1,36 @@
+<!doctype html><body style="margin:0"><script type="module">
+import * as T from 'three/webgpu';
+import { Body, loadPeople } from '/src/live/body.ts';
+import { FIRST, CAST, sound, PICTURES, pictured } from '/src/live/looks.ts';
+let sd = 5; Math.random = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+const W = innerWidth, H = innerHeight;
+const r = new T.WebGPURenderer({ antialias: true, forceWebGL: true }); r.setPixelRatio(1); r.setSize(W, H); document.body.append(r.domElement); r.toneMapping = T.AgXToneMapping; r.toneMappingExposure = 1.15; await r.init();
+await loadPeople();
+window.CAST = CAST; window.FIRST = FIRST;
+window.show = async (list, { cols = list.length, high = 1.95, y = 0.92, sun = [-0.5, 0.9, 0.9], face = false, w = 1 } = {}) => {
+  const s = new T.Scene(); s.background = new T.Color('#c7dade'); const L = new T.DirectionalLight('#fff1dd', 3.4); L.position.set(...sun); L.layers.enableAll(); s.add(L); const h = new T.HemisphereLight('#dfe9ff', '#c8b8a6', 2.1); h.layers.enableAll(); s.add(h);
+  const bodies = []; const rows = Math.ceil(list.length / cols), cw = high * (W / cols) / (H / rows);
+  r.setScissorTest(true); r.autoClear = true;
+  const cam = new T.PerspectiveCamera(14, (W / cols) / (H / rows), 0.05, 50); cam.layers.enableAll();
+  let info = 0; const floor = null;
+  for (let i = 0; i < list.length; i++) {
+    const { look, yaw = 0, act = 'none', turn = 0, t = 0.4, pitch = 0 } = list[i]; const b = new Body(sound(look)); s.add(b.group); b.act = act; for (let k = 0; k < 14; k++) b.update(0.09, list[i].speed ?? 0, false); b.stand(0, 0, 0, Math.PI + yaw);
+    const e = b.eyes, cy = face ? e : y, hh = face ? high * 0.17 : high, d = hh / 2 / Math.tan(7 * Math.PI / 180);
+    cam.position.set(0, cy + Math.sin(pitch) * d, Math.cos(pitch) * d); cam.lookAt(0, cy, 0);
+    const c = i % cols, q = Math.floor(i / cols); r.setViewport(c * W / cols, q * H / rows, W / cols, H / rows); r.setScissor(c * W / cols, q * H / rows, W / cols, H / rows);
+    await r.renderAsync(s, cam); info = r.info.render.triangles; s.remove(b.group); b.dispose();
+  }
+  return info;
+};
+window.PICS = PICTURES;
+window.sheet = async (from) => {
+  const s = new T.Scene(); s.background = new T.Color('#cfd9dc'); const L = new T.DirectionalLight('#fff1dd', 3.4); L.position.set(-.5,.9,.9); L.layers.enableAll(); s.add(L); const h = new T.HemisphereLight('#dfe9ff', '#c8b8a6', 2.1); h.layers.enableAll(); s.add(h);
+  const cam = new T.PerspectiveCamera(14, 1, 0.05, 50); cam.layers.enableAll(); r.setScissorTest(true);
+  for (let i = from; i < Math.min(from + 72, PICTURES.length); i++) { const x = PICTURES[i], b = new Body(sound(pictured(x))); s.add(b.group); for (let k = 0; k < 14; k++) b.update(0.09, 0, false);
+    const head = b.eyes, K = x.kind === 'her' ? 1 : 1.09; const V = { face: [head - .035, .3, .25], fringe: [head + .02, .33, .3], back: [head - .06, .5, x.id.match(/bun|ony|raid|half|top/i) ? 2.3 : .75], top: [1.17 * K, .86, .35], bottom: [.62 * K, 1.12, .35], shoes: [.09, .36, .75], glasses: [head - .01, .28, .4], hat: [head + .04, .4, .5], earrings: [head - .03, .26, .95] }[x.slot];
+    if (/dress|maxi/i.test(x.id)) { V[0] = .93; V[1] = 1.42; }
+    b.stand(0, 0, 0, Math.PI + V[2]); const d = V[1] / 2 / Math.tan(7 * Math.PI / 180); cam.position.set(0, V[0], d); cam.lookAt(0, V[0], 0);
+    const c = (i - from) % 12, q = Math.floor((i - from) / 12); r.setViewport(c * 120, q * 120, 120, 120); r.setScissor(c * 120, q * 120, 120, 120); await r.renderAsync(s, cam); s.remove(b.group); b.dispose(); }
+};
+window.ready = true;
+</script>

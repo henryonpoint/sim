@@ -59,14 +59,35 @@ input[type='range'] { width: 100%; height: 22px; accent-color: var(--accent); cu
 .panel header { display: flex; justify-content: space-between; align-items: center; }
 .panel h3 { font-size: 1.1em; font-weight: 600; }
 .text { color: var(--accent); font-weight: 560; padding: 4px 0; justify-self: start; }
-body:has(.panel.you) .prompt { display: none; }
-.you-tabs { display: flex; gap: 6px; }
-.you-tabs button { padding: 6px 12px; border-radius: 999px; }
-.you-tabs button[aria-pressed='true'] { background: var(--accent); color: #fff; }
-.you-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.you-grid button { aspect-ratio: 1; border-radius: 12px; background-size: 800% auto; box-shadow: inset 0 0 0 1px #0001; transition: transform 0.12s; }
-.you-grid button:hover { transform: scale(1.05); }
-.you-grid button[aria-pressed='true'] { outline: 2px solid var(--accent); outline-offset: 2px; }
+body:has(.panel.you) .prompt, body:has(.panel.you) .time { display: none; }
+.panel.you { grid-template-rows: auto auto minmax(0, 1fr); overflow: hidden; width: min(350px, calc(100vw - 40px)); padding-bottom: 0; }
+.you header { gap: 14px; }
+.you header h3 { margin-right: auto; }
+.you-tabs { display: flex; gap: 4px; }
+.you-tabs button { flex: 1; padding: 7px 4px; border-radius: 9px; font-weight: 560; font-size: 0.92em; color: var(--soft); }
+.you-tabs button:hover { background: var(--wash); }
+.you-tabs button[aria-selected='true'] { background: var(--accent); color: var(--on-accent); }
+.you-body { display: grid; gap: 14px; align-content: start; overflow-y: auto; margin: 0 -20px; padding: 2px 20px 20px; }
+.you-body .segment { display: grid; grid-template-columns: 1fr 1fr; }
+.you-part { display: grid; gap: 8px; }
+.you-part h4 { font-size: 0.95em; font-weight: 600; margin: 0; }
+.you-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px 6px; }
+.you-grid button { display: grid; gap: 3px; align-content: start; font-size: 0.74em; line-height: 1.2; color: var(--soft); text-align: center; }
+.you-grid i { display: block; aspect-ratio: 1; border-radius: 11px; background-color: #cfd9dc; box-shadow: inset 0 0 0 1px #0001; transition: transform 0.12s; }
+.you-grid button:hover i { transform: scale(1.04); }
+.you-grid button[aria-pressed='true'] { color: var(--ink); font-weight: 600; }
+.you-grid button[aria-pressed='true'] i { outline: 2.5px solid var(--accent); outline-offset: 1.5px; }
+.you-dye { display: grid; gap: 6px; font-size: 0.9em; }
+.you-dye > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.you-dye button, .you-dye label { width: 26px; height: 26px; border-radius: 50%; box-shadow: inset 0 0 0 1px #0002; }
+.you-dye button[aria-pressed='true'] { outline: 2.5px solid var(--accent); outline-offset: 1.5px; }
+.you-dye label { position: relative; overflow: hidden; cursor: pointer; background: conic-gradient(#e2685e, #e8c05a, #7fb56c, #58a9b8, #7c78c9, #d673a5, #e2685e); }
+.you-dye label:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.you-dye input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.you-slide { display: grid; grid-template-columns: 1fr 1fr; font-size: 0.9em; }
+.you-slide span, .you-slide input { grid-column: 1 / -1; }
+.you-slide small { color: var(--soft); font-size: 0.82em; }
+.you-slide small:last-child { text-align: right; }
 .row { display: grid; gap: 4px; }
 .row-top { display: flex; justify-content: space-between; }
 select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--paper-solid); }
@@ -181,9 +202,12 @@ select { width: 100%; padding: 8px 10px; border-radius: 9px; border: 1px solid v
   .corner { right: 10px; top: 10px; width: 94px; flex-wrap: wrap; justify-content: flex-end; }
   .corner [aria-label='Choose who you are'] { order: 1; }
   /* Faces go sideways in one low row, so the person being chosen stays in view. */
-  .panel.you { left: 10px; right: 10px; top: 62px; width: auto; padding: 10px 14px; gap: 8px; }
-  .you header { padding-left: 2px; }
-  .you-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 62px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 4px 14px; }
+  .panel.you { left: 10px; right: 10px; top: auto; bottom: 10px; width: auto; height: 46dvh; max-height: 46dvh; padding: 10px 14px 0; gap: 8px; }
+  .you-body { margin: 0 -14px; padding: 2px 14px 16px; }
+  .you-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 70px; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 4px 14px; }
+  .you-dye > div { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -14px; padding: 4px 14px; }
+  .you-dye button, .you-dye label { flex: none; width: 32px; height: 32px; }
+  body:has(.panel.you) .time, body:has(.panel.you) .stick { display: none; }
   .home { max-width: 130px; min-width: 0; overflow: hidden; }
   .home strong, .home span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
   .modes button { padding: 0 12px; }

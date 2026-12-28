@@ -1,8 +1,8 @@
-import { Bone, type BufferGeometry, Group, Matrix4, type MeshBasicNodeMaterial, type MeshLambertNodeMaterial, Quaternion, Skeleton, SkinnedMesh, Vector3 } from 'three/webgpu';
+import { Bone, type BufferGeometry, DoubleSide, Group, Matrix4, Quaternion, Skeleton, SkinnedMesh, Vector3 } from 'three/webgpu';
 import { drop, PEOPLE_LAYER } from '../engine/engine';
 import t, { type N } from '../engine/tsl';
-import { cellOf, COLORS, doc, figureOf, inked, lookUp, paintOf, table, writePalette, type Look } from './figure';
-import { DrawnMaterial, inkLine } from './ink';
+import { COLORS, doc, figureOf, jointsOf, lookUp, paintOf, table, writePalette, type Look } from './figure';
+import { DrawnMaterial } from './ink';
 import { MANNERS, mannerOf, stepAt, type Manner } from './manners';
 export { loadPeople, type Look } from './figure';
 
@@ -27,19 +27,24 @@ type Pose = Record<string, number>;
 
 /** Up to this many full bodies at once have their colors in one table. */
 const ROWS = 48;
-let shared: [MeshLambertNodeMaterial, MeshBasicNodeMaterial] | null = null;
+let shared: DrawnMaterial | null = null;
 let palette: ReturnType<typeof table> | null = null;
 const taken = new Set<number>();
-function paint(): [MeshLambertNodeMaterial, MeshBasicNodeMaterial] {
+function paint(): DrawnMaterial {
   if (shared) return shared;
   palette ??= table(COLORS, ROWS);
-  const own = (pick: (b: Body) => number): N => t.uniform(0).onObjectUpdate(({ object }: { object: { userData: { body?: Body } } }) => (object.userData.body ? pick(object.userData.body) : 0));
-  const [row, face, mood] = [own((b) => b.row), own((b) => b.cell), own((b) => b.mood)];
+  const own = (first: unknown, pick: (b: Body) => unknown): N => t.uniform(first as never).onObjectUpdate(({ object }: { object: { userData: { body?: Body } } }) => (object.userData.body ? pick(object.userData.body) : first));
+  const [row, mood, glow] = [own(0, (b) => b.row), own(new Vector3(), (b) => b.mood), own(0, (b) => b.glow)];
   const m = new DrawnMaterial();
-  const vertex = paintOf(m, lookUp(palette, t.int(row.add(0.5))), () => face, () => mood);
-  m.positionNode = t.Fn(() => { vertex(); return t.positionLocal; })();
-  return (shared = [m, inkLine(vertex, inked.get(m)!, () => t.attribute('who', 'vec4').z.mul(255).sub(20).abs().lessThan(0.5).select(t.float(0.7), t.float(1)), () => { const k = t.attribute('who', 'vec4').z.mul(255); return k.greaterThan(19.5).and(k.sub(22).abs().greaterThan(0.5)).select(t.float(0.0055), t.float(0)); })]);
+  m.side = DoubleSide;
+  const vertex = paintOf(m, lookUp(palette, t.int(row.add(0.5))), () => mood);
+  m.positionNode = t.Fn(() => t.positionLocal.add(vertex()))();
+  m.emissiveNode = t.diffuseColor.rgb.mul(glow);
+  return (shared = m);
 }
+
+/** What of a look is shape; the rest is color and size. */
+const cutOf = ({ colors: _c, prints: _p, tall: _t, ...cut }: Look): string => JSON.stringify(Object.entries(cut).sort());
 
 /**
  * A person, moved by code. Faces -Z when `group.rotation.y` is 0, like the camera.
@@ -62,10 +67,11 @@ export class Body {
   grip: 0 | 1 = 0;
   /** On a swing: 1 on the way forward, -1 on the way back. */
   sway = 0;
-  /** Which face, which row of colors, and how the face looks right now: 0 as it is, 1 eyes shut, 2 speaking. */
-  readonly cell: number;
+  /** Which row of colors, and how the face looks right now: eyes shut, mouth open, smiling. */
   readonly row: number;
-  mood = 0;
+  readonly mood = new Vector3();
+  /** A little light of their own, for seeing a face well while it is being changed. */
+  glow = 0;
   /** The way of moving; the crowd's film sets it to record every one. */
   manner: Manner;
   private stride = 0;
@@ -83,13 +89,12 @@ export class Body {
   private turning = 0;
   private push = 0;
 
-  constructor(readonly look: Look) {
-    const { joints, at: where, people } = doc();
+  constructor(public look: Look) {
+    const { joints } = doc(), where = jointsOf(look.kind);
     const at = (n: string) => new Vector3(...where[n]!);
-    this.cell = cellOf(look);
-    this.manner = MANNERS[mannerOf(look.who)]!;
+    this.manner = MANNERS[mannerOf(look)]!;
     // Thick clothes keep the arms a little away from the body.
-    this.wide = (people.find((p) => p.id === look.outfit)?.bulk ?? 0) * 3;
+    this.wide = /hoodie|zipHoodie|jacket|sweater|cardigan/i.test(look.top) ? 0.05 : 0;
     // Each joint gets a frame in which its limb hangs straight down, so poses read the same for every body.
     const frame: Record<string, Quaternion> = {};
     const binds: Matrix4[] = [];
@@ -122,7 +127,7 @@ export class Body {
     this.thigh = at('thigh0').distanceTo(at('shin0'));
     this.shin = at('shin0').distanceTo(at('foot0'));
     this.eyes = at('eyes').y * (look.tall ?? 1);
-    const [material, ink] = paint();
+    const material = paint();
     let row = 0;
     while (taken.has(row) && row < ROWS - 1) row++;
     taken.add((this.row = row));
@@ -133,13 +138,25 @@ export class Body {
     this.mesh.receiveShadow = true;
     this.mesh.frustumCulled = false;
     this.mesh.layers.set(PEOPLE_LAYER);
-    const line = new SkinnedMesh(this.mesh.geometry, ink);
-    line.bind(this.mesh.skeleton, new Matrix4());
-    line.userData.body = this;
-    line.frustumCulled = false;
-    line.layers.set(PEOPLE_LAYER);
-    this.group.add(this.mesh, line, this.bones.hips!);
+    this.group.add(this.mesh, this.bones.hips!);
     this.group.scale.setScalar(look.tall ?? 1);
+  }
+
+  /** Other colors, patterns or height need no new body. Says whether that was all. */
+  recolor(look: Look): boolean {
+    if (cutOf(look) !== cutOf(this.look)) return false;
+    this.look = look;
+    writePalette(palette!, this.row, look);
+    this.group.scale.setScalar(look.tall ?? 1);
+    this.eyes = jointsOf(look.kind).eyes![1]! * (look.tall ?? 1);
+    return true;
+  }
+  /** Goes on moving where another left off. */
+  takeOver(from: Body): void {
+    for (const k of ['time', 'phase', 'stride', 'turning', 'push', 'glow', 'gaze', 'act', 'holding', 'eating', 'grip', 'sway'] as const) (this as Record<string, unknown>)[k] = from[k];
+    Object.assign(this.at, from.at); Object.assign(this.going, from.going); Object.assign(this.was, from.was);
+    this.mood.copy(from.mood);
+    this.group.position.copy(from.group.position); this.group.rotation.copy(from.group.rotation);
   }
 
   get visible(): boolean { return this.group.visible; }
@@ -270,7 +287,8 @@ export class Body {
     const b = (time * 0.29) % 1;
     const shut = act === 'lie' || abs(b - 0.5) < 0.02 || (time % 9 < 3.45 && abs(b - 0.58) < 0.02);
     const talk = act === 'talk' || this.says ? sin(time * 9.3) * sin(time * 3.1 + 1) > 0.12 : act === 'eat' ? sin(time * 2.6) > 0.35 : this.eating ? sin(time * 3) > 0.35 : act === 'wave' || act === 'dance';
-    this.mood = shut ? 1 : talk ? 2 : 0;
+    const quick2 = 1 - exp(-min(dt, 0.1) * 26), glad = this.waving || act === 'wave' || act === 'dance' || act === 'hug' ? 1 : act === 'talk' || this.says ? 0.55 : 0.12;
+    this.mood.set(mix(this.mood.x, shut ? 1 : 0, dt >= 0.1 ? 1 : quick2), mix(this.mood.y, talk && !shut ? 0.8 : talk ? 0.7 : 0, dt >= 0.1 ? 1 : quick2 * 0.7), mix(this.mood.z, glad, dt >= 0.1 ? 1 : quick2 * 0.25));
     for (const [i, s] of [[0, -1], [1, 1]] as const) {
       // A raised arm takes its shoulder along.
       const raised = clamp(max(v[`out${i}`]! - 0.6, abs(v[`arm${i}`]!) - 0.9) * 0.3, 0, 0.4);

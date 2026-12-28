@@ -243,7 +243,7 @@ export class Life {
       const seen = !p.off && d < level.range && this.view.intersectsSphere(ballAt(p));
       if (!seen) { if (f.body) this.undress(f); continue; }
       const tall = p.look.tall ?? 1;
-      const hip = this.crowd.hip * tall;
+      const hip = this.crowd.hip[p.look.kind] * tall;
       list.push({ p, f, d, y: p.y + (BENCH.seat + 0.085 - hip - p.y) * f.low });
     }
     list.sort((a, b) => a.d - b.d);

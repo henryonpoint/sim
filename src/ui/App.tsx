@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { GAME_NAME } from '../config';
 import type { Game } from '../game';
-import { CAST } from '../live/manners';
 import { DEFAULTS } from '../storage/settings';
 import { useEdit } from '../edit/state';
 import { BuildMode, Homes, TopBar } from './Build';
@@ -9,6 +8,7 @@ import { Dash } from './Drive';
 import { LiftPanel } from './Lift';
 import { MapView } from './Map';
 import { useUi } from './store';
+import { YouPanel } from './You';
 
 const clock = (h: number) => {
   const m = Math.round(h * 60) % 1440;
@@ -130,27 +130,6 @@ function Time({ game }: { game: Game }) {
 
 function Row({ label, value, children }: { label: string; value?: string; children: ReactNode }) {
   return <label className="row"><span className="row-top"><span>{label}</span>{value && <span className="faint">{value}</span>}</span>{children}</label>;
-}
-
-/** Pick a face, then clothes. Everything fits everybody. */
-function YouPanel({ game }: { game: Game }) {
-  const { settings, set } = useUi();
-  const [tab, setTab] = useState<'face' | 'clothes'>('face');
-  const me = settings.me ?? game.look;
-  const now = tab === 'face' ? me.who : me.outfit;
-  return (
-    <aside className="card panel you" aria-label="You">
-      <header><h3>You</h3><button className="text" onClick={() => set({ panel: 'none' })}>Done</button></header>
-      <div className="you-tabs">{(['face', 'clothes'] as const).map((k) => <button key={k} className="text" aria-pressed={tab === k} onClick={() => setTab(k)}>{k === 'face' ? 'Person' : 'Clothes'}</button>)}</div>
-      <div className="you-grid">
-        {CAST.map((id, i) => {
-          const at = i + (tab === 'face' ? 0 : CAST.length);
-          return <button key={id} aria-label={`${tab === 'face' ? 'Person' : 'Outfit'} ${i + 1}`} aria-pressed={now === id} style={{ backgroundImage: `url(${import.meta.env.BASE_URL}assets/portraits.webp)`, backgroundPosition: `${((at % 8) / 7) * 100}% ${(Math.floor(at / 8) / (CAST.length / 4 - 1)) * 100}%` }}
-            onClick={() => game.become(tab === 'face' ? { ...me, who: id } : { ...me, outfit: id, paint: undefined })} />;
-        })}
-      </div>
-    </aside>
-  );
 }
 
 function SettingsPanel() {

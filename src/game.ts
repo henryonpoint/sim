@@ -14,6 +14,7 @@ import { Controls } from './live/controls';
 import { Player } from './live/player';
 import { Shade } from './live/shade';
 import { Body, loadPeople, type Look } from './live/body';
+import { sound } from './live/looks';
 import { Deeds } from './live/deeds';
 import { Life } from './life/life';
 import type { Lift } from './live/elevator';
@@ -197,8 +198,8 @@ export class Game {
     // The neighbors are drawn in the background while this home is set up.
     const street = this.hood.open({ ...this.home, changed: this.written || Date.now(), doc: this.lot, made: this.untouched }, !this.query.has('template'));
     street.then(() => this.hood.begin(4), () => {});
-    await loadPeople();
-    this.me = new Body(useUi.getState().settings.me ?? { who: 'max', outfit: 'max', paint: { top: '#3fa7b5' } });
+    await loadPeople(isLight(engine.quality) || engine.quality.name === 'low');
+    this.me = new Body(sound(useUi.getState().settings.me));
     engine.scene.add(this.me.group, this.shade.mesh);
     this.deeds = new Deeds(engine.scene, this.player);
     // The first capture after a change also draws the sun's shadows, which need the whole house.
@@ -215,7 +216,7 @@ export class Game {
     await step(0.55, 'Moving the furniture in');
     this.furnishings = new Furnishings(engine, this.bus, this.player);
     this.furnishings.onDeed = (id, place, yaw, part) => this.deeds.begin(id, place, yaw, useUi.getState().settings.third, part);
-    this.deeds.onDress = ({ outfit, paint }) => this.become({ who: this.me.look.who, outfit, paint });
+    this.deeds.onDress = (wear) => { const { look } = this.me, { colors, ...clothes } = wear(look.kind); this.become({ ...look, ...clothes, colors: { ...look.colors, ...colors } }); };
     await this.furnishings.sync(this.house.near(this.lot), (f) => ui.set({ progress: 0.55 + f * 0.2 }));
 
     await step(0.75, 'Growing the garden');
@@ -1152,11 +1153,25 @@ export class Game {
   private inSun = false;
   private sunLook = 0;
   get look(): Look { return this.me.look; }
+  /** The face fills the picture while it is being changed. */
+  closeUp = false;
+  private framed = 0;
+  /** Moves the person out from under the panel they are changed with. */
+  private frameUp(on: boolean, walking: boolean, dt: number): void {
+    const { camera } = this.engine, w = innerWidth, h = innerHeight, narrow = w <= 860;
+    this.framed = walking ? this.framed + ((on ? 1 : 0) - this.framed) * (1 - Math.exp(-dt * 9)) : 0;
+    this.me.glow = 0.3 * this.framed;
+    if (this.framed < 0.005) { if (camera.view?.enabled) camera.clearViewOffset(); return; }
+    const down = narrow ? 0.24 : 0, lower = this.closeUp ? (narrow ? 0 : 0.2) : narrow ? 0.09 : 0.2;
+    camera.setViewOffset(w, h, narrow ? 0 : Math.min(180, w * 0.13) * this.framed, h * (down + lower) * this.framed, w, h);
+  }
   /** Makes the player somebody else, or puts them in other clothes. */
   become(look: Look): void {
     const old = this.me;
     useUi.getState().setting({ me: look });
+    if (old.recolor(look)) return;
     this.me = new Body(look);
+    this.me.takeOver(old);
     this.engine.scene.add(this.me.group);
     old.dispose();
   }
@@ -1318,6 +1333,8 @@ export class Game {
     this.streets.tick();
     this.glideOver(dt);
 
+    const walking = !this.mapping && !this.building && !this.wheel.car && !this.fixedCamera && !this.away, posing = walking && ui.panel === 'you' && !player.rest && ui.settings.third && !ui.hidden;
+    this.frameUp(posing, walking, dt);
     if (this.mapping) {
       this.overview.tick(dt);
       this.overview.apply(engine.camera);
@@ -1330,10 +1347,9 @@ export class Game {
     else if (!this.fixedCamera) {
       if (ui.phase === 'playing' && !this.away) player.update(dt, this.controls.read());
       // On an upright phone the back of the head would fill the car, so there one looks through their eyes.
-      const posing = ui.panel === 'you' && !player.rest && !this.wheel.car;
       if (posing && !player.posing) player.pose();
       player.posing = posing;
-      player.boom = ui.settings.third && ui.phase === 'playing' && !player.flying && !(this.cab && engine.camera.aspect < 1) ? this.back : 0;
+      player.boom = ui.settings.third && ui.phase === 'playing' && !player.flying && !(this.cab && engine.camera.aspect < 1) ? (posing ? (this.closeUp ? 1.15 : 3) : this.back) : 0;
       player.apply(engine.camera, dt);
     }
     this.streets.look(engine.camera, this.mapping ? this.standing : null);

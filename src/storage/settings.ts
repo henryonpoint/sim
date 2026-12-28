@@ -1,5 +1,5 @@
 import type { QualityName } from '../engine/quality';
-import type { Look } from '../live/body';
+import { type Look, sound } from '../live/looks';
 
 export interface Settings {
   quality: QualityName | 'auto';
@@ -29,6 +29,8 @@ const KEY = 'simulation.settings.v1';
 export function loadSettings(): Settings {
   try {
     const s = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
+    // Older games kept a name here, and a hand can have been at it.
+    if (s.me) s.me = sound(s.me);
     if (matchMedia('(prefers-reduced-motion: reduce)').matches && !localStorage.getItem(KEY)) s.headBob = false;
     return s;
   } catch {

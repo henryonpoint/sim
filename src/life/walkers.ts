@@ -1,5 +1,6 @@
-import type { Look } from '../live/figure';
-import { CAST, stride } from '../live/manners';
+import type { Look } from '../live/looks';
+import { anyone, CAST } from '../live/looks';
+import { stride } from '../live/manners';
 import { gapTo, SIZES, type InTheWay, type Someone, type Turns } from './traffic';
 import { blocked, CURB, facing, footing, HALF_ZEBRA, onWalk, yawOf, type Drive, type Walk, type Ways } from './ways';
 import { onRoadway, SIDEWALK } from '../model/city';
@@ -52,15 +53,12 @@ export interface Person {
   stuck: number;
 }
 
-const TOPS = ['#5fb7c4', '#f08a5d', '#f7c548', '#8cc084', '#ef8fb0', '#6d83d6', '#fff3e0', '#b48cd9', '#5cc4a5', '#e0605a', '#8f7be8', '#ffb59e'];
-const BOTTOMS = ['#3a4e70', '#2f2b3d', '#8a705a', '#cdb58a', '#5f8068', '#a85c70', '#efe2c8', '#6f97cf'];
-const SHOES = ['#ffffff', '#4a3a3a', '#e0705a', '#5f9fc0', '#f7c548', '#ef8fb0'];
-/** Everybody of the cast in their own clothes first; after that they come again in other colors. */
+/** Everybody of the cast as they are first; after that they come again in other colors. */
 export function dressUp(i: number, rnd: () => number): Look {
-  const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)]!;
-  const who = CAST[i % CAST.length]!;
-  const paint = { top: pick(TOPS), bottom: pick(BOTTOMS), shoes: pick(SHOES), coat: pick(TOPS) };
-  return { who, outfit: who, ...(i < CAST.length ? {} : { paint }), tall: 0.95 + rnd() * 0.11 };
+  const base = CAST[i % CAST.length]!;
+  if (i < CAST.length) return base;
+  const { colors } = anyone(rnd, base.kind);
+  return { ...base, colors: { ...colors, hair: base.colors.hair }, tall: 0.96 + rnd() * 0.09 };
 }
 
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -422,7 +420,7 @@ export class Walkers {
     return false;
   }
   /** Moves the legs along with the ground, so that feet do not slide. */
-  private pace(p: Person, moved: number): void { p.phase += moved * stride(p.look.who, PACE) / (p.look.tall ?? 1); }
+  private pace(p: Person, moved: number): void { p.phase += moved * stride(p.look, PACE) / (p.look.tall ?? 1); }
 
   private stroll(p: Person, dt: number, env: Surroundings, far: number): void {
     const [d, start] = this.way(p);

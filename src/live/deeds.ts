@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { PEOPLE_LAYER } from '../engine/engine';
 import t from '../engine/tsl';
 import type { Act, Body, Look } from './body';
-import { CAST } from './manners';
+import { outfit, type Kind } from './looks';
 import type { Player } from './player';
 
 /** What can be carried in a hand and finished off. */
@@ -14,8 +14,7 @@ const DRINKS = new Set<Food>(['coffee', 'juice']);
 const DISHES = new Set<Food>(['bowl', 'popcorn']);
 
 /** Things to put on in a clothes shop. */
-export type Outfit = Pick<Look, 'outfit' | 'paint'>;
-export const OUTFITS: Outfit[] = CAST.map((outfit) => ({ outfit }));
+export type Outfit = Pick<Look, 'top' | 'bottom' | 'shoes' | 'prints' | 'colors'>;
 
 /**
  * Things to do at home and in town. A piece of furniture names its deed in the catalog; this
@@ -112,10 +111,9 @@ export class Deeds {
   /** What is in the hand, waiting to be eaten. */
   food: Food | null = null;
   /** New clothes were put on. */
-  onDress: (outfit: Outfit) => void = () => {};
+  onDress: (wear: (kind: Kind) => Outfit) => void = () => {};
   private readonly foods = {} as Record<Food, Mesh>;
   private readonly book: Mesh;
-  private worn = Math.floor(Math.random() * OUTFITS.length);
   private bites = 0;
 
   constructor(scene: Object3D, private readonly player: Player) {
@@ -265,8 +263,7 @@ export class Deeds {
       if ((n.id === 'dress' || n.id === 'fit') && !n.done && n.time > 1.2) {
         n.done = true;
         // Never the same thing twice in a row.
-        this.worn = (this.worn + 1 + Math.floor(Math.random() * (OUTFITS.length - 1))) % OUTFITS.length;
-        this.onDress(OUTFITS[this.worn]!);
+        this.onDress((kind) => outfit(kind, Math.random));
       }
       if (n.deed.seconds && n.time > n.deed.seconds) {
         if (n.deed.gives) this.food = n.deed.gives;

@@ -22,6 +22,13 @@ What this means for the editor:
 - Distant buildings need lighter versions.
 - Open question: describing in free words needs an AI service, and the site is static with no server. Decide how to reach one before building it.
 
+## People, made anew
+- Bodies and faces from the CC0 VRoid models (see ASSETS.md), after the owner chose "the one with the white shirt and blue shorts"; everyday American and French hair and modern clothes instead of costumes. Skin and hair are smooth surfaces, light is soft, noses have a bridge and a tip, her waist is slimmer.
+- Creator (`src/ui/You.tsx`, the shirt button): body, skin, height, build; 6 and 4 faces with 9 sliders; 23 hairstyles and 12 fronts; tops, dresses, bottoms, shoes; patterns; glasses, hats, earrings; any color for each; "Surprise me" and "Another outfit". Looks are plain data (`src/live/looks.ts`), saved with the settings; older saves carry over.
+- Everybody in town is made of the same parts, mostly with natural hair colors.
+- Decisions: no ink outlines, no hard shadows on people; costume hair and clothes left out. Families in the homes wait until the owner is happy with the people.
+- Known: necklines are plain cuts without a collar band; hair does not move; long hair can pass through a raised shoulder; not tried on a real phone or graphics card.
+
 ## Done (Phase 0, not finished)
 - One furnished cottage on a lot, built from a plain JSON document.
 - Sun path for Houston, sky, bounced light, dusk, night, lamps.

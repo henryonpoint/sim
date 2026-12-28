@@ -26,6 +26,7 @@ export class Controls {
   constructor(private readonly el: HTMLElement) {
     addEventListener('keydown', (e) => {
       if ((e.target as HTMLElement).closest?.('input,select,textarea') && e.code !== 'Escape') return;
+      if ((e.code === 'Space' || e.code.startsWith('Arrow')) && (e.target as HTMLElement).closest?.('.panel.you')) return;
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       this.keys.add(e.code);
       for (const [action, code] of Object.entries(this.bindings)) if (code === e.code) this.onPress(action);
