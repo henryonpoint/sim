@@ -75,7 +75,7 @@ function molded(p: P3, eye: P3, s: NonNullable<Look['shape']>): void {
   p[0] += x * bump(abs(y - eye[1] + 0.036) / 0.034) * front * (s.cheeks ?? 0) * 0.075;
 }
 
-const SWEET = { eyes: -0.12, eyeSet: -0.55, chin: -1.1, jaw: 0.35, cheeks: 0.45, mouth: 0.1, eyeTilt: -0.1 }, STRONG = { eyes: -0.55, eyeSet: -0.4, chin: 0.45, jaw: 0.8, cheeks: 0.35, mouth: 0.2, eyeTilt: 0, nose: 0.3 };
+const SWEET = { eyes: -0.5, eyeSet: -0.55, chin: -1.1, jaw: 0.35, cheeks: 0.45, mouth: 0.1, eyeTilt: -0.1 }, STRONG = { eyes: -0.55, eyeSet: -0.4, chin: 0.45, jaw: 0.8, cheeks: 0.35, mouth: 0.2, eyeTilt: 0, nose: 0.3 };
 /** Everything of someone as one mesh. `far` is the simple figure, for the crowd's shader. */
 export function figureOf(look: Look, far: true): InstancedBufferGeometry;
 export function figureOf(look: Look, far: false): BufferGeometry;
@@ -225,7 +225,7 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, mood:
     }).ElseIf(kind.equal(4), () => {
       Discard(tex.w.lessThan(0.45));
       // Dark above, glowing below, in whatever color was chosen.
-      const glow = vA.xyz.div(vA.xyz.x.max(vA.xyz.y).max(vA.xyz.z).max(0.2)).mul(vA.xyz.dot(vec3(0.33)).mul(0.5).add(0.6));
+      const glow = vA.xyz.div(vA.xyz.x.max(vA.xyz.y).max(vA.xyz.z).max(0.2)).mul(vA.xyz.dot(vec3(0.33)).mul(0.5).add(0.5));
       c.assign(mix(mix(vec3(0.62, 0.55, 0.68), vA.xyz, 0.45), glow, tex.y).mul(tex.x).add(vec3(0.03, 0.02, 0.03)));
     }).ElseIf(kind.equal(8), () => {
       // The hairline: hair grows out of the skin, it does not begin at an edge.
@@ -236,6 +236,8 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, mood:
       const deep = smoothstep(0.62, 0.3, vA.xyz.dot(vec3(0.3, 0.59, 0.11))).toVar();
       const shade = mix(tex.xyz, tex.xyz.dot(vec3(0.33)).mul(vec3(1.02, 1, 0.98)), 0.3).mul(1.075).min(1.03);
       c.assign(vA.xyz.mul(shade));
+      // Lips are where the sheet is a little clear.
+      c.assign(mix(c, vB.mul(mix(vec3(1), vA.xyz, 0.7)).mul(shade), smoothstep(0.98, 0.42, tex.w).mul(0.85)));
       c.mulAssign(turned.mul(mix(0.08, 0.3, deep)).add(1));
     }).ElseIf(kind.equal(2), () => {
       // From root to tip, with a ring of light around the head broken up by the strands.
@@ -248,6 +250,10 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, mood:
       const pale = base.dot(vec3(0.3, 0.59, 0.11));
       c.addAssign(mix(vec3(0.3, 0.29, 0.34), base, 0.5).mul(ring).mul(mix(0.36, 0.16, pale)));
       c.addAssign(base.mul(0.25).add(0.025).mul(turned));
+      // Fine strands along each lock, gone before they are too small to see.
+      const across = vUv.x.mul(1900), fine = smoothstep(0.35, 1.6, length(vec2(dFdx(across), dFdy(across)))).oneMinus();
+      const hairs = across.add(along.mul(5)).sin().mul(0.45).add(across.mul(2.63).add(along.mul(-7)).sin().mul(0.35)).add(across.mul(0.41).add(along.mul(3)).sin().mul(0.5));
+      c.mulAssign(hairs.mul(fine).mul(0.16).add(1));
     }).ElseIf(kind.equal(6), () => {
       const s = normalWorld.dot(view.add(vec3(0, 0.8, 0)).normalize()).max(0);
       c.assign(mix(vec3(0.62, 0.45, 0.2), vec3(1, 0.93, 0.66), s.pow(4)));
@@ -302,7 +308,7 @@ export function paintOf(m: MeshLambertNodeMaterial, color: (slot: N) => N, mood:
     });
     // The camera out here mutes strong light: colors go in a little richer, so they come out as they were chosen.
     const lit = c.max(0).pow(vec3(2.2)).toVar(), gray = lit.dot(vec3(0.3, 0.59, 0.11));
-    return mix(vec3(gray), lit, kind.equal(2).or(kind.equal(8)).select(float(0.86), kind.equal(1).select(float(1.04), float(1.22)))).mul(kind.equal(2).or(kind.equal(8)).select(float(0.8), kind.equal(1).select(float(0.76), float(1)))).max(0).add(vec3(0.004, 0.0035, 0.004));
+    return mix(vec3(gray), lit, kind.equal(2).or(kind.equal(8)).select(float(0.86), kind.equal(1).select(float(0.93), float(1.22)))).mul(kind.equal(2).or(kind.equal(8)).select(float(0.8), kind.equal(1).select(mix(float(0.7), float(0.46), smoothstep(0.15, 0.75, gray)), float(1)))).max(0).add(vec3(0.004, 0.0035, 0.004));
   })();
   return vertex;
 }

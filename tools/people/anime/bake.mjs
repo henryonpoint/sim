@@ -74,7 +74,7 @@ for (const group of ['fringe', 'back']) for (const [id, parts] of Object.entries
 for (const [id, x] of Object.entries(extras(dir))) doc.extras[id] = { group: x.group, ...pack(x.parts.map((p) => headless(p, 'her')), { far: 0.35, farError: 0.05 }) };
 
 const FACES = {
-  her: { gentle: ['base_female', { MTH_Fun: 0.3 }], bright: ['avatarsample_g', { MTH_Fun: 0.15 }], calm: ['sendagaya_shino', { MTH_Fun: 0.25 }], lively: ['avatarsample_f', {}], sweet: ['avatarsample_e', { MTH_Fun: 0.2 }], cool: ['hairsample_female', { EYE_Angry: 0.35, BRW_Angry: 0.25, MTH_Fun: 0.2 }] },
+  her: { gentle: ['base_female', { MTH_Fun: 0.3 }], bright: ['avatarsample_g', { EYE_Close: 0.16, MTH_Fun: 0.15 }], calm: ['sendagaya_shino', { EYE_Close: 0.1, MTH_Fun: 0.25 }], lively: ['avatarsample_f', {}], sweet: ['avatarsample_e', { EYE_Close: 0.12, MTH_Fun: 0.2 }], cool: ['hairsample_female', { EYE_Angry: 0.35, BRW_Angry: 0.25, MTH_Fun: 0.2 }] },
   his: { easy: ['base_male', { EYE_Close: 0.17, BRW_Angry: 0.3, MTH_Fun: 0.3 }], keen: ['hairsample_male', { EYE_Close: 0.18, EYE_Angry: 0.3, BRW_Angry: 0.55, MTH_Fun: 0.12 }], kind: ['sakurada_fumiriya', { EYE_Close: 0.15, BRW_Angry: 0.15, MTH_Fun: 0.4 }], dreamy: ['base_male', { EYE_Close: 0.3, EYE_Sorrow: 0.2, BRW_Angry: 0.15, MTH_Fun: 0.12 }] },
 };
 for (const [k, body] of Object.entries(both)) {
@@ -91,8 +91,8 @@ for (const [k, body] of Object.entries(both)) {
   const cap = vrm(dir, k === 'her' ? 'base_female' : 'base_male').pieces.find((p) => /HairBack/.test(p.name)), h = body.at.head;
   const line = body.joints.head, on = surface(face(dir, body, FACES[k][k === 'her' ? 'gentle' : 'easy'][0]).find((p) => p.cell === 'face'));
   // Hair begins a little lower on the forehead than it was drawn.
-  const lowered = (p) => { for (let i = 0; i < p.v.length; i += 3) { const q = [p.v[i], p.v[i + 1] - line[1] - 0.08, p.v[i + 2] - line[2] + 0.012], f = ss(0.0, -0.06, q[2]) * ss(-0.01, 0.03, q[1]) * ss(0.09, 0.055, q[1]); if (!f) continue; const a = -0.15 * f, [y, z] = [q[1] * Math.cos(a) - -q[2] * -Math.sin(a), -(-q[2] * Math.cos(a) + q[1] * -Math.sin(a))]; const at = [p.v[i], y + line[1] + 0.08, z + line[2] - 0.012], h = nearest(on, at); for (let c = 0; c < 3; c++) p.v[i + c] = h.point[c] + h.normal[c] * 0.0022 * f + (at[c] - h.point[c]) * (1 - f); } return p; };
-  const scalp = wear({ v: Float64Array.from(cap.v, (x, i) => (x - h[i % 3]) * GROWN[k].size * GROWN[k].head + body.joints.head[i % 3] * (i % 3 ? 1 : 0) + cap.n[i] * (k === 'his' ? 0.0046 : 0.0022)), n: cap.n, uv: cap.uv, f: cap.f, w: (() => { const w = new Float64Array((cap.v.length / 3) * N); for (let i = 0; i < cap.v.length / 3; i++) w[i * N + J.head] = 1; return w; })(), cell: `cap_${k}` }, SLOT.hair, SLOT.skin, KIND.cap);
+  const lowered = (p) => { for (let i = 0; i < p.v.length; i += 3) { const q = [p.v[i], p.v[i + 1] - line[1] - 0.08, p.v[i + 2] - line[2] + 0.012], f = ss(0.0, -0.06, q[2]) * ss(-0.01, 0.03, q[1]) * ss(0.09, 0.055, q[1]); if (!f) continue; const a = -0.15 * f, [y, z] = [q[1] * Math.cos(a) - -q[2] * -Math.sin(a), -(-q[2] * Math.cos(a) + q[1] * -Math.sin(a))]; const at = [p.v[i], y + line[1] + 0.08, z + line[2] - 0.012], h = nearest(on, at); for (let c = 0; c < 3; c++) p.v[i + c] = h.point[c] + h.normal[c] * 0.0036 * f + (at[c] - h.point[c]) * (1 - f); } return p; };
+  const scalp = wear({ v: Float64Array.from(cap.v, (x, i) => (x - h[i % 3]) * GROWN[k].size * GROWN[k].head + body.joints.head[i % 3] * (i % 3 ? 1 : 0) + cap.n[i] * 0.0034), n: cap.n, uv: cap.uv, f: cap.f, w: (() => { const w = new Float64Array((cap.v.length / 3) * N); for (let i = 0; i < cap.v.length / 3; i++) w[i * N + J.head] = 1; return w; })(), cell: `cap_${k}` }, SLOT.hair, SLOT.skin, KIND.cap);
   K.cap = pack([lowered(scalp)], { far: 0.7 });
   const closet = wardrobe(dir, body, other);
   for (const [id, x] of Object.entries(closet)) {
